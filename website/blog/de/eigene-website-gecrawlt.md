@@ -62,7 +62,7 @@ HAVING count(*) > 1;
 
 Genau genommen unterscheiden sie sich im großen und kleinen I. OpenSpider sieht darüber hinweg, und das ist richtig so, denn in einer Ergebnisliste fällt dieser Unterschied keinem Menschen auf. Die beiden Seiten verweisen aber per hreflang aufeinander, und „Download & Installation“ heißt nun einmal in beiden Sprachen so. Ein doppelter Title ist dann ein Problem, wenn zwei Seiten um dieselbe Suche streiten. Diese hier teilen sich die Arbeit.
 
-Eine einzige Adresse im Crawl leitet weiter: der Link auf die neueste Version bei GitHub, mit Status 302. Normalerweise würden wir raten, gleich das Ziel zu verlinken. Hier wäre das falsch. Der Link soll ja immer dorthin führen, wo gerade die neueste Version liegt, und am Tag des Crawls war das 1.1.3. Hätten wir das Ziel fest eingetragen, wäre der Link beim nächsten Release veraltet.
+Eine einzige Adresse im Crawl leitet weiter: der Link auf die neueste Version bei GitHub, mit Status 302. Normalerweise würden wir raten, gleich das Ziel zu verlinken. Hier wäre das falsch. Der Link soll ja immer dorthin führen, wo gerade die neueste Version liegt, und zur Zeit des Crawls war das 1.1.3. Hätten wir das Ziel fest eingetragen, wäre der Link beim nächsten Release veraltet.
 
 Und ein Beinahe-Treffer: Unser englisches Impressum hat 204 Wörter. Unter 200 meldet OpenSpider eine Seite als inhaltsarm. Ein gestrichener Nebensatz im Haftungsausschluss, und wir hätten offiziell zu wenig Content auf der Seite, die niemand freiwillig liest.
 

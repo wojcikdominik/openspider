@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your crawl is a file | OpenSpider</title>
+<meta name="description" content="An OpenSpider crawl is a SQLite file. Five queries against our own website, with their results and the flaws they turned up.">
+<link rel="canonical" href="https://openspider.de/en/blog/your-crawl-is-a-file/">
+<link rel="alternate" hreflang="de" href="https://openspider.de/blog/dein-crawl-ist-eine-datei/">
+<link rel="alternate" hreflang="en" href="https://openspider.de/en/blog/your-crawl-is-a-file/">
+<link rel="alternate" hreflang="x-default" href="https://openspider.de/blog/dein-crawl-ist-eine-datei/">
+<link rel="alternate" type="application/rss+xml" title="OpenSpider Blog (English)" href="/en/blog/feed.xml">
+<link rel="preload" href="/assets/schrift/inter-4.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/openspider.css?v=202612286">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612286">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="OpenSpider">
+<meta property="og:title" content="Your crawl is a file | OpenSpider">
+<meta property="og:description" content="An OpenSpider crawl is a SQLite file. Five queries against our own website, with their results and the flaws they turned up.">
+<meta property="og:url" content="https://openspider.de/en/blog/your-crawl-is-a-file/">
+<meta property="og:locale" content="en_GB">
+<meta property="og:image" content="https://openspider.de/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="OpenSpider – The crawler for the agentic era.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Your crawl is a file | OpenSpider">
+<meta name="twitter:description" content="An OpenSpider crawl is a SQLite file. Five queries against our own website, with their results and the flaws they turned up.">
+<meta name="twitter:image" content="https://openspider.de/assets/og.png">
+<meta name="twitter:image:alt" content="OpenSpider logo">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+<script src="/assets/inhalt.js?v=202612286" defer></script>
+</head>
+<body>
+<a class="sprung" href="#main">Skip to content</a>
+<!-- bau:kopf -->
+<header class="kopf">
+<a class="marke" href="/en/" aria-label="OpenSpider, home"><img src="/assets/brand/openspider-mark.svg" width="36" height="36" alt="">OpenSpider</a>
+<nav aria-label="Main navigation"><a href="/en/features/">Features</a><a href="/en/manual/">Manual</a><a href="/en/blog/" aria-current="true">Blog</a><a href="/en/teams/">Teams</a><a href="/en/enterprise/">Enterprise</a></nav>
+<div class="kopf-rechts"><a href="/blog/dein-crawl-ist-eine-datei/" lang="de" hreflang="de" aria-label="Auf Deutsch lesen">DE</a><a class="kopf-laden" href="/en/download/">Download</a></div>
+</header>
+<!-- /bau:kopf -->
+<main id="main" tabindex="-1" class="lese">
+<article>
+<header class="lese-kopf">
+<p class="zurueck"><a href="/en/blog/">Blog</a>, <time datetime="2026-12-28">28 December 2026</time></p>
+<h1>Your crawl is a file</h1>
+</header>
+<div class="nachschlagen">
+<nav class="inhalt" aria-label="Contents"><ul>
+<li><a href="#getting-in">Getting in</a></li>
+<li><a href="#first-check-that-the-crawl-finished">First, check that the crawl finished</a></li>
+<li><a href="#pages-nobody-has-touched-in-a-while">Pages nobody has touched in a while</a></li>
+<li><a href="#what-the-website-weighs">What the website weighs</a></li>
+<li><a href="#links-that-take-a-detour">Links that take a detour</a></li>
+<li><a href="#without-openspider">Without OpenSpider</a></li>
+</ul></nav>
+<div class="prosa">
+<p>The two AI pages in our manual are among the longest texts on openspider.de. Four pages link to each of them, fewer than to any other page on the site. A lot of writing, and hardly a way in.</p>
+<p>Nobody here ever designed a filter called “long text, few links”. Seven lines of SQL found it:</p>
+<pre tabindex="0"><code>SELECT replace(address, 'https://openspider.de', '') AS page,
+       unique_inlinks AS linked_from,
+       word_count AS words
+FROM q_urls
+WHERE is_internal = 1 AND word_count &gt; 0
+ORDER BY unique_inlinks, word_count DESC
+LIMIT 5;</code></pre>
+<div class="tafel" tabindex="0"><table><thead><tr><th scope="col">page</th><th scope="col" class="zahl">linked_from</th><th scope="col" class="zahl">words</th></tr></thead><tbody><tr><td>/en/manual/ki/</td><td class="zahl">4</td><td class="zahl">4582</td></tr><tr><td>/handbuch/ki/</td><td class="zahl">4</td><td class="zahl">4134</td></tr><tr><td>/en/beta/</td><td class="zahl">9</td><td class="zahl">1064</td></tr><tr><td>/beta/</td><td class="zahl">9</td><td class="zahl">962</td></tr><tr><td>/en/changelog/</td><td class="zahl">11</td><td class="zahl">6195</td></tr></tbody></table></div>
+<p>That works because a crawl in OpenSpider is a file. Its name ends in <code>.ospider</code>, it sits on your computer, and it is an ordinary SQLite database. Our crawl of openspider.de on 28 December takes up 831 KB. A filter answers the questions somebody thought of in advance. For all the others you need the data.</p>
+<h2 id="getting-in">Getting in</h2>
+<p>On a Mac, <code>sqlite3</code> is already there. For Windows it is a small download. Open the file for reading only:</p>
+<pre tabindex="0"><code>sqlite3 -readonly my-crawl.ospider</code></pre>
+<p>Views whose names start with <code>q_</code> are meant for queries from outside. <code>q_urls</code> has one row per address, <code>q_links</code> one per link, with source, target and anchor text. These views are <a href="https://github.com/wojcikdominik/openspider/blob/main/docs/handbook/src/architecture/crawl-file.md">documented</a> and stay stable. The file holds other tables too. Those belong to the program and may change with any version, so do not build on them.</p>
+<p>The file itself tells you which columns exist and what they mean. Look at the view <code>q_columns</code>.</p>
+<h2 id="first-check-that-the-crawl-finished">First, check that the crawl finished</h2>
+<p>Before you tell anyone how many pages a website has, ask the file how the crawl ended:</p>
+<pre tabindex="0"><code>SELECT key, value
+FROM q_manifest
+WHERE key IN ('start_url', 'completeness', 'urls_total');</code></pre>
+<div class="tafel" tabindex="0"><table><thead><tr><th scope="col">key</th><th scope="col">value</th></tr></thead><tbody><tr><td>start_url</td><td>https://openspider.de/</td></tr><tr><td>completeness</td><td>complete</td></tr><tr><td>urls_total</td><td>44</td></tr></tbody></table></div>
+<p><code>limited</code> means a limit ended the crawl, <code>stopped</code> means a person did. In either case the file cannot prove that a page does not exist. The crawler may simply not have got that far.</p>
+<h2 id="pages-nobody-has-touched-in-a-while">Pages nobody has touched in a while</h2>
+<pre tabindex="0"><code>SELECT date(last_modified) AS modified, count(*) AS pages
+FROM q_urls
+WHERE is_internal = 1 AND word_count &gt; 0
+GROUP BY modified
+ORDER BY modified;</code></pre>
+<div class="tafel" tabindex="0"><table><thead><tr><th scope="col">modified</th><th scope="col" class="zahl">pages</th></tr></thead><tbody><tr><td>2026-11-12</td><td class="zahl">4</td></tr><tr><td>2026-11-20</td><td class="zahl">8</td></tr><tr><td>2026-12-02</td><td class="zahl">6</td></tr><tr><td>2026-12-25</td><td class="zahl">2</td></tr></tbody></table></div>
+<p>The four oldest are the legal notice and the privacy policy, in two languages. Silence is good news there. The eight from 20 November are more interesting, because both home pages are among them, and several versions have come out since.</p>
+<p>The query has a weakness. It believes the <code>Last-Modified</code> header, and many systems send the current time in it, or nothing at all. If every one of your pages comes back with today’s date, you have learned something about your server and nothing about your texts.</p>
+<h2 id="what-the-website-weighs">What the website weighs</h2>
+<pre tabindex="0"><code>SELECT content_type, count(*) AS files, sum(transferred_bytes) AS bytes
+FROM q_urls
+WHERE is_internal = 1
+GROUP BY content_type
+ORDER BY bytes DESC;</code></pre>
+<div class="tafel" tabindex="0"><table><thead><tr><th scope="col">content_type</th><th scope="col" class="zahl">files</th><th scope="col" class="zahl">bytes</th></tr></thead><tbody><tr><td>image/webp</td><td class="zahl">4</td><td class="zahl">182852</td></tr><tr><td>text/html; charset=utf-8</td><td class="zahl">20</td><td class="zahl">138573</td></tr><tr><td>text/css; charset=utf-8</td><td class="zahl">1</td><td class="zahl">2634</td></tr><tr><td>image/svg+xml</td><td class="zahl">1</td><td class="zahl">651</td></tr><tr><td>text/javascript; charset=utf-8</td><td class="zahl">1</td><td class="zahl">477</td></tr></tbody></table></div>
+<p>Four screenshots weigh more than all twenty pages together, even though one of those pages is a changelog of more than 6,000 words. Cutting text will not save us many bytes. List the single addresses, add <code>ORDER BY transferred_bytes DESC</code>, and you have the order in which cleaning up pays off.</p>
+<h2 id="links-that-take-a-detour">Links that take a detour</h2>
+<pre tabindex="0"><code>SELECT status_code, unique_inlinks AS linked_from, address
+FROM q_urls
+WHERE status_code &gt;= 300 OR status_code = 0;</code></pre>
+<div class="tafel" tabindex="0"><table><thead><tr><th scope="col" class="zahl">status_code</th><th scope="col" class="zahl">linked_from</th><th scope="col">address</th></tr></thead><tbody><tr><td class="zahl">302</td><td class="zahl">4</td><td>https://github.com/wojcikdominik/openspider/releases/latest</td></tr></tbody></table></div>
+<p>One row, and we want it that way: the link always leads to the newest version. Keep the <code>0</code> in the condition. It stands for addresses that never answered, and a search for 404 alone misses exactly those.</p>
+<h2 id="without-openspider">Without OpenSpider</h2>
+<p>You can copy the file to a computer that has never seen OpenSpider. Python has everything it takes:</p>
+<pre tabindex="0"><code>import sqlite3
+
+crawl = sqlite3.connect("file:my-crawl.ospider?mode=ro", uri=True)
+for (page,) in crawl.execute(
+    "SELECT address FROM q_urls WHERE length(meta_description_1) &gt; 155"
+):
+    print(page)</code></pre>
+<p>Five lines like these soon grow into a check that runs after every crawl and only speaks up when there is something to say.</p>
+<p>Wait until the crawl has ended before you copy it. While it runs, SQLite writes part of the data to a second file next to it, and a copy of the main file alone would be incomplete. The finished file contains whatever the crawler saw. If that was a test system behind a password, think about who you send it to.</p>
+<p>As of this article, by the way, the English one of those two manual pages has <a href="/en/manual/ki/">one more link</a>.</p>
+</div>
+</div>
+</article>
+<aside class="weiterlesen" aria-label="More articles">
+<ul class="artikel-liste">
+<li><h2><a href="/en/blog/what-the-ai-sees-of-your-crawl/">What the AI gets to see of your crawl</a></h2><p>Which fields OpenSpider sends to an AI provider, what it redacts first, and why our own legal notice shows the gap.</p><time datetime="2026-12-28">28 December 2026</time></li>
+<li><h2><a href="/en/blog/we-crawled-our-own-website/">We crawled our own website</a></h2><p>OpenSpider flags overlong descriptions. openspider.de had four of them, and two arrived after the first warning.</p><time datetime="2026-12-28">28 December 2026</time></li>
+</ul>
+</aside>
+</main>
+<!-- bau:fuss -->
+<footer class="fuss">
+<p>OpenSpider<br>Open source, Apache-2.0</p>
+<nav aria-label="More links">
+<ul><li><a href="/en/features/">Features</a></li><li><a href="/en/download/">Download</a></li><li><a href="/en/teams/">Teams</a></li><li><a href="/en/enterprise/">Enterprise</a></li></ul>
+<ul><li><a href="/en/manual/">Manual</a></li><li><a href="/en/faq/">FAQ</a></li><li><a href="/en/changelog/">What’s new</a></li><li><a href="/en/blog/">Blog</a></li><li><a href="/en/beta/">Feedback</a></li></ul>
+<ul><li><a href="https://github.com/wojcikdominik/openspider">GitHub</a></li><li><a href="/en/legal/">Legal notice</a></li><li><a href="/en/privacy/">Privacy</a></li></ul>
+</nav>
+</footer>
+<!-- /bau:fuss -->
+</body>
+</html>

@@ -9,8 +9,9 @@
 <link rel="alternate" hreflang="de" href="https://openspider.de/faq/">
 <link rel="alternate" hreflang="en" href="https://openspider.de/en/faq/">
 <link rel="alternate" hreflang="x-default" href="https://openspider.de/faq/">
-<link rel="stylesheet" href="/assets/openspider.css?v=202612285">
-<link rel="stylesheet" href="/assets/seiten.css?v=202612285">
+<link rel="preload" href="/assets/schrift/inter-4.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/openspider.css?v=202612286">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612286">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="Häufige Fragen | OpenSpider">
@@ -30,7 +31,7 @@
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-<script src="/assets/inhalt.js?v=202612285" defer></script>
+<script src="/assets/inhalt.js?v=202612286" defer></script>
 </head>
 <body>
 <a class="sprung" href="#main">Zum Inhalt</a>
@@ -56,7 +57,7 @@
 <div class="prosa">
 <section id="programm"><h2>Das Programm</h2>
 <h3>Ist OpenSpider Open Source?</h3><p>Ja. Der Quellcode ist unter Apache-2.0 veröffentlicht und auf GitHub zugänglich. Name und Logo sind von dieser Lizenz ausgenommen.</p>
-<h3 id="version-1">Welche Version ist aktuell?</h3><p>Die aktuelle stabile Version ist <span data-release="version">1.1.3</span> vom <time data-release="date" datetime="2026-12-25">25. Dezember 2026</time>. Was sich mit jeder Version geändert hat, steht unter <a href="/neuigkeiten/">Neuigkeiten</a>. Die erste stabile Version 1.0 erschien am 20. November 2026.</p>
+<h3 id="version-1">Welche Version ist aktuell?</h3><p>Die aktuelle stabile Version ist <span data-release="version">1.1.4</span> vom <time data-release="date" datetime="2026-12-28">28. Dezember 2026</time>. Was sich mit jeder Version geändert hat, steht unter <a href="/neuigkeiten/">Neuigkeiten</a>. Die erste stabile Version 1.0 erschien am 20. November 2026.</p>
 <h3>Welche Plattformen werden unterstützt?</h3><p>Die Desktop-App zielt auf macOS und Windows. Linux x86_64 wird für Kern und CLI unterstützt; eine Linux-Desktop-App ist bewusst nicht vorgesehen. Hinweise zur CLI findest du im <a href="/handbuch/#cli">Handbuch</a>. Das <a href="https://github.com/wojcikdominik/openspider#build-the-cli-from-source">README erklärt das Bauen aus dem Quellcode</a>.</p>
 <h3 id="sprachen">Welche Sprachen hat die Oberfläche?</h3><p>Deutsch und Englisch.</p>
 <h3 id="url-grenze">Gibt es eine Grenze für die Zahl der URLs?</h3><p>Keine durch eine Lizenz. Voreingestellt sind höchstens 5 Millionen URLs je Crawl; den Wert änderst du unter Konfiguration → Spider → Grenzen. Speicherbedarf und Dateigröße wachsen mit dem Crawl.</p>

@@ -387,6 +387,21 @@
     "hoehe": 623,
     "alt": "Comparison of two crawls in OpenSpider, showing ten addresses: /beta/, /handbuch/ and /neuigkeiten/ are new",
     "sizes": "(max-width: 899px) 86vw, 40vw"
+   },
+   "vergleich": {
+    "name": "vergleich-en",
+    "breiten": [
+     1040,
+     2080
+    ],
+    "hoehe": 1072,
+    "alt": "Vergleich zweier Crawls von openspider.de in OpenSpider: sechs Seiten sind neu, zwölf waren schon vorhanden",
+    "sizes": "91vw",
+    "handy": {
+     "name": "hoch-vergleich-seiten-en-780",
+     "breite": 780,
+     "hoehe": 948
+    }
    }
   },
   "knoten": {

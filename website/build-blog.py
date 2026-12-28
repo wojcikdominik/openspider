@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Baut den Blog aus website/blog/de/*.md: Artikel, Übersicht /blog/, RSS /blog/feed.xml und die Einträge in der Sitemap.
+"""Baut den Blog aus website/blog/{de,en}/*.md: Artikel, Übersicht, RSS-Feed je Sprache und die Einträge in der Sitemap.
 
 Aufruf: python3 website/build-blog.py [--check], danach python3 website/build-seiten.py (setzt Kopf und Fuß ein).
-Kopf jeder Datei: title, description (höchstens 155 Zeichen), date (JJJJ-MM-TT), slug. Der Text bleibt, wie er ist.
+Kopf jeder Datei: title, description (höchstens 155 Zeichen), date (JJJJ-MM-TT), slug;
+in den englischen Dateien dazu de: der slug des deutschen Artikels. Der Text bleibt, wie er ist.
 Unterstütztes Markdown: Absätze, ## und ###, Listen (- und 1.), Tabellen, Code-Blöcke, `Code`, **fett**, *kursiv*, [Links](…).
 """
 import html
@@ -16,6 +17,17 @@ ROOT = Path(__file__).resolve().parent
 SITE = ROOT / "site"
 URL = "https://openspider.de"
 MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
+MONTHS_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+TEXT = {
+    "de": {"pfad": "/blog/", "sprung": "Zum Inhalt", "mehr": "Weitere Artikel", "inhalt": "Inhalt", "og": "OpenSpider – Der Crawler für die Agentic Ära.", "locale": "de_DE",
+           "feed": "OpenSpider Blog", "titel": "Blog | OpenSpider", "kurz": "Was wir beim Crawlen lernen",
+           "description": "Was wir beim Crawlen lernen, meistens an unserer eigenen Website: Artikel über technische SEO, Crawl-Daten und KI.",
+           "vorspann": 'Was wir beim Crawlen lernen, meistens an unserer eigenen Website. Auch als <a href="/blog/feed.xml">RSS-Feed</a>.'},
+    "en": {"pfad": "/en/blog/", "sprung": "Skip to content", "mehr": "More articles", "inhalt": "Contents", "og": "OpenSpider – The crawler for the agentic era.", "locale": "en_GB",
+           "feed": "OpenSpider Blog (English)", "titel": "Blog in English | OpenSpider", "kurz": "What we learn from crawling",
+           "description": "What we learn from crawling, mostly on our own website: articles on technical SEO, crawl data and AI.",
+           "vorspann": 'What we learn from crawling, mostly on our own website. Also as an <a href="/en/blog/feed.xml">RSS feed</a>.'},
+}
 esc = lambda s: html.escape(s, quote=False)
 mark = lambda name: f"<!-- bau:{name} -->\n<!-- /bau:{name} -->\n"
 
@@ -87,7 +99,7 @@ def contents(text):
     return "\n".join(f'<li><a href="#{i}">{t}</a></li>' for i, t in re.findall(r'<h2 id="([^"]+)">(.*?)</h2>', text))
 
 
-def article(path):
+def article(path, lang):
     m = re.match(r"---\n(.*?)\n---\n(.*)", path.read_text(encoding="utf-8"), re.S)
     if not m:
         sys.exit(f"{path.name}: Kopf fehlt")
@@ -100,34 +112,38 @@ def article(path):
     if not re.fullmatch(r"[a-z0-9-]+", a["slug"]):
         sys.exit(f"{path.name}: slug nur aus a-z, 0-9 und Bindestrichen")
     y, month, d = map(int, a["date"].split("-"))
-    return a | {"text": markdown(m[2], path.name), "tag": f"{d}. {MONTHS[month - 1]} {y}", "wann": datetime(y, month, d, 9, tzinfo=timezone.utc)}
+    return a | {"text": markdown(m[2], path.name), "tag": f"{d}. {MONTHS[month - 1]} {y}" if lang == "de" else f"{d} {MONTHS_EN[month - 1]} {y}", "wann": datetime(y, month, d, 9, tzinfo=timezone.utc)}
 
 
-def page(path, title, description, main, kind="article"):
+def page(lang, path, pair, title, description, main, kind="article"):
+    """pair: Pfad der Fassung in der anderen Sprache."""
+    x, urls = TEXT[lang], {lang: path, "en" if lang == "de" else "de": pair}
     t, d, url = html.escape(title), html.escape(description), f"{URL}{path}"
     return f"""<!doctype html>
-<html lang="de">
+<html lang="{lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{t}</title>
 <meta name="description" content="{d}">
 <link rel="canonical" href="{url}">
-<link rel="alternate" hreflang="de" href="{url}">
-<link rel="alternate" hreflang="x-default" href="{url}">
-<link rel="alternate" type="application/rss+xml" title="OpenSpider Blog" href="/blog/feed.xml">
-<link rel="stylesheet" href="/assets/openspider.css?v=202612285">
-<link rel="stylesheet" href="/assets/seiten.css?v=202612285">
+<link rel="alternate" hreflang="de" href="{URL}{urls["de"]}">
+<link rel="alternate" hreflang="en" href="{URL}{urls["en"]}">
+<link rel="alternate" hreflang="x-default" href="{URL}{urls["de"]}">
+<link rel="alternate" type="application/rss+xml" title="{x["feed"]}" href="{x["pfad"]}feed.xml">
+<link rel="preload" href="/assets/schrift/inter-4.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/openspider.css?v=202612286">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612286">
 <meta property="og:type" content="{kind}">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="{t}">
 <meta property="og:description" content="{d}">
 <meta property="og:url" content="{url}">
-<meta property="og:locale" content="de_DE">
+<meta property="og:locale" content="{x["locale"]}">
 <meta property="og:image" content="{URL}/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="OpenSpider – Der Crawler für die Agentic Ära.">
+<meta property="og:image:alt" content="{x["og"]}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{t}">
 <meta name="twitter:description" content="{d}">
@@ -136,10 +152,10 @@ def page(path, title, description, main, kind="article"):
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-<script src="/assets/inhalt.js?v=202612285" defer></script>
+<script src="/assets/inhalt.js?v=202612286" defer></script>
 </head>
 <body>
-<a class="sprung" href="#main">Zum Inhalt</a>
+<a class="sprung" href="#main">{x["sprung"]}</a>
 {mark("kopf")}<main id="main" tabindex="-1" class="lese">
 {main}
 </main>
@@ -148,9 +164,9 @@ def page(path, title, description, main, kind="article"):
 """
 
 
-def listing(articles, level):
+def listing(lang, articles, level):
     return '<ul class="artikel-liste">\n' + "\n".join(
-        f'<li><h{level}><a href="/blog/{a["slug"]}/">{esc(a["title"])}</a></h{level}><p>{esc(a["description"])}</p>'
+        f'<li><h{level}><a href="{TEXT[lang]["pfad"]}{a["slug"]}/">{esc(a["title"])}</a></h{level}><p>{esc(a["description"])}</p>'
         f'<time datetime="{a["date"]}">{a["tag"]}</time></li>' for a in articles) + "\n</ul>"
 
 
@@ -163,30 +179,42 @@ def keep_parts(text, target):
 
 
 def main():
-    articles = sorted((article(p) for p in sorted((ROOT / "blog" / "de").glob("*.md"))), key=lambda a: (a["date"], a["slug"]), reverse=True)
-    out = {}
-    for a in articles:
-        others = [b for b in articles if b is not a][:2]
-        more = f'\n<aside class="weiterlesen" aria-label="Weitere Artikel">\n{listing(others, 2)}\n</aside>' if others else ""
-        out[SITE / "blog" / a["slug"] / "index.html"] = page(f"/blog/{a['slug']}/", f"{a['title']} | OpenSpider", a["description"], (
-            f'<article>\n<header class="lese-kopf">\n<p class="zurueck"><a href="/blog/">Blog</a>, <time datetime="{a["date"]}">{a["tag"]}</time></p>\n<h1>{esc(a["title"])}</h1>\n</header>\n'
-            f'<div class="nachschlagen">\n<nav class="inhalt" aria-label="Inhalt"><ul>\n{contents(a["text"])}\n</ul></nav>\n<div class="prosa">\n{a["text"]}\n</div>\n</div>\n</article>{more}'))
-    out[SITE / "blog" / "index.html"] = page("/blog/", "Blog | OpenSpider", "Was wir beim Crawlen lernen, meistens an unserer eigenen Website: Artikel über technische SEO, Crawl-Daten und KI.", (
-        '<div class="lese-kopf">\n<h1>Blog</h1>\n<p class="gross">Was wir beim Crawlen lernen, meistens an unserer eigenen Website. Auch als <a href="/blog/feed.xml">RSS-Feed</a>.</p>\n</div>\n'
-        + listing(articles, 2)), "website")
-    items = "".join(
-        f"<item><title>{esc(a['title'])}</title><link>{URL}/blog/{a['slug']}/</link><guid>{URL}/blog/{a['slug']}/</guid>"
-        f"<pubDate>{format_datetime(a['wann'])}</pubDate><description>{esc(a['description'])}</description></item>\n" for a in articles)
-    out[SITE / "blog" / "feed.xml"] = (
-        '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>\n'
-        f'<title>OpenSpider Blog</title><link>{URL}/blog/</link><description>Was wir beim Crawlen lernen</description><language>de</language>\n'
-        f'<atom:link href="{URL}/blog/feed.xml" rel="self" type="application/rss+xml"/>\n{items}</channel></rss>\n')
+    blog, out = {}, {}
+    for lang in TEXT:
+        blog[lang] = sorted((article(p, lang) for p in sorted((ROOT / "blog" / lang).glob("*.md"))), key=lambda a: (a["date"], a["slug"]), reverse=True)
+    pairs = {a.get("de"): a["slug"] for a in blog["en"]}
+    if set(pairs) != {a["slug"] for a in blog["de"]}:
+        sys.exit("Zu jedem deutschen Artikel gehört genau ein englischer (de: <slug>)")
+    # Beide Sprachen in derselben Reihenfolge.
+    order = [a["slug"] for a in blog["de"]]
+    blog["en"].sort(key=lambda a: order.index(a["de"]))
+    urls = []
+    for lang, x in TEXT.items():
+        articles, home, other = blog[lang], x["pfad"], TEXT["en" if lang == "de" else "de"]["pfad"]
+        for a in articles:
+            path, pair = f"{home}{a['slug']}/", f"{other}{pairs[a['slug']] if lang == 'de' else a['de']}/"
+            urls.append((path, *((path, pair) if lang == "de" else (pair, path))))
+            others = [b for b in articles if b is not a][:2]
+            more = f'\n<aside class="weiterlesen" aria-label="{x["mehr"]}">\n{listing(lang, others, 2)}\n</aside>' if others else ""
+            out[SITE / path.strip("/") / "index.html"] = page(lang, path, pair, f"{a['title']} | OpenSpider", a["description"], (
+                f'<article>\n<header class="lese-kopf">\n<p class="zurueck"><a href="{home}">Blog</a>, <time datetime="{a["date"]}">{a["tag"]}</time></p>\n<h1>{esc(a["title"])}</h1>\n</header>\n'
+                f'<div class="nachschlagen">\n<nav class="inhalt" aria-label="{x["inhalt"]}"><ul>\n{contents(a["text"])}\n</ul></nav>\n<div class="prosa">\n{a["text"]}\n</div>\n</div>\n</article>{more}'))
+        urls.append((home, "/blog/", "/en/blog/"))
+        out[SITE / home.strip("/") / "index.html"] = page(lang, home, other, x["titel"], x["description"], (
+            f'<div class="lese-kopf">\n<h1>Blog</h1>\n<p class="gross">{x["vorspann"]}</p>\n</div>\n' + listing(lang, articles, 2)), "website")
+        items = "".join(
+            f"<item><title>{esc(a['title'])}</title><link>{URL}{home}{a['slug']}/</link><guid>{URL}{home}{a['slug']}/</guid>"
+            f"<pubDate>{format_datetime(a['wann'])}</pubDate><description>{esc(a['description'])}</description></item>\n" for a in articles)
+        out[SITE / home.strip("/") / "feed.xml"] = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>\n'
+            f'<title>{x["feed"]}</title><link>{URL}{home}</link><description>{x["kurz"]}</description><language>{lang}</language>\n'
+            f'<atom:link href="{URL}{home}feed.xml" rel="self" type="application/rss+xml"/>\n{items}</channel></rss>\n')
     sitemap = SITE / "sitemap.xml"
     text = re.sub(r"<url><loc>[^<]*/blog/[^<]*</loc>.*?</url>\n", "", sitemap.read_text(encoding="utf-8"))
-    urls = "".join(f'<url><loc>{URL}{u}</loc><xhtml:link rel="alternate" hreflang="de" href="{URL}{u}"/></url>\n' for u in ["/blog/"] + [f"/blog/{a['slug']}/" for a in articles])
-    out[sitemap] = text.replace("</urlset>", urls + "</urlset>")
+    entries = "".join(f'<url><loc>{URL}{u}</loc><xhtml:link rel="alternate" hreflang="de" href="{URL}{de}"/><xhtml:link rel="alternate" hreflang="en" href="{URL}{en}"/></url>\n' for u, de, en in urls)
+    out[sitemap] = text.replace("</urlset>", entries + "</urlset>")
     known = {p for p in out if p.name == "index.html"}
-    stale = [f"überzählig: {p.relative_to(SITE)}" for p in (SITE / "blog").rglob("index.html") if p not in known]
+    stale = [f"überzählig: {p.relative_to(SITE)}" for home in TEXT.values() for p in (SITE / home["pfad"].strip("/")).rglob("index.html") if p not in known]
     for target, new in out.items():
         new = keep_parts(new, target)
         if target.exists() and target.read_text(encoding="utf-8") == new:

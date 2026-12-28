@@ -27,6 +27,8 @@ KONTAKT = (ROOT / "teile" / "kontakt.txt").read_text(encoding="utf-8").strip()
 MAILS = {
     "/teams/": ("OpenSpider Teams", ""),
     "/enterprise/": ("OpenSpider Enterprise", "Wie viele Websites betreut ihr, und wie viele Seiten hat die größte?\n\n\nWer soll welche Website sehen?\n\n\nWie weit wollt ihr zurückschauen, und wofür?\n\n\n"),
+    "/en/teams/": ("OpenSpider Teams", ""),
+    "/en/enterprise/": ("OpenSpider Enterprise", "How many websites do you look after, and how many pages does the largest one have?\n\n\nWho should see which website?\n\n\nHow far back do you want to look, and what for?\n\n\n"),
 }
 
 # Was die Bausteine selbst sagen, je Sprache.
@@ -225,7 +227,8 @@ def bogen(von, nach):
 def picture(lang, name):
     """Ein App-Bild aus app-bilder.json, auf Wunsch mit eigenem Hochkant-Ausschnitt fürs Telefon."""
     b = BILDER[lang]["bilder"][name]
-    img = (f'<img src="/assets/app/{b["name"]}-{b["breiten"][-1]}.webp" srcset="{srcset(b["name"], b["breiten"])}" sizes="{b["sizes"]}" '
+    # src ist nur die Rückfallebene, die Auswahl trifft srcset. Deshalb steht dort die kleinste Fassung.
+    img = (f'<img src="/assets/app/{b["name"]}-{b["breiten"][0]}.webp" srcset="{srcset(b["name"], b["breiten"])}" sizes="{b["sizes"]}" '
            f'width="{b["breiten"][-1]}" height="{b["hoehe"]}" alt="{esc(b["alt"])}" loading="lazy" decoding="async">')
     if "handy" not in b:
         return img
@@ -250,12 +253,10 @@ def fill(page, path):
 
     def part(name):
         text = (ROOT / "teile" / f"{name}.{lang}.html").read_text(encoding="utf-8")
-        # Solange es keine englische Fassung gibt, führt EN auf die englische Startseite und sagt das auch.
-        text = text.replace("{{en}}", other[1] if other else "/en/").replace("{{en_label}}", "Read in English" if other else "English home page")
-        text = text.replace("{{de}}", other[1] if other else "/")
+        text = text.replace("{{andere}}", other[1])
         text = re.sub(rf'(<a (?:class="kopf-laden" )?href="{re.escape(url)}")', r'\1 aria-current="page"', text)
         # Unterseiten (Artikel, KI-Handbuch) markieren in der Hauptnavigation ihren Bereich.
-        for area in ("/blog/", "/handbuch/", "/en/manual/"):
+        for area in ("/blog/", "/handbuch/", "/en/blog/", "/en/manual/"):
             if name == "kopf" and url != area and url.startswith(area):
                 text = text.replace(f'<a href="{area}"', f'<a href="{area}" aria-current="true"')
         return text

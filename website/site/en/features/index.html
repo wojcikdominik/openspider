@@ -9,9 +9,10 @@
 <link rel="alternate" hreflang="de" href="https://openspider.de/funktionen/">
 <link rel="alternate" hreflang="en" href="https://openspider.de/en/features/">
 <link rel="alternate" hreflang="x-default" href="https://openspider.de/funktionen/">
-<link rel="stylesheet" href="/assets/openspider.css?v=202612285">
-<link rel="stylesheet" href="/assets/seiten.css?v=202612285">
-<script src="/assets/faden.js?v=202612285" defer></script>
+<link rel="preload" href="/assets/schrift/inter-4.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/openspider.css?v=202612286">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612286">
+<script src="/assets/faden.js?v=202612286" defer></script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="Features for technical SEO | OpenSpider">
@@ -38,7 +39,7 @@
 <!-- bau:kopf -->
 <header class="kopf">
 <a class="marke" href="/en/" aria-label="OpenSpider, home"><img src="/assets/brand/openspider-mark.svg" width="36" height="36" alt="">OpenSpider</a>
-<nav aria-label="Main navigation"><a href="/en/features/" aria-current="page">Features</a><a href="/en/manual/">Manual</a><a href="/en/faq/">FAQ</a><a href="/en/changelog/">What’s new</a></nav>
+<nav aria-label="Main navigation"><a href="/en/features/" aria-current="page">Features</a><a href="/en/manual/">Manual</a><a href="/en/blog/">Blog</a><a href="/en/teams/">Teams</a><a href="/en/enterprise/">Enterprise</a></nav>
 <div class="kopf-rechts"><a href="/funktionen/" lang="de" hreflang="de" aria-label="Auf Deutsch lesen">DE</a><a class="kopf-laden" href="/en/download/">Download</a></div>
 </header>
 <!-- /bau:kopf -->
@@ -48,7 +49,7 @@
 <p class="gross">Shown on our own website.</p>
 <figure class="breitwand">
 <!-- bau:bild-uebersicht -->
-<picture><source media="(max-width: 599px)" srcset="/assets/app/handy-uebersicht-en-778.webp" width="778" height="1068"><img src="/assets/app/uebersicht-en-2620.webp" srcset="/assets/app/uebersicht-en-1320.webp 1320w, /assets/app/uebersicht-en-2620.webp 2620w" sizes="91vw" width="2620" height="1064" alt="OpenSpider nach dem Crawl von openspider.de: 44 gefundene und 36 gecrawlte URLs, Statusverteilung und Top-Probleme" loading="lazy" decoding="async"></picture>
+<picture><source media="(max-width: 599px)" srcset="/assets/app/handy-uebersicht-en-778.webp" width="778" height="1068"><img src="/assets/app/uebersicht-en-1320.webp" srcset="/assets/app/uebersicht-en-1320.webp 1320w, /assets/app/uebersicht-en-2620.webp 2620w" sizes="91vw" width="2620" height="1064" alt="OpenSpider nach dem Crawl von openspider.de: 44 gefundene und 36 gecrawlte URLs, Statusverteilung und Top-Probleme" loading="lazy" decoding="async"></picture>
 <!-- /bau:bild-uebersicht -->
 <figcaption>The overview after our crawl on 9 December 2026: 44 addresses found, 36 fetched.</figcaption>
 </figure>
@@ -63,7 +64,7 @@
 <h2 id="crawl-titel">A whole website, or just a list.</h2>
 <figure class="app im-text">
 <!-- bau:bild-links -->
-<img src="/assets/app/links-en-964.webp" srcset="/assets/app/links-en-482.webp 482w, /assets/app/links-en-964.webp 964w" sizes="(max-width: 899px) 86vw, 40vw" width="964" height="511" alt="The first eight of 13 inlinks of the page /funktionen/ in OpenSpider, with anchor text" loading="lazy" decoding="async">
+<img src="/assets/app/links-en-482.webp" srcset="/assets/app/links-en-482.webp 482w, /assets/app/links-en-964.webp 964w" sizes="(max-width: 899px) 86vw, 40vw" width="964" height="511" alt="The first eight of 13 inlinks of the page /funktionen/ in OpenSpider, with anchor text" loading="lazy" decoding="async">
 <!-- /bau:bild-links -->
 <figcaption>Every address shows who links to it, and with which words. These are the first eight of 13 links to our German features page on 9 December 2026.</figcaption>
 </figure>
@@ -82,7 +83,7 @@
 <div class="am-faden rechts erklaert">
 <figure>
 <!-- bau:bild-erklaerung -->
-<img src="/assets/app/erklaerung-en-1059.webp" srcset="/assets/app/erklaerung-en-531.webp 531w, /assets/app/erklaerung-en-1059.webp 1059w" sizes="(max-width: 899px) 86vw, 38vw" width="1059" height="790" alt="Befundliste in OpenSpider mit der Erklärung, was eine zu lange Meta-Beschreibung bedeutet, warum sie wichtig ist und wie man sie behebt" loading="lazy" decoding="async">
+<img src="/assets/app/erklaerung-en-531.webp" srcset="/assets/app/erklaerung-en-531.webp 531w, /assets/app/erklaerung-en-1059.webp 1059w" sizes="(max-width: 899px) 86vw, 38vw" width="1059" height="790" alt="Befundliste in OpenSpider mit der Erklärung, was eine zu lange Meta-Beschreibung bedeutet, warum sie wichtig ist und wie man sie behebt" loading="lazy" decoding="async">
 <!-- /bau:bild-erklaerung -->
 </figure>
 <div>
@@ -107,7 +108,7 @@
 <b>FROM</b> q_urls
 <b>WHERE</b> status_code &gt;= 300 <b>OR</b> status_code = 0;</code></pre>
 <table class="ergebnis"><thead><tr><th scope="col">address</th><th scope="col">unique_inlinks</th></tr></thead><tbody><tr><td>https://github.com/<wbr>wojcikdominik/<wbr>openspider/<wbr>releases/<wbr>latest</td><td>4</td></tr></tbody></table>
-<p class="randnotiz">Our links that do not arrive directly. There is one, and it is intentional.</p>
+<p class="randnotiz">Our links that do not arrive directly. There is one, and it is intentional. <a href="/en/blog/your-crawl-is-a-file/">More queries like this on the blog</a></p>
 </div>
 </div>
 </section>
@@ -119,7 +120,7 @@
 <div class="am-faden rechts paar">
 <figure class="app im-text">
 <!-- bau:bild-vergleich-schmal -->
-<img src="/assets/app/vergleich-schmal-en-882.webp" srcset="/assets/app/vergleich-schmal-en-441.webp 441w, /assets/app/vergleich-schmal-en-882.webp 882w" sizes="(max-width: 899px) 86vw, 40vw" width="882" height="623" alt="Comparison of two crawls in OpenSpider, showing ten addresses: /beta/, /handbuch/ and /neuigkeiten/ are new" loading="lazy" decoding="async">
+<img src="/assets/app/vergleich-schmal-en-441.webp" srcset="/assets/app/vergleich-schmal-en-441.webp 441w, /assets/app/vergleich-schmal-en-882.webp 882w" sizes="(max-width: 899px) 86vw, 40vw" width="882" height="623" alt="Comparison of two crawls in OpenSpider, showing ten addresses: /beta/, /handbuch/ and /neuigkeiten/ are new" loading="lazy" decoding="async">
 <!-- /bau:bild-vergleich-schmal -->
 <figcaption>Part of the list: our website on 29 October and on 9 December 2026. “Unchanged” only means that the address already existed.</figcaption>
 </figure>
@@ -230,7 +231,7 @@ filter: "Over 155 Characters"</code></pre>
 <!-- /bau:spinne -->
 </div>
 <h2 id="beta-title">Crawl your website.</h2>
-<p class="gross" id="different">OpenSpider <span data-release="version">1.1.3</span> for macOS and Windows, and as a command line on Linux. Free, Apache 2.0, no sign-up.</p>
+<p class="gross" id="different">OpenSpider <span data-release="version">1.1.4</span> for macOS and Windows, and as a command line on Linux. Free, Apache 2.0, no sign-up.</p>
 <p class="taten"><a class="knopf" href="/en/download/">Go to download</a><a class="textlink" href="https://github.com/wojcikdominik/openspider/releases">All versions on GitHub</a></p>
 <p class="randnotiz" id="different-title">URL limit, outside connections, plans: <a href="/en/faq/">FAQ</a>. What each version changed: <a href="/en/changelog/">What’s new</a>.</p>
 </section>
@@ -239,8 +240,8 @@ filter: "Over 155 Characters"</code></pre>
 <footer class="fuss">
 <p>OpenSpider<br>Open source, Apache-2.0</p>
 <nav aria-label="More links">
-<ul><li><a href="/en/features/" aria-current="page">Features</a></li><li><a href="/en/download/">Download</a></li><li><a href="/en/changelog/">What’s new</a></li></ul>
-<ul><li><a href="/en/manual/">Manual</a></li><li><a href="/en/faq/">FAQ</a></li><li><a href="/en/beta/">Feedback</a></li></ul>
+<ul><li><a href="/en/features/" aria-current="page">Features</a></li><li><a href="/en/download/">Download</a></li><li><a href="/en/teams/">Teams</a></li><li><a href="/en/enterprise/">Enterprise</a></li></ul>
+<ul><li><a href="/en/manual/">Manual</a></li><li><a href="/en/faq/">FAQ</a></li><li><a href="/en/changelog/">What’s new</a></li><li><a href="/en/blog/">Blog</a></li><li><a href="/en/beta/">Feedback</a></li></ul>
 <ul><li><a href="https://github.com/wojcikdominik/openspider">GitHub</a></li><li><a href="/en/legal/">Legal notice</a></li><li><a href="/en/privacy/">Privacy</a></li></ul>
 </nav>
 </footer>

@@ -34,6 +34,7 @@ BILDER = {"de": {
     "erklaerung": ("befunde-erklaerung-en", (1981, 937, 1059, 790), (531, 1059), 74, "(max-width: 899px) 86vw, 38vw", None),
     "links": ("hoch-links-eingehend-en", (0, 0, 964, 511), (482, 964), 78, "(max-width: 899px) 86vw, 40vw", None),
     "vergleich-schmal": ("hoch-vergleich-seiten-en", (0, 0, 882, 623), (441, 882), 78, "(max-width: 899px) 86vw, 40vw", None),
+    "vergleich": ("vergleich-seiten-en", (0, 412, 2080, 1072), (1040, 2080), 74, "91vw", "hoch-vergleich-seiten-en"),
 }}
 
 # Wo der Ausschnitt weniger zeigt als die Aufnahme, passt deren Alternativtext aus liste.md nicht.

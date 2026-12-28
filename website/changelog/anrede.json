@@ -1,4 +1,10 @@
 {
+  "1.1.4": [
+    ["nachdem Sie auf „Verbinden“ geklickt hatten", "nachdem du auf „Verbinden“ geklickt hattest"],
+    ["denen Sie für diese Aufgabe zugestimmt haben", "denen du für diese Aufgabe zugestimmt hast"],
+    ["auch wenn Sie selbst einen Preis eingetragen haben", "auch wenn du selbst einen Preis eingetragen hast"],
+    ["über Ihrer Schwelle", "über deiner Schwelle"]
+  ],
   "1.1.3": [["Ihren API-Schlüssel", "deinen API-Schlüssel"]],
   "1.1.2": [
     ["und Ihre Einstellungen", "und deine Einstellungen"],

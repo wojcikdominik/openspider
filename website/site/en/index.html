@@ -10,10 +10,11 @@
 <link rel="alternate" hreflang="en" href="https://openspider.de/en/">
 <link rel="alternate" hreflang="x-default" href="https://openspider.de/">
 <meta name="theme-color" content="#0b1220">
-<link rel="stylesheet" href="/assets/openspider.css?v=202612285">
-<link rel="stylesheet" href="/assets/netz.css?v=202612285">
-<script src="/assets/netz.js?v=202612285" defer></script>
-<script src="/assets/faden.js?v=202612285" defer></script>
+<link rel="preload" href="/assets/schrift/inter-4.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/openspider.css?v=202612286">
+<link rel="stylesheet" href="/assets/netz.css?v=202612286">
+<script src="/assets/netz.js?v=202612286" defer></script>
+<script src="/assets/faden.js?v=202612286" defer></script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="OpenSpider: open-source crawler for technical SEO">
@@ -40,7 +41,7 @@
 <!-- bau:kopf -->
 <header class="kopf">
 <a class="marke" href="/en/" aria-label="OpenSpider, home"><img src="/assets/brand/openspider-mark.svg" width="36" height="36" alt="">OpenSpider</a>
-<nav aria-label="Main navigation"><a href="/en/features/">Features</a><a href="/en/manual/">Manual</a><a href="/en/faq/">FAQ</a><a href="/en/changelog/">What’s new</a></nav>
+<nav aria-label="Main navigation"><a href="/en/features/">Features</a><a href="/en/manual/">Manual</a><a href="/en/blog/">Blog</a><a href="/en/teams/">Teams</a><a href="/en/enterprise/">Enterprise</a></nav>
 <div class="kopf-rechts"><a href="/" lang="de" hreflang="de" aria-label="Auf Deutsch lesen">DE</a><a class="kopf-laden" href="/en/download/">Download</a></div>
 </header>
 <!-- /bau:kopf -->
@@ -143,12 +144,12 @@
 <figure class="app">
 <div class="zelle beide">
 <!-- bau:bild-befund-tabelle -->
-<img src="/assets/app/befund-tabelle-en-2096.webp" srcset="/assets/app/befund-tabelle-en-1320.webp 1320w, /assets/app/befund-tabelle-en-2096.webp 2096w" sizes="91vw" width="2096" height="238" alt="OpenSpider mit der englischen Startseite im Filter „Über 155 Zeichen“ und ihrer Suchergebnis-Vorschau" loading="lazy" decoding="async">
+<img src="/assets/app/befund-tabelle-en-1320.webp" srcset="/assets/app/befund-tabelle-en-1320.webp 1320w, /assets/app/befund-tabelle-en-2096.webp 2096w" sizes="91vw" width="2096" height="238" alt="OpenSpider mit der englischen Startseite im Filter „Über 155 Zeichen“ und ihrer Suchergebnis-Vorschau" loading="lazy" decoding="async">
 <!-- /bau:bild-befund-tabelle -->
 </div>
 <div class="app-unten">
 <!-- bau:bild-befund-vorschau -->
-<picture><source media="(max-width: 599px)" srcset="/assets/app/hoch-en-serp-en-716.webp" width="716" height="804"><img src="/assets/app/befund-vorschau-en-1392.webp" srcset="/assets/app/befund-vorschau-en-760.webp 760w, /assets/app/befund-vorschau-en-1392.webp 1392w" sizes="(max-width: 899px) 91vw, 53vw" width="1392" height="578" alt="Suchergebnis-Vorschau der Seite /en/ von openspider.de mit Titel (45 Zeichen) und Beschreibung (165 Zeichen)" loading="lazy" decoding="async"></picture>
+<picture><source media="(max-width: 599px)" srcset="/assets/app/hoch-en-serp-en-716.webp" width="716" height="804"><img src="/assets/app/befund-vorschau-en-760.webp" srcset="/assets/app/befund-vorschau-en-760.webp 760w, /assets/app/befund-vorschau-en-1392.webp 1392w" sizes="(max-width: 899px) 91vw, 53vw" width="1392" height="578" alt="Suchergebnis-Vorschau der Seite /en/ von openspider.de mit Titel (45 Zeichen) und Beschreibung (165 Zeichen)" loading="lazy" decoding="async"></picture>
 <!-- /bau:bild-befund-vorschau -->
 <figcaption>The same finding in OpenSpider, from our crawl on 9 December. Both home pages ran too long, the German one even more than the English one. By 28 December it was four pages. The preview shows where the text stops in a search result.</figcaption>
 </div>
@@ -244,6 +245,15 @@ filter: "Over 155 Characters"</code></pre>
 </div>
 </section>
 
+<section class="weiche teil" aria-labelledby="weiche-titel">
+<div class="am-faden">
+<h2 class="nur-vorlesen" id="weiche-titel">Für Teams und Unternehmen</h2>
+<p><a href="/en/teams/">More than one of you? <span>OpenSpider Teams</span></a></p>
+<p><a href="/en/enterprise/">A great many pages? <span>OpenSpider Enterprise</span></a></p>
+<p class="randnotiz">Both are in the works.</p>
+</div>
+</section>
+
 <section class="teil schluss" aria-labelledby="schluss-titel">
 <!-- bau:bogen-l-e -->
 <svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M2.3 0C2.3 45 86 30 86 75V100"/><path class="schmal" d="M3.6 0C3.6 45 86 30 86 75V100"/></svg>
@@ -274,7 +284,7 @@ filter: "Over 155 Characters"</code></pre>
 <h2 id="schluss-titel">Costs nothing. <br>Yours to keep.</h2>
 <p class="gross">OpenSpider runs without an account or a licence key, and your crawls stay on your computer. You can read, check and build the code yourself.</p>
 <div class="taten"><div class="mitnehmen"><a class="knopf" id="mitnehmen" href="/en/download/">Send the link to your computer</a></div><a class="knopf fuer-rechner" href="https://github.com/wojcikdominik/openspider/releases/latest/download/OpenSpider-macOS.dmg">Download for macOS</a><a class="knopf fuer-rechner" href="https://github.com/wojcikdominik/openspider/releases/latest/download/OpenSpider-Windows-Setup.exe">Download for Windows</a></div>
-<p class="randnotiz">Version <span data-release="version">1.1.3</span>, released on <time data-release="date" datetime="2026-12-25">25 December 2026</time>. macOS 13 or later, Windows 10 or later. On Linux you get the command line. <a href="/en/download/">All files and checksums</a></p>
+<p class="randnotiz">Version <span data-release="version">1.1.4</span>, released on <time data-release="date" datetime="2026-12-28">28 December 2026</time>. macOS 13 or later, Windows 10 or later. On Linux you get the command line. <a href="/en/download/">All files and checksums</a></p>
 </div>
 </section>
 </main>
@@ -282,8 +292,8 @@ filter: "Over 155 Characters"</code></pre>
 <footer class="fuss">
 <p>OpenSpider<br>Open source, Apache-2.0</p>
 <nav aria-label="More links">
-<ul><li><a href="/en/features/">Features</a></li><li><a href="/en/download/">Download</a></li><li><a href="/en/changelog/">What’s new</a></li></ul>
-<ul><li><a href="/en/manual/">Manual</a></li><li><a href="/en/faq/">FAQ</a></li><li><a href="/en/beta/">Feedback</a></li></ul>
+<ul><li><a href="/en/features/">Features</a></li><li><a href="/en/download/">Download</a></li><li><a href="/en/teams/">Teams</a></li><li><a href="/en/enterprise/">Enterprise</a></li></ul>
+<ul><li><a href="/en/manual/">Manual</a></li><li><a href="/en/faq/">FAQ</a></li><li><a href="/en/changelog/">What’s new</a></li><li><a href="/en/blog/">Blog</a></li><li><a href="/en/beta/">Feedback</a></li></ul>
 <ul><li><a href="https://github.com/wojcikdominik/openspider">GitHub</a></li><li><a href="/en/legal/">Legal notice</a></li><li><a href="/en/privacy/">Privacy</a></li></ul>
 </nav>
 </footer>

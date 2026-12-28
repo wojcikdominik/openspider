@@ -9,8 +9,9 @@
 <link rel="alternate" hreflang="de" href="https://openspider.de/beta/">
 <link rel="alternate" hreflang="en" href="https://openspider.de/en/beta/">
 <link rel="alternate" hreflang="x-default" href="https://openspider.de/beta/">
-<link rel="stylesheet" href="/assets/openspider.css?v=202612285">
-<link rel="stylesheet" href="/assets/seiten.css?v=202612285">
+<link rel="preload" href="/assets/schrift/inter-4.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/openspider.css?v=202612286">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612286">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="Testen und Rückmeldung | OpenSpider">
@@ -61,8 +62,8 @@
 </div>
 <form class="feedback-form" id="feedback-form" action="/api/feedback" method="post" accept-charset="utf-8">
 <input type="hidden" name="lang" value="de">
-<div class="field"><label for="fb-system">System (Pflichtfeld)</label><select id="fb-system" name="system" required><option value="">Bitte wählen</option><option value="macos-arm">macOS (Apple Silicon)</option><option value="macos-intel">macOS (Intel)</option><option value="windows-x64">Windows x64</option><option value="windows-arm">Windows ARM</option><option value="linux-cli">Linux (Kommandozeile)</option></select></div>
-<div class="field"><label for="fb-version">OpenSpider-Version</label><input type="text" id="fb-version" name="version" maxlength="64" autocomplete="off" spellcheck="false" aria-describedby="fb-version-hint"><p class="hint" id="fb-version-hint">Steht in der App unter Hilfe → „Über OpenSpider“, zum Beispiel <span data-release="version">1.1.3</span>.</p></div>
+<fieldset id="fb-system"><legend>System (Pflichtfeld)</legend><div class="choices"><label class="choice"><input type="radio" name="system" value="macos-arm" required> macOS (Apple Silicon)</label><label class="choice"><input type="radio" name="system" value="macos-intel" required> macOS (Intel)</label><label class="choice"><input type="radio" name="system" value="windows-x64" required> Windows x64</label><label class="choice"><input type="radio" name="system" value="windows-arm" required> Windows ARM</label><label class="choice"><input type="radio" name="system" value="linux-cli" required> Linux (Kommandozeile)</label></div></fieldset>
+<div class="field"><label for="fb-version">OpenSpider-Version</label><input type="text" id="fb-version" name="version" maxlength="64" autocomplete="off" spellcheck="false" aria-describedby="fb-version-hint"><p class="hint" id="fb-version-hint">Steht in der App unter Hilfe → „Über OpenSpider“, zum Beispiel <span data-release="version">1.1.4</span>.</p></div>
 <fieldset><legend>Art der Rückmeldung</legend><div class="choices"><label class="choice"><input type="radio" name="type" value="bug" checked> Fehler</label><label class="choice"><input type="radio" name="type" value="idea"> Idee</label><label class="choice"><input type="radio" name="type" value="praise"> Lob</label><label class="choice"><input type="radio" name="type" value="other"> Sonstiges</label></div></fieldset>
 <div class="field"><label for="fb-description">Beschreibung (Pflichtfeld)</label><textarea id="fb-description" name="description" rows="8" maxlength="5000" required aria-describedby="fb-description-hint"></textarea><p class="hint" id="fb-description-hint">Höchstens 5.000 Zeichen. Bei einem Fehler: Was hast du getan, was ist passiert, was hast du erwartet?</p></div>
 <div class="field"><label for="fb-tested">Was hast du getestet? (optional)</label><textarea id="fb-tested" name="tested" rows="3" maxlength="1000" aria-describedby="fb-tested-hint"></textarea><p class="hint" id="fb-tested-hint">Zum Beispiel ungefähre Zahl der URLs, Crawl-Modus oder Exportformat. Höchstens 1.000 Zeichen.</p></div>

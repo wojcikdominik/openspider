@@ -1,9 +1,13 @@
 /* Gestaltung aller Seiten (ab 28.12.2026). */
+/* Inter 4.1, verkleinert mit build-schrift.py (SIL OFL 1.1, assets/schrift/LICENSE.txt). Bis sie da ist, steht Arial mit den Maßen von Inter. */
+@font-face{font-family:Inter;src:url(/assets/schrift/inter-4.1.woff2) format("woff2");font-weight:400 700;font-display:swap}
+@font-face{font-family:"Inter Ersatz";src:local("Arial"),local("Liberation Sans");font-weight:400;size-adjust:105.16%;ascent-override:92.12%;descent-override:22.94%;line-gap-override:0%}
+@font-face{font-family:"Inter Ersatz";src:local("Arial Bold"),local("Arial-BoldMT"),local("Liberation Sans Bold");font-weight:600 700;size-adjust:96.3%;ascent-override:100.6%;descent-override:25.05%;line-gap-override:0%}
 :root{
 color-scheme:dark;
 --grund:#0b1220;--flaeche:#13233f;--linie:#26374f;--faden:#4c678e;--ring:#2b405e;
 --text:#edf3fd;--leise:#a3b4cc;--akzent:#77aeff;
---schrift:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",Roboto,sans-serif;
+--schrift:Inter,"Inter Ersatz",system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",Roboto,sans-serif;
 --mono:SFMono-Regular,Menlo,"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;
 --rand:clamp(20px,4.6vw,100px);--rl:var(--rand);--f:2.3vw;--luft:clamp(96px,11vw,168px);--kopf:84px;
 --riesig:clamp(3.4rem,8.4vw,8.25rem);--gross:clamp(2.4rem,5.4vw,5rem);--mittel:clamp(1.6rem,3.2vw,3rem);--lese:clamp(1.125rem,1.45vw,1.375rem)}
@@ -19,7 +23,7 @@ a{color:inherit}
 main{position:relative;overflow-x:clip}
 main:focus{outline:none}
 button{font:inherit;color:inherit}
-h1,h2{font-weight:700;letter-spacing:-.045em;line-height:.95;text-wrap:balance}
+h1,h2{font-weight:700;letter-spacing:-.055em;line-height:.95;text-wrap:balance}
 h1{font-size:var(--riesig)}
 h2{font-size:var(--gross)}
 h3{font-size:1.375rem;line-height:1.25;letter-spacing:-.02em;font-weight:650}
@@ -208,7 +212,7 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .ki .randnotiz{margin:14px 0 clamp(40px,5vw,72px)}
 
 /* Noch mal */
-.einzeiler{font-size:clamp(1.7rem,4.15vw,4.3rem);letter-spacing:-.045em;line-height:1.02}
+.einzeiler{font-size:clamp(1.7rem,4.15vw,4.3rem);letter-spacing:-.055em;line-height:1.02}
 .vergleich{display:grid;grid-template-columns:1fr 1fr;gap:32px clamp(40px,7vw,120px);margin:clamp(40px,5vw,72px) 0 clamp(32px,3.4vw,48px)}
 .vergleich dt{padding-bottom:14px;margin-bottom:16px;border-bottom:1px solid var(--linie);color:var(--leise)}
 .vergleich b{margin-right:.1em;font-size:clamp(3.4rem,6.4vw,6rem);line-height:1;letter-spacing:-.05em;font-weight:700;color:#8499b8}

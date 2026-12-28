@@ -49,14 +49,13 @@ der nächsten Version kommen, stehen dort noch nicht.
 
 ## Gestaltung, gemeinsame Teile und Crawl-Szene
 
-Alle Seiten nutzen `assets/openspider.css`, alle außer den Startseiten, Teams und Enterprise dazu `assets/seiten.css`. Teams, Enterprise und Blog gibt es
-vorerst nur auf Deutsch. `teile/kommandozeile.ersatz.de.html` ist eine Ersatzfassung und wird nicht eingesetzt. Kopf und Fuß der Seiten stehen nur in `website/teile/`. Die Szene auf der Startseite zeigt einen echten Crawl von openspider.de aus
+Alle Seiten nutzen `assets/openspider.css`, alle außer den Startseiten, Teams und Enterprise dazu `assets/seiten.css`. Alle Seiten gibt es auf Deutsch und Englisch. Kopf und Fuß der Seiten stehen nur in `website/teile/`. Die Szene auf der Startseite zeigt einen echten Crawl von openspider.de aus
 `website/demo/openspider-de.json`.
 
 ```sh
 python3 website/build-demo.py <crawl.ospider>    # nur bei einem neuen Crawl; braucht gespeicherten Quelltext und zstd
 python3 website/build-bilder.py <ordner>         # nur bei neuen App-Aufnahmen; braucht cwebp
-python3 website/build-blog.py                    # Blog, RSS und Sitemap-Einträge aus website/blog/de/*.md
+python3 website/build-blog.py                    # Blog, RSS und Sitemap-Einträge aus website/blog/{de,en}/*.md
 python3 website/build-seiten.py                  # zuletzt: setzt Teile, Faden, Bilder und Daten zwischen <!-- bau:… --> ein
 ```
 
@@ -89,6 +88,26 @@ Fließtext der Startseite prüfen (Befunde, Dauer, Aufruf des Agenten); sie steh
 Eine Datei je Artikel unter `website/blog/de/`, Kopf mit `title`, `description` (höchstens 155 Zeichen), `date` und `slug`. Welches
 Markdown geht, steht in `build-blog.py`; Unbekanntes bricht den Bau ab. Die Adresse ist `/blog/<slug>/` und bleibt danach, wie sie ist.
 
+Der Text eines Artikels liegt je Sprache in einer Datei, englisch unter `website/blog/en/` mit `de: <slug des deutschen Artikels>` im Kopf. Fehlt
+das Gegenstück, bricht der Bau ab. Feeds: `/blog/feed.xml` und `/en/blog/feed.xml`.
+
+### Schrift
+
+Inter 4.1 (variabel, 400 bis 700) liegt als `site/assets/schrift/inter-4.1.woff2` bei uns, verkleinert auf die benutzten Zeichen; Lizenz
+(SIL OFL 1.1) daneben und in `NOTICE`. Braucht ein neuer Text ein weiteres Zeichen, `build-schrift.py` mit der `InterVariable.ttf` aus dem
+Release von `rsms/inter` laufen lassen (Python-Pakete `fonttools` und `brotli`); es meldet fehlende Zeichen und die Maße der Ersatzschrift.
+Alle Seiten laden die Schrift vor. Ändert sich die Datei, bekommt sie einen neuen Namen.
+
+## Sicherheits-Header
+
+Der Webserver liefert alle Seiten mit genau diesem Header aus. Die ganze Website ist damit geprüft (Chromium und WebKit, 28.12.2026):
+
+```text
+Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'
+```
+
+`frame-ancestors 'none'` ersetzt `X-Frame-Options`. Kommt eine neue Art von Inhalt dazu (etwa Video), erst hier ergänzen und prüfen.
+
 ## Neue Version eintragen
 
 Die aktuelle Version steht nur an einer Stelle: `website/changelog/releases.json`. Bei einem stabilen Release:
@@ -102,8 +121,8 @@ Die aktuelle Version steht nur an einer Stelle: `website/changelog/releases.json
 Soll eine Seite die aktuelle Version nennen, dann nur so, nie als fester Text; das Datum ist optional:
 
 ```html
-<span data-release="version">1.1.3</span>
-<time data-release="date" datetime="2026-12-25">25. Dezember 2026</time>
+<span data-release="version">1.1.4</span>
+<time data-release="date" datetime="2026-12-28">28. Dezember 2026</time>
 ```
 
 Als aktuell gilt die höchste Version ohne Zusatz wie `-beta.1`; Betas ändern die Angabe nicht.

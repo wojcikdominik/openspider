@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>We crawled our own website | OpenSpider</title>
+<meta name="description" content="OpenSpider flags overlong descriptions. openspider.de had four of them, and two arrived after the first warning.">
+<link rel="canonical" href="https://openspider.de/en/blog/we-crawled-our-own-website/">
+<link rel="alternate" hreflang="de" href="https://openspider.de/blog/eigene-website-gecrawlt/">
+<link rel="alternate" hreflang="en" href="https://openspider.de/en/blog/we-crawled-our-own-website/">
+<link rel="alternate" hreflang="x-default" href="https://openspider.de/blog/eigene-website-gecrawlt/">
+<link rel="alternate" type="application/rss+xml" title="OpenSpider Blog (English)" href="/en/blog/feed.xml">
+<link rel="preload" href="/assets/schrift/inter-4.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/openspider.css?v=202612286">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612286">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="OpenSpider">
+<meta property="og:title" content="We crawled our own website | OpenSpider">
+<meta property="og:description" content="OpenSpider flags overlong descriptions. openspider.de had four of them, and two arrived after the first warning.">
+<meta property="og:url" content="https://openspider.de/en/blog/we-crawled-our-own-website/">
+<meta property="og:locale" content="en_GB">
+<meta property="og:image" content="https://openspider.de/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="OpenSpider – The crawler for the agentic era.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="We crawled our own website | OpenSpider">
+<meta name="twitter:description" content="OpenSpider flags overlong descriptions. openspider.de had four of them, and two arrived after the first warning.">
+<meta name="twitter:image" content="https://openspider.de/assets/og.png">
+<meta name="twitter:image:alt" content="OpenSpider logo">
+<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+<script src="/assets/inhalt.js?v=202612286" defer></script>
+</head>
+<body>
+<a class="sprung" href="#main">Skip to content</a>
+<!-- bau:kopf -->
+<header class="kopf">
+<a class="marke" href="/en/" aria-label="OpenSpider, home"><img src="/assets/brand/openspider-mark.svg" width="36" height="36" alt="">OpenSpider</a>
+<nav aria-label="Main navigation"><a href="/en/features/">Features</a><a href="/en/manual/">Manual</a><a href="/en/blog/" aria-current="true">Blog</a><a href="/en/teams/">Teams</a><a href="/en/enterprise/">Enterprise</a></nav>
+<div class="kopf-rechts"><a href="/blog/eigene-website-gecrawlt/" lang="de" hreflang="de" aria-label="Auf Deutsch lesen">DE</a><a class="kopf-laden" href="/en/download/">Download</a></div>
+</header>
+<!-- /bau:kopf -->
+<main id="main" tabindex="-1" class="lese">
+<article>
+<header class="lese-kopf">
+<p class="zurueck"><a href="/en/blog/">Blog</a>, <time datetime="2026-12-28">28 December 2026</time></p>
+<h1>We crawled our own website</h1>
+</header>
+<div class="nachschlagen">
+<nav class="inhalt" aria-label="Contents"><ul>
+<li><a href="#what-the-crawl-saw">What the crawl saw</a></li>
+<li><a href="#what-we-are-changing">What we are changing</a></li>
+<li><a href="#what-we-are-leaving-alone">What we are leaving alone</a></li>
+<li><a href="#why-two-became-four">Why two became four</a></li>
+</ul></nav>
+<div class="prosa">
+<p>On 9 December OpenSpider found two meta descriptions on openspider.de that were too long: the one on the German home page and the one on the English home page. We changed neither. Instead we published the AI manual, in German and in English, and each of the new pages brought another overlong description with it.</p>
+<p>On 28 December we crawled again. Two had become four.</p>
+<p>As a query against the crawl file it looks like this:</p>
+<pre tabindex="0"><code>SELECT replace(address, 'https://openspider.de', '') AS page,
+       length(meta_description_1) AS characters
+FROM q_urls
+WHERE length(meta_description_1) &gt; 155
+ORDER BY characters DESC;</code></pre>
+<div class="tafel" tabindex="0"><table><thead><tr><th scope="col">page</th><th scope="col" class="zahl">characters</th></tr></thead><tbody><tr><td>/handbuch/ki/</td><td class="zahl">182</td></tr><tr><td>/</td><td class="zahl">177</td></tr><tr><td>/en/</td><td class="zahl">165</td></tr><tr><td>/en/manual/ki/</td><td class="zahl">160</td></tr></tbody></table></div>
+<p>So we write a program that flags overlong descriptions, run it on our own website, and then publish two more. The longest one sits on the very page that explains how to have fitting descriptions suggested to you.</p>
+<h2 id="what-the-crawl-saw">What the crawl saw</h2>
+<p>44 addresses. 27 are ours, and 20 of those are HTML pages. The other 17 lead to GitHub, most of them to single versions from our changelog. All 27 of ours answered with status 200, and the canonical of every HTML page points to the page itself.</p>
+<p>It is a small website, and nothing on it is broken. What remains is small stuff that needs somebody to decide.</p>
+<h2 id="what-we-are-changing">What we are changing</h2>
+<p>The home pages have new descriptions. The old ones listed everything OpenSpider brings together and took 177 characters to do it in German, 165 in English. In a search result, both stopped before the last sentence was over. Now they say what the program does, what it costs and what it runs on, in 144 and 134 characters.</p>
+<p>We are cutting the other two as well. With the AI manual, the cause is easy to find: the description is the table of contents with commas in between. That is what you write when the field comes last.</p>
+<p>Then the headers. None of our 27 responses has a <code>Content-Security-Policy</code> or an <code>X-Frame-Options</code>. The first header tells the browser where a page may load scripts and other content from. The second controls whether other sites may put it in a frame. OpenSpider rates both as warnings with low priority, which is fair for a website without a login. We are adding the first one anyway, and its <code>frame-ancestors</code> rule takes care of the frames too.</p>
+<h2 id="what-we-are-leaving-alone">What we are leaving alone</h2>
+<p>Nine titles are shorter than 30 characters. One of them reads “Privacy | OpenSpider” and has 20. We could stretch it to “Privacy policy and data protection”, which would empty the filter and help nobody. People looking for a privacy policy look for the word privacy.</p>
+<p>The download page has the same title in German and English:</p>
+<pre tabindex="0"><code>SELECT lower(title_1) AS title, count(*) AS pages
+FROM q_urls
+WHERE title_1 IS NOT NULL
+GROUP BY lower(title_1)
+HAVING count(*) &gt; 1;</code></pre>
+<div class="tafel" tabindex="0"><table><thead><tr><th scope="col">title</th><th scope="col" class="zahl">pages</th></tr></thead><tbody><tr><td>download &amp; installation | openspider</td><td class="zahl">2</td></tr></tbody></table></div>
+<p>Strictly speaking, one of them has a capital I and the other does not. OpenSpider ignores that, and rightly so, because no human would notice it in a list of results. But the two pages point to each other through hreflang, and “Download &amp; Installation” happens to be the right name in both languages. A duplicate title becomes a problem when two pages compete for the same search. These two share the work.</p>
+<p>A single address in the crawl redirects: the link to the newest version on GitHub, with status 302. Normally our advice would be to link straight to the target. Here that would be wrong. The link is supposed to lead to whatever the newest version is, and at the time of the crawl that was 1.1.3. Had we written the target into the page, the link would be out of date with the next release.</p>
+<p>And one near miss: our English legal notice has 204 words. Below 200, OpenSpider reports a page as having low content. One subordinate clause less in the disclaimer, and we would officially have too little content on the page nobody reads for fun.</p>
+<h2 id="why-two-became-four">Why two became four</h2>
+<p>The first crawl named two addresses, and two addresses look like a small job for some other day. It did not say that the mistake slips past us whenever we publish. Only the second crawl showed that: 18 HTML pages on 9 December, 20 on 28 December, and both additions had a description that was too long.</p>
+<p>That is why a second crawl is worth it, mostly for what it finds on new pages. An old page with an overlong description needs fixing once. Two new ones with the same mistake mean that the third will have it too, as long as nobody checks before publishing. OpenSpider can <a href="/en/manual/#deployment">compare two crawls</a> and show you what has been added since the last one. It could do that on 9 December already.</p>
+</div>
+</div>
+</article>
+<aside class="weiterlesen" aria-label="More articles">
+<ul class="artikel-liste">
+<li><h2><a href="/en/blog/what-the-ai-sees-of-your-crawl/">What the AI gets to see of your crawl</a></h2><p>Which fields OpenSpider sends to an AI provider, what it redacts first, and why our own legal notice shows the gap.</p><time datetime="2026-12-28">28 December 2026</time></li>
+<li><h2><a href="/en/blog/your-crawl-is-a-file/">Your crawl is a file</a></h2><p>An OpenSpider crawl is a SQLite file. Five queries against our own website, with their results and the flaws they turned up.</p><time datetime="2026-12-28">28 December 2026</time></li>
+</ul>
+</aside>
+</main>
+<!-- bau:fuss -->
+<footer class="fuss">
+<p>OpenSpider<br>Open source, Apache-2.0</p>
+<nav aria-label="More links">
+<ul><li><a href="/en/features/">Features</a></li><li><a href="/en/download/">Download</a></li><li><a href="/en/teams/">Teams</a></li><li><a href="/en/enterprise/">Enterprise</a></li></ul>
+<ul><li><a href="/en/manual/">Manual</a></li><li><a href="/en/faq/">FAQ</a></li><li><a href="/en/changelog/">What’s new</a></li><li><a href="/en/blog/">Blog</a></li><li><a href="/en/beta/">Feedback</a></li></ul>
+<ul><li><a href="https://github.com/wojcikdominik/openspider">GitHub</a></li><li><a href="/en/legal/">Legal notice</a></li><li><a href="/en/privacy/">Privacy</a></li></ul>
+</nav>
+</footer>
+<!-- /bau:fuss -->
+</body>
+</html>
