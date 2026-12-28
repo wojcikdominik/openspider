@@ -69,22 +69,6 @@ const TEXT_COLUMNS: &[(&str, &[(&str, Use)])] = &[
     ),
     ("url_counters", &[]),
     (
-        "links",
-        &[
-            ("target_raw", Read),
-            ("link_type", Read),
-            ("anchor", Read),
-            ("alt_text", Read),
-            ("rel", Read),
-            ("target_attr", Read),
-            ("path_type", Read),
-            ("link_path", Read),
-            ("link_position", Read),
-            ("link_origin", Read),
-            ("uncrawlable_reason", Flag),
-        ],
-    ),
-    (
         "canonicals",
         &[("source", Read), ("raw", Read), ("resolved", Read)],
     ),
@@ -451,7 +435,7 @@ fn only_listed_markers_reach_the_copy() {
         .flat_map(|(_, _, value)| markers_in(value))
         .collect();
     let required: BTreeSet<String> = required.intersection(&written).cloned().collect();
-    assert!(required.len() > 40, "{}", required.len());
+    assert!(required.len() > 30, "{}", required.len());
 
     let allowed: BTreeSet<String> = required
         .iter()
@@ -1027,19 +1011,13 @@ fn nothing_but_address_and_result_of_foreign_hosts() {
             ]],
             "{origin}"
         );
-        assert_eq!(
-            received.count(&format!(
-                "SELECT COUNT(*) FROM q_links WHERE target_url_id={id} AND target_status_code=404"
-            )),
-            1,
-            "Link auf {origin}"
-        );
     }
     assert!(
         leaks.is_empty(),
         "Inhalte fremder Hosts in der Kopie: {leaks:#?}"
     );
     received.assert_absent("MRK_fremd");
+    assert_eq!(received.count("SELECT COUNT(*) FROM q_links"), 0);
 }
 
 // spec: CLOUD-011
@@ -1117,7 +1095,8 @@ fn only_a_numeric_content_length_of_foreign_hosts_is_kept() {
 // spec: CLOUD-011
 // acceptance: independent
 // Folgt der Crawl Weiterleitungen immer (`advanced.always_follow_redirects`), wertet er auch die fremde Zielseite aus: Ihre Links
-// und Canonicals sind Inhalt der fremden Seite und fehlen in der Kopie, der Link der Website dorthin bleibt.
+// und Canonicals sind Inhalt der fremden Seite und fehlen in der Kopie. Links fehlen seit dem Nachtrag 28.12.2026 ganz, auch die der
+// Website; ihre Canonicals bleiben.
 #[test]
 fn links_and_canonicals_found_on_foreign_pages_stay_home() {
     let mut config = CrawlConfig::default();
@@ -1164,9 +1143,6 @@ fn links_and_canonicals_found_on_foreign_pages_stay_home() {
         )
         .unwrap();
     });
-    let original_links = open(&site.file)
-        .query_row("SELECT COUNT(*) FROM links", [], |r| r.get::<_, i64>(0))
-        .unwrap();
     let received = site.copy();
     let foreign = |table: &str, column: &str| {
         received.count(&format!("SELECT COUNT(*) FROM {table} WHERE {column}=11"))
@@ -1183,10 +1159,11 @@ fn links_and_canonicals_found_on_foreign_pages_stay_home() {
     received.assert_absent("MRK_fremd-canonical");
     assert_eq!(
         received.count("SELECT COUNT(*) FROM links"),
-        original_links - 3,
-        "Links der Website auf fremde Hosts bleiben"
+        0,
+        "auch die Links der Website fehlen"
     );
-    assert!(received.has("MRK_shop.anker_KRM") && received.has("MRK_shop.canonical_KRM"));
+    received.assert_absent("MRK_shop.anker_KRM");
+    assert!(received.has("MRK_shop.canonical_KRM"));
     assert_eq!(
         dump(
             &received.conn,
@@ -1328,8 +1305,7 @@ fn views_match_the_original_except_where_the_spec_says_so() {
     let received = site.copy();
     let internal_urls = "SELECT id FROM urls WHERE id <> 4";
     for sql in [
-        "SELECT * FROM q_links".to_string(),
-        "SELECT * FROM q_sitemap_urls".into(),
+        "SELECT * FROM q_sitemap_urls".to_string(),
         "SELECT * FROM q_sitemaps".into(),
         "SELECT * FROM q_columns".into(),
         "SELECT * FROM q_robots_files".into(),
@@ -1341,6 +1317,8 @@ fn views_match_the_original_except_where_the_spec_says_so() {
         assert!(!before.is_empty(), "{sql}");
         assert_eq!(dump(&received.conn, &sql), before, "{sql}");
     }
+    assert!(!dump(&original, "SELECT * FROM q_links").is_empty());
+    assert_eq!(received.count("SELECT COUNT(*) FROM q_links"), 0);
     assert_eq!(
         received.count("SELECT COUNT(*) FROM q_response_headers WHERE name='x-internal-token'"),
         0

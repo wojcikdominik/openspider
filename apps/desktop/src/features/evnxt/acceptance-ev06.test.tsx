@@ -34,7 +34,7 @@ import { resetEvnxt } from "./store";
 
 type Lang = "de" | "en";
 const KEY = "evx-test-9d2f7c4b1a";
-const KINDS = ["pages", "links", "canonicals", "sitemaps", "robotsFiles", "pageSource", "responseHeaders", "configuration", "crawlFacts"] as const;
+const KINDS = ["pages", "canonicals", "sitemaps", "robotsFiles", "pageSource", "responseHeaders", "configuration", "crawlFacts"] as const;
 
 const website = (id: string, domain: string, more: Partial<EvnxtWebsiteDto> = {}): EvnxtWebsiteDto => ({
   id, domain, name: `Website ${domain}`, uploadsAllowed: true, quota: { used: 3, limit: 100, unit: "uploads_per_month", renewsAt: "2027-01-01T12:00:00Z" }, ...more,
@@ -312,6 +312,21 @@ describe("Einwilligung (CLOUD-017)", () => {
     // Zustimmen sendet noch nicht.
     await waitFor(async () => expect(button(await sendDialog(), SEND[lang])).toBeEnabled());
     expect(calls("evnxt.send")).toEqual([]);
+  });
+
+  // spec: CLOUD-017
+  // spec: CLOUD-011
+  // acceptance: independent
+  // Nachtrag 28.12.2026: Die Linktabelle geht nicht mehr mit; die Links stecken im Quelltext, und das sagt dessen Punkt.
+  it.each(["de", "en"] as const)("die Übersicht nennt keine eigene Datenart „Links“, der Quelltext nennt sie (%s)", async (lang) => {
+    status = connected();
+    granted = false;
+    const box = await openDialog(lang);
+    await waitFor(() => expect(box.querySelectorAll("[data-kind]")).toHaveLength(KINDS.length));
+    expect(box.querySelector('[data-kind="links"]')).toBeNull();
+    const source = box.querySelector('[data-kind="pageSource"]')?.textContent ?? "";
+    expect(source).toMatch(lang === "de" ? /Quelltext/ : /source code|HTML/i);
+    expect(source).toMatch(lang === "de" ? /Links/ : /links/i);
   });
 });
 
