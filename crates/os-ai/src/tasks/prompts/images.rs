@@ -121,8 +121,8 @@ impl Session<'_> {
                 let status = row.as_ref().map(|r| r.status.as_str());
                 // Inzwischen im Geltungsbereich, z. B. nach „Externe Bilder einbeziehen“ (AI-026, Klarstellung 5).
                 let reopened = selection.sends_open()
-                    && status == Some(scope.as_str())
-                    && pictures.excluded(picture).is_none();
+                    && (self.reopened(i, *id, status)
+                        || status == Some(scope.as_str()) && pictures.excluded(picture).is_none());
                 if reopened || selection.selects(status) {
                     wanted.push(i);
                 }
@@ -152,7 +152,7 @@ impl Session<'_> {
             details: BTreeMap::from([(UrlDetail::Address, picture.url.clone())]),
             ..PromptPage::default()
         };
-        input::compose(&p.def, &page, &self.tools.redactor)
+        input::compose_with(&p.def, &page, &self.tools.redactor, p.send_empty)
     }
 
     /// Tokens eines Bildes und ob der Wert für das Modell belegt ist (AI-010, AI-012).

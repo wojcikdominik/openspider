@@ -2,14 +2,20 @@
 //! Einwilligung, den Cache und das Protokoll aller KI-Läufe (08 AI-001).
 //!
 //! * [`input`]: aus Prompt und Seitenangaben die gesendeten Teile (Platzhalter, Schwärzung, Kürzung, leere Eingaben).
+//! * [`library`]: mitgelieferte Vorlagen, eigene Prompts als Datei.
 //! * [`moderation`]: Zugang zur Moderation von OpenAI.
 //! * [`run`]: Voranschlag und Lauf, nach dem Crawl als Auftrag, während des Crawls aus der KI-Warteschlange.
+//! * [`tester`]: ein Prompt für eine URL, ohne die Ergebnisse des Crawls zu ändern.
 //!
 //! Form und Prüfung der Prompts stehen in `os_model::ai::prompts`, die Ergebnisse in `os_store::ai::prompt_results`.
 mod images;
 pub mod input;
+pub mod library;
 pub mod moderation;
 pub mod run;
+pub mod tester;
+
+use std::collections::BTreeSet;
 
 use os_model::ai::prompts::{read_prompts, PromptCategory, PromptDef, PromptEntry, PromptIssue};
 use os_model::ai::AiStatus;
@@ -75,18 +81,40 @@ impl ActivePrompts {
     /// Nimmt Prompts mit Bild-Eingabe heraus und meldet sie: Dieser Lauf kann keine Bilder laden, weil der Crawl noch läuft
     /// oder der Aufrufer keinen Lader hat (08 AI-026).
     pub(crate) fn hold_images(&mut self, cfg: &CrawlConfig) {
+        self.hold(cfg, |p| {
+            p.takes_image().then_some(PromptIssue::ImagesNotLoadable)
+        });
+    }
+
+    /// Segmente, auf die Prompts beschränkt sind.
+    pub(crate) fn segments(&self) -> BTreeSet<String> {
+        let segments = self.prompts.iter().filter_map(PromptDef::segment);
+        segments.map(str::to_string).collect()
+    }
+
+    /// Nimmt Prompts heraus, deren Segment noch keine Zuordnung hat (INTEG-165), und meldet sie. Während des Crawls gilt das für
+    /// alle ([`Self::segments`]): Die Zuordnung entsteht erst mit der Analyse nach dem Crawl (CRAWL-134).
+    pub(crate) fn hold_segments(&mut self, cfg: &CrawlConfig, pending: &BTreeSet<String>) {
+        self.hold(cfg, |p| {
+            let segment = p.segment().filter(|s| pending.contains(*s))?;
+            Some(PromptIssue::SegmentPending(segment.to_string()))
+        });
+    }
+
+    fn hold(&mut self, cfg: &CrawlConfig, reason: impl Fn(&PromptDef) -> Option<PromptIssue>) {
         let entries = read_prompts(cfg, &cfg.ai.prompts);
         let notices = &mut self.notices;
         self.prompts.retain(|p| {
-            if p.takes_image() {
-                let entry = entries.iter().find(|e| e.id == p.id);
-                notices.push(PromptNotice {
-                    id: p.id.clone(),
-                    name: entry.map_or_else(|| p.id.clone(), |e| e.display_name.clone()),
-                    issue: PromptIssue::ImagesNotLoadable,
-                });
-            }
-            !p.takes_image()
+            let Some(issue) = reason(p) else {
+                return true;
+            };
+            let entry = entries.iter().find(|e| e.id == p.id);
+            notices.push(PromptNotice {
+                id: p.id.clone(),
+                name: entry.map_or_else(|| p.id.clone(), |e| e.display_name.clone()),
+                issue,
+            });
+            false
         });
     }
 }

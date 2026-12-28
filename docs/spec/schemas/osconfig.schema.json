@@ -111,6 +111,13 @@
           "$ref": "#/$defs/AiPolicy",
           "default": "unrestricted"
         },
+        "prompt_providers": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PromptProvider"
+          },
+          "description": "Einstellungen für alle Prompts eines Anbieters (04 INTEG-190), je Anbieterkennung. Leer wird nicht geschrieben.",
+          "type": "object"
+        },
         "prompts": {
           "default": [],
           "items": true,
@@ -3207,6 +3214,17 @@
         "moz"
       ],
       "type": "string"
+    },
+    "PromptProvider": {
+      "description": "Einstellungen für alle Prompts eines Anbieters.",
+      "properties": {
+        "send_empty_input": {
+          "default": false,
+          "description": "„Prompts auch bei leerer Eingabe senden“ (04 INTEG-190).",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
     },
     "PsiConfig": {
       "description": "PageSpeed Insights und Lighthouse (M2-I04).",

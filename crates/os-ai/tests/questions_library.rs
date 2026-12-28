@@ -474,14 +474,24 @@ async fn page_type_sends_structured_data_types_as_a_comma_separated_list() {
 // ---------------------------------------------------------------------------------------------------------------
 // AI-051 Suchintention
 
-/// Antwort-Wortliste der INTEG-168-Vorlage `search-intent` (04 INTEG-168, Kriterium 1). `resources/ai/prompt-library.json`
-/// gibt es im Bau noch nicht (Bericht d03); die Liste ist hier aus der Spec übernommen.
-const INTEG_168_SEARCH_INTENT: [&str; 4] = [
-    "informational",
-    "navigational",
-    "commercial",
-    "transactional",
-];
+/// Antwort-Wortliste der INTEG-168-Vorlagen `search-intent` (04 INTEG-168, Kriterium 1) aus `resources/ai/prompt-library.json`:
+/// die Wörter, die der Prompt mit einer Erklärung in Klammern nennt. Alle Anbieter haben dieselbe Liste.
+fn integ_168_search_intent() -> Vec<String> {
+    let library = os_ai::tasks::prompts::library::PromptLibrary::bundled().unwrap();
+    let mut lists = library
+        .prompts
+        .iter()
+        .filter(|p| p.id == "search-intent")
+        .map(|p| {
+            let (_, list) = p.prompt.split_once("words: ").unwrap();
+            list.split("), ")
+                .map(|part| part.split_once(" (").unwrap().0.to_string())
+                .collect::<Vec<_>>()
+        });
+    let first = lists.next().unwrap();
+    assert!(lists.all(|l| l == first));
+    first
+}
 
 // spec: AI-051
 // Genau 5 Werte in der Reihenfolge der Spec; die ersten vier sind identisch mit der Wortliste der INTEG-168-Vorlage
@@ -502,7 +512,7 @@ fn search_intent_has_five_values_and_matches_the_integ_168_word_list() {
             "unclear"
         ]
     );
-    assert_eq!(v[..4], INTEG_168_SEARCH_INTENT);
+    assert_eq!(v[..4], integ_168_search_intent());
     assert_eq!(
         fields(&q),
         [

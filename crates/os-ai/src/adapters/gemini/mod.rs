@@ -354,7 +354,12 @@ impl GeminiAdapter {
             .into());
         }
         let structured = request.response_schema.is_some();
-        let sent = request_body(request, repair);
+        let mut sent = request_body(request, repair);
+        crate::adapters::extra::within(
+            &mut sent,
+            "generationConfig",
+            &["safetySettings", "labels"],
+        );
         let builder = self
             .client
             .post(self.config.method_url(&request.model.id, "generateContent"))

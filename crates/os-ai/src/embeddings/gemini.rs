@@ -106,7 +106,10 @@ impl GeminiEmbeddings {
         texts: &[String],
         dimensions: Option<u32>,
     ) -> Result<EmbeddingBatchReply, AttemptFailure> {
-        let sent = request_body(model, texts, dimensions);
+        let mut sent = request_body(model, texts, dimensions);
+        for request in sent["requests"].as_array_mut().into_iter().flatten() {
+            crate::adapters::extra::within(request, "embedContentConfig", &[]);
+        }
         let builder = self
             .client
             .post(self.config.method_url(model, "batchEmbedContents"))

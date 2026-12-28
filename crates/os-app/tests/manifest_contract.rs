@@ -311,6 +311,9 @@ const CATALOG_M4: &[&str] = &[
     // M4-P02 (INTEG-162): Prüfung im Editor und Lauf der eigenen Prompts.
     "ai.promptsCheck",
     "ai.promptsRun",
+    // M4-P03 (INTEG-168 bis -170, additiv): Prompt-Bibliothek und Prompt-Tester.
+    "ai.promptsLibrary",
+    "ai.promptsTest",
     // M4-B01 (AI-100 bis AI-105, additiv): „Frag den Crawl“.
     "ai.askSchema",
     "ai.askPlan",
@@ -398,6 +401,7 @@ const LONG_RUNNING: &[&str] = &[
     "ai.semanticRun",
     "ai.searchRun",
     "ai.promptsRun",
+    "ai.promptsTest",
 ];
 
 fn names() -> Vec<&'static str> {

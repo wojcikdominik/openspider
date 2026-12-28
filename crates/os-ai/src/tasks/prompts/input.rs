@@ -24,6 +24,8 @@ pub struct Composed {
     pub redactions: u32,
     /// Die Inhaltsbegrenzung hat etwas abgeschnitten.
     pub truncated: bool,
+    /// Die Eingabe ist leer und geht trotzdem hinaus (INTEG-190).
+    pub empty: bool,
 }
 
 impl std::fmt::Debug for Composed {
@@ -166,6 +168,16 @@ pub fn compose(
     page: &PromptPage,
     redactor: &Redactor,
 ) -> Result<Composed, AiStatus> {
+    compose_with(def, page, redactor, false)
+}
+
+/// Wie [`compose`]; mit `send_empty` (INTEG-190) geht auch eine leere Eingabe hinaus, dann ohne Inhaltsblock.
+pub(crate) fn compose_with(
+    def: &PromptDef,
+    page: &PromptPage,
+    redactor: &Redactor,
+    send_empty: bool,
+) -> Result<Composed, AiStatus> {
     let mut reader = Reader {
         page,
         redactor,
@@ -219,7 +231,7 @@ pub fn compose(
         .flatten()
         .filter(|p| !p.trim().is_empty())
         .collect();
-    if empty || parts.is_empty() {
+    if (empty && !send_empty) || parts.is_empty() {
         return Err(AiStatus::SkippedEmptyInput);
     }
     let system = match def.category() {
@@ -232,6 +244,7 @@ pub fn compose(
         image: None,
         redactions: reader.redactions,
         truncated: reader.truncated,
+        empty,
     })
 }
 

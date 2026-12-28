@@ -1,6 +1,7 @@
 pub mod anthropic;
 pub mod custom;
 pub(crate) mod echo;
+pub(crate) mod extra;
 pub mod gemini;
 pub mod ollama;
 pub mod openai_decisions;

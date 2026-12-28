@@ -229,6 +229,7 @@ impl AiQueue for DecisionQueue {
         });
         let mut active = prompts::active_prompts(cfg, &[]);
         active.hold_images(cfg);
+        active.hold_segments(cfg, &active.segments());
         for notice in &active.notices {
             super::note(format!("KI-Prompt {}", notice.message_de()));
         }

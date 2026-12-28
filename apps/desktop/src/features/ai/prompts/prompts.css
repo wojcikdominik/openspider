@@ -21,7 +21,7 @@
 .os-ai-prompt-more > summary { cursor:pointer; }
 .os-ai-prompt-more > .os-ai-prompt-editor { padding-block-start:var(--os-size-12); }
 .os-ai-prompt-params { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--os-size-4); }
-.os-ai-prompt-params li { display:flex; align-items:center; gap:var(--os-size-8); }
+.os-ai-prompt-params li { display:flex; flex-wrap:wrap; align-items:flex-end; gap:var(--os-size-8); }
 
 /* Breite und Scrollen wie der Bereich der KI-Entscheidungen, damit die Tabelle bedienbar bleibt. */
 .os-ai-prompts-host { flex:0 1 var(--os-size-420); max-width:50%; min-width:0; height:100%; box-sizing:border-box; display:flex; flex-direction:column; gap:var(--os-size-12); padding:var(--os-size-12); overflow:auto; border-left:var(--os-line) solid var(--os-border-strong); }
@@ -39,3 +39,6 @@
 @media (max-width: 760px) {
   .os-ai-prompt-grid { grid-template-columns:1fr; }
 }
+.os-ai-prompt-lib { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--os-size-4); }
+.os-ai-prompt-lib li { display:flex; align-items:center; gap:var(--os-size-8); }
+.os-ai-prompt-lib .os-ai-prompt-model { flex:1; min-width:0; }

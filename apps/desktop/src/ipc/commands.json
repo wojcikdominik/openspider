@@ -1596,6 +1596,18 @@
     "longRunning": true
   },
   {
+    "name": "ai.promptsLibrary",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.promptsTest",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": true
+  },
+  {
     "name": "ai.askSchema",
     "args": "void",
     "ret": "JsonValue",

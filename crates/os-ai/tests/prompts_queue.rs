@@ -87,6 +87,29 @@ async fn without_automatic_runs_or_prompts_nothing_is_sent() {
     assert!(begin(&b, &b.env(), &cfg, false).is_none());
 }
 
+// spec: INTEG-165
+// Die Segmente stehen erst nach der Analyse fest: während des Crawls läuft nur der Prompt ohne Segment.
+#[tokio::test]
+async fn a_prompt_with_a_segment_waits_until_after_the_crawl() {
+    let b = Bench::new(three()).await;
+    let mut cfg = config(&[
+        prompt("a", json!({"segment": "Auswahl"})),
+        prompt("b", json!({})),
+    ]);
+    cfg.segments.list = vec![os_model::config::SegmentConfig {
+        name: "Auswahl".into(),
+        ..Default::default()
+    }];
+    let session = begin(&b, &b.env(), &cfg, false).unwrap();
+    for id in 1..=3 {
+        session.page(fields(id));
+    }
+    session.end(AiQueueEnd::Drain).await;
+    assert!(b.results(&cfg, 0).is_empty());
+    assert_eq!(b.statuses(&cfg, 1), ["Success"; 3]);
+    assert_eq!(b.mock.posts(RESPONSES).len(), 3);
+}
+
 // spec: AI-020
 #[tokio::test]
 async fn pause_keeps_open_entries_and_resume_sends_exactly_those() {

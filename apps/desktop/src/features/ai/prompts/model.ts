@@ -13,6 +13,11 @@ export interface PromptParameter {
   value: unknown;
 }
 
+export type SendEmptyInput = "inherit" | "send" | "skip";
+
+/** Einstellungen für alle Prompts eines Anbieters (`ai.prompt_providers`, INTEG-190). */
+export type PromptProviders = Record<string, { send_empty_input: boolean }>;
+
 export interface PromptDraft {
   id: string;
   name?: string;
@@ -25,6 +30,8 @@ export interface PromptDraft {
   systemPrompt?: string;
   parameters?: PromptParameter[];
   segment?: string;
+  /** Bei leerer Eingabe senden (INTEG-190); ohne Angabe wie der Anbieter. */
+  sendEmptyInput?: SendEmptyInput;
   limitContent?: boolean;
   maxContentChars?: number;
 }
@@ -72,6 +79,27 @@ export function dimensionsOf(p: PromptDraft): string {
 export function withDimensions(p: PromptDraft, text: string): PromptParameter[] {
   const others = (p.parameters ?? []).filter((x) => !isDimensions(x));
   return text === "" ? others : [...others, { name: p.provider === "gemini" ? "outputDimensionality" : "dimensions", value: Number(text) }];
+}
+
+export type ParameterType = "text" | "number" | "boolean" | "json";
+
+export function typeOf(value: unknown): ParameterType {
+  if (typeof value === "string") return "text";
+  return typeof value === "number" || typeof value === "boolean" ? (typeof value as ParameterType) : "json";
+}
+
+export const textOf = (value: unknown): string => (typeof value === "string" ? value : JSON.stringify(value ?? null));
+
+/** Der eingegebene Wert als JSON; `null`, wenn der Text nicht zum Typ passt (der Kern meldet den Parameter dann als ungültig). */
+export function valueOf(type: ParameterType, text: string): unknown {
+  if (type === "text") return text;
+  if (type === "boolean") return text === "true";
+  try {
+    const value: unknown = JSON.parse(text);
+    return type === "json" || typeof value === "number" ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface StatusSummary {

@@ -112,6 +112,10 @@ export const ai = {
   promptsCheck: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.promptsCheck", args, signal),
   /** `ai.promptsRun` – lang laufend: liefert sofort `OpHandle`, Ergebnis (JsonValue) über `Tick.ops[].result`. */
   promptsRun: (args: AiRunArgs, signal?: AbortSignal) => client.invoke<OpHandle>("ai.promptsRun", args, signal),
+  /** `ai.promptsLibrary` */
+  promptsLibrary: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.promptsLibrary", args, signal),
+  /** `ai.promptsTest` – lang laufend: liefert sofort `OpHandle`, Ergebnis (JsonValue) über `Tick.ops[].result`. */
+  promptsTest: (args: JsonValue, signal?: AbortSignal) => client.invoke<OpHandle>("ai.promptsTest", args, signal),
   /** `ai.askSchema` */
   askSchema: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.askSchema", undefined, signal),
   /** `ai.askPlan` */

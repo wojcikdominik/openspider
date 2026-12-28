@@ -51,6 +51,8 @@ use os_model::config::AiAppSettings;
 
 /// Anbieterkennung (Schlüssel in `AiAppSettings::provider_endpoints`, Limiter, Protokoll).
 pub const PROVIDER_ID: &str = "ollama";
+/// Modellparameter eines Prompts, die nicht in `options` gehören (04 INTEG-175).
+const OUTSIDE_OPTIONS: &[&str] = &["think", "keep_alive", "format"];
 /// Endpunkt im Protokoll für `/api/chat` (Preisschlüssel-Endpunkt nach AI-010; Ollama hat keine Preistabelle).
 pub const ENDPOINT: &str = "chat-completions";
 /// Endpunkt im Protokoll für `/api/embed`.
@@ -654,7 +656,7 @@ impl OllamaAdapter {
         }
         let mut user = Map::new();
         user.insert("role".into(), json!("user"));
-        user.insert("content".into(), json!(text.join("\n\n")));
+        user.insert("content".into(), json!(user_text(&text)));
         if !images.is_empty() {
             user.insert("images".into(), json!(images));
         }
@@ -692,7 +694,8 @@ impl OllamaAdapter {
         repair: Option<&RepairRequest>,
     ) -> Result<AdapterReply, AttemptFailure> {
         self.check_cloud(&request.model.id)?;
-        let body = self.request_body(request, repair);
+        let mut body = self.request_body(request, repair);
+        crate::adapters::extra::within(&mut body, "options", OUTSIDE_OPTIONS);
         let structured = request.response_schema.is_some();
         crate::decisions::tester::probe::sent(&body);
         let started = Instant::now();
@@ -929,7 +932,8 @@ impl OllamaAdapter {
         dimensions: Option<u32>,
     ) -> Result<EmbeddingBatchReply, AttemptFailure> {
         self.check_cloud(model)?;
-        let sent = self.embed_body(model, texts, dimensions);
+        let mut sent = self.embed_body(model, texts, dimensions);
+        crate::adapters::extra::within(&mut sent, "options", OUTSIDE_OPTIONS);
         let started = Instant::now();
         let response = self
             .client
@@ -973,6 +977,11 @@ impl OllamaAdapter {
             duration_ms: elapsed_ms(started),
         })
     }
+}
+
+/// Text der Benutzernachricht: Ollama nimmt je Nachricht nur einen Text an. Auch der Prompt-Tester zeigt ihn (INTEG-170).
+pub(crate) fn user_text(texts: &[String]) -> String {
+    texts.join("\n\n")
 }
 
 /// Fehlercode-Markierung eines wegen des Merkers nicht gesendeten Eintrags (nur intern zwischen Versuch und

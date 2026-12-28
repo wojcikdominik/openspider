@@ -30,7 +30,7 @@ use crate::{App, CallCtx, WindowId};
 pub const OP_LABEL: &str = "op-ai-tester";
 
 /// Status, wenn eine Reservierung nicht mehr in das Testbudget passt.
-const BUDGET_EXCEEDED: &str = "Budget exceeded";
+pub(super) const BUDGET_EXCEEDED: &str = "Budget exceeded";
 
 /// Argumente von `ai.testerRun`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -63,13 +63,13 @@ struct Sample {
     image_base64: Option<String>,
 }
 
-/// Testbudget der Sitzung: ein Ledger für die Lebensdauer der App, unabhängig vom Crawl.
-struct Budget {
-    ledger: CrawlBudgetLedger,
+/// Testbudget der Sitzung, auch für den Prompt-Tester (04 INTEG-170): ein Ledger für die Lebensdauer der App, unabhängig vom Crawl.
+pub(super) struct Budget {
+    pub(super) ledger: CrawlBudgetLedger,
     limit: Mutex<MicroUsd>,
     exhausted: std::sync::atomic::AtomicBool,
     /// Tests laufen nacheinander.
-    running: tokio::sync::Mutex<()>,
+    pub(super) running: tokio::sync::Mutex<()>,
 }
 
 impl Default for Budget {
@@ -84,7 +84,7 @@ impl Default for Budget {
 }
 
 impl Budget {
-    fn set_limit(&self, limit: MicroUsd) {
+    pub(super) fn set_limit(&self, limit: MicroUsd) {
         let mut current = self.limit.lock().unwrap_or_else(|p| p.into_inner());
         if *current != limit {
             self.ledger.apply_limits(tester::budget_limits(limit));
@@ -94,18 +94,18 @@ impl Budget {
             *current = limit;
         }
     }
-    fn set_exhausted(&self, value: bool) {
+    pub(super) fn set_exhausted(&self, value: bool) {
         self.exhausted
             .store(value, std::sync::atomic::Ordering::Release);
     }
-    fn is_exhausted(&self) -> bool {
+    pub(super) fn is_exhausted(&self) -> bool {
         self.exhausted.load(std::sync::atomic::Ordering::Acquire)
             || self
                 .ledger
                 .snapshot()
                 .is_ok_and(|s| s.halted || s.remaining == Some(MicroUsd(0)))
     }
-    fn json(&self) -> Value {
+    pub(super) fn json(&self) -> Value {
         let limit = self.limit.lock().unwrap_or_else(|p| p.into_inner()).0;
         let spent = self.ledger.snapshot().map_or(0, |s| s.spent.0);
         json!({
