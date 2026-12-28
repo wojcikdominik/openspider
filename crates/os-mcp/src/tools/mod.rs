@@ -16,6 +16,7 @@ pub mod common;
 pub mod compare_crawls;
 pub mod crawl;
 pub mod crawl_overview;
+pub mod diagnose_crawl;
 pub mod export;
 pub mod link_metrics;
 pub mod list_catalog;
@@ -87,6 +88,7 @@ pub fn all() -> Vec<Box<dyn Tool>> {
         Box::new(list_catalog::ListCatalog),
         Box::new(url_content::UrlContent),
         Box::new(url_screenshot::UrlScreenshot),
+        Box::new(diagnose_crawl::DiagnoseCrawl),
     ]
 }
 
@@ -122,7 +124,7 @@ const fn hints(
 /// beendet endgültig; `export` legt bei vorhandener Zieldatei einen neuen Namen an und überschreibt nie.
 /// `open_world` für Werkzeuge, die fremde Server erreichen können: `start_crawl`/`resume_crawl` (Anfragen an die
 /// gecrawlten Websites), `fetch_link_metrics` (Linkmetrik-Anbieter) und die KI-Werkzeuge (KI-Anbieter).
-pub const HINTS: [(&str, ToolHints); 21] = [
+pub const HINTS: [(&str, ToolHints); 22] = [
     (
         "run_decisions",
         hints("Run AI decision questions", false, false, true),
@@ -173,6 +175,10 @@ pub const HINTS: [(&str, ToolHints); 21] = [
     (
         "url_screenshot",
         hints("URL screenshot", true, false, false),
+    ),
+    (
+        "diagnose_crawl",
+        hints("Diagnose crawl", true, false, false),
     ),
 ];
 
