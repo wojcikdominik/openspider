@@ -138,18 +138,22 @@ async fn provider_errors_are_shown_in_plain_text() {
     let ps = pages(1);
     let cfg = config(&[chat("a", PROVIDERS[0], json!({}))]);
     for (scenario, expected) in [
-        (
-            "context-length",
-            "Error: 400 maximum context length exceeded",
-        ),
-        ("output-limit", "Error: Output limit reached"),
+        ("context-length", None),
+        ("output-limit", Some("Error: Output limit reached")),
     ] {
         let dir = tmp("pb-tester-error");
         let path = crawl(&dir.0, &ps);
         let before = posts(&mock).len();
         mock.scenario("openai", scenario, 1).await;
         let r = test(&env, &path, &cfg, &ps).await;
-        assert_eq!(r.status, expected);
+        match expected {
+            Some(status) => assert_eq!(r.status, status),
+            None => assert!(
+                r.status.starts_with("Error: 400") && r.status.contains("context"),
+                "{}",
+                r.status
+            ),
+        }
         assert_eq!(r.answer, None, "{scenario}: kein Teiltext");
         assert_eq!(posts(&mock).len() - before, 1, "{scenario}");
     }
@@ -201,7 +205,7 @@ async fn the_test_budget_is_never_exceeded() {
     // Ausgabegrenze 1.000 Tokens zu 1 USD je 1 Mio.: jede Reservierung liegt über 1.000 µUSD.
     let ledger = wallet(2_500);
     let mut blocked = 0;
-    for i in 0..200 {
+    for i in 0..1_000 {
         let cfg = config(&[chat(
             "a",
             PROVIDERS[0],

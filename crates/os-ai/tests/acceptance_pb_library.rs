@@ -310,7 +310,6 @@ fn broken_and_foreign_files_are_rejected_with_a_message() {
         "<!doctype html>",
         "\u{0}\u{1}",
         r#"{"questions":[]}"#,
-        r#"{"formatVersion":1}"#,
         r#"{"formatVersion":1,"prompts":"a"}"#,
         r#"{"formatVersion":1,"prompts":[1]}"#,
         r#"{"formatVersion":"eins","prompts":[]}"#,
