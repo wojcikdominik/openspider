@@ -28,7 +28,7 @@ const TEXTS = {
     missing: "Vorlagenmodell nicht verfügbar", use: "Mit diesem Modell hinzufügen", save: "In Bibliothek speichern", test: "Eigener testen", run: "Testen",
     noConsent: /fehlt die Einwilligung.*nichts gesendet/, emptySent: /Eingabe ist leer.*geht trotzdem hinaus.*an ihm/, emptySkipped: /Eingabe ist leer.*nicht gesendet.*Anbieter/,
     whenEmpty: /Bei leerer Eingabe/, skip: "Nicht senden", inherit: "Wie Anbieter", providers: "Prompts auch bei leerer Eingabe senden",
-    segment: /Segment/, all: "Alle Seiten", addParameter: "Parameter hinzufügen", name: "Name des Parameters", type: /Typ/, value: "Wert", types: ["Text", "Zahl", "Boolean", "JSON"],
+    segment: /Segment/, all: "Alle Seiten", addParameter: "Parameter hinzufügen", name: "Name des Parameters", type: /Typ/, value: "Wert", types: ["Text", "Zahl", "Ja/Nein", "JSON"],
     importText: "Oder Inhalt einer Exportdatei einfügen", import: "Importieren", apply: "Einstellungen übernehmen",
   },
   en: {

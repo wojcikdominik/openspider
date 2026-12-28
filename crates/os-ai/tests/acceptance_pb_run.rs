@@ -157,23 +157,23 @@ async fn empty_inputs_follow_the_prompt_then_the_provider() {
                 "{case}"
             );
             if expected == 3 {
-                let full: Vec<String> = strings(&sent[0])
-                    .into_iter()
-                    .filter(|s| !s.contains("MARK-PRICE-1"))
-                    .collect();
                 let empty: Vec<&Value> = sent
                     .iter()
                     .filter(|b| !b.to_string().contains("MARK-PRICE"))
                     .collect();
                 assert_eq!(empty.len(), 1, "{case}");
-                let texts = strings(empty[0]);
-                assert!(texts.iter().any(|t| t == "Fasse zusammen."), "{case}");
-                assert!(
-                    texts.iter().all(|t| !t.is_empty()),
-                    "{case}: leerer Block {}",
+                let full = |b: &Value| {
+                    let text = user_parts(b).join("\n");
+                    text.contains("Fasse zusammen.") && text.contains("MARK-PRICE-1")
+                };
+                assert_eq!(sent.iter().filter(|b| full(b)).count(), 1, "{case}");
+                // Genau der Prompt-Text: weder ein weiterer Teil noch, bei einem zusammengesetzten Text (Ollama), ein Rest daran.
+                assert_eq!(
+                    user_parts(empty[0]),
+                    ["Fasse zusammen."],
+                    "{case}: Inhaltsblock übrig in {}",
                     empty[0]
                 );
-                assert!(texts.len() <= full.len(), "{case}: Inhaltsblock übrig");
             }
         }
     }

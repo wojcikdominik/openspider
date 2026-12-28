@@ -99,11 +99,17 @@ async fn a_saved_prompt_travels_to_another_installation_without_keys() {
     let system = library(&source, json!({"op": "list"})).await["system"].clone();
     assert!(system.as_array().unwrap().len() >= 20);
     assert_eq!(user(&source).await, Vec::<Value>::new());
-    for p in [prompt("a", "Thema"), prompt("b", "Thema")] {
+    let mut other = prompt("b", "Thema");
+    other["prompt"] = json!("Welche Themen fehlen auf {{url}}?");
+    for p in [prompt("a", "Thema"), other] {
         library(&source, json!({"op": "save", "prompt": p})).await;
     }
     let saved = user(&source).await;
-    assert_eq!(saved.len(), 2, "gleiche Namen bleiben beide");
+    assert_eq!(
+        saved.len(),
+        2,
+        "gleicher Name, anderer Inhalt: beide bleiben"
+    );
     assert_eq!(saved[0]["sendEmptyInput"], json!("send"));
 
     let file = one.path().join("export.json");
@@ -133,6 +139,38 @@ async fn a_saved_prompt_travels_to_another_installation_without_keys() {
     let target = app_with(two.path(), &mock, true, NO_CONFIRMATION);
     assert_eq!(user(&target).await, saved);
     assert_eq!(mock.log().len(), 0, "die Bibliothek sendet nichts");
+}
+
+// spec: INTEG-169
+// acceptance: independent
+// Klarstellung 28.12.2026: Stimmt ein Prompt bis auf die `id` mit einem gespeicherten desselben Anbieters überein, entsteht weder beim
+// Speichern noch beim Import ein zweiter Eintrag; bei einem anderen Anbieter oder anderem Inhalt schon.
+#[tokio::test]
+async fn a_prompt_that_differs_only_in_its_id_is_not_stored_twice() {
+    let home = tempfile::tempdir().unwrap();
+    let mock = Mock::start().await;
+    let app = app_with(home.path(), &mock, true, NO_CONFIRMATION);
+    library(&app, json!({"op": "save", "prompt": prompt("a", "Thema")})).await;
+    let saved = user(&app).await;
+    assert_eq!(saved.len(), 1);
+    let same = library(&app, json!({"op": "save", "prompt": prompt("b", "Thema")})).await;
+    assert_eq!(same["added"], json!(false));
+    assert_eq!(user(&app).await, saved, "Speichern");
+    let file = |p: Value| json!({"formatVersion": 1, "prompts": [p]}).to_string();
+    let text = file(prompt("c", "Thema"));
+    let same = library(&app, json!({"op": "import", "text": text})).await;
+    assert_eq!(same["added"], json!(0));
+    assert_eq!(user(&app).await, saved, "Import");
+
+    let mut other = prompt("d", "Thema");
+    other["prompt"] = json!("Welche Themen fehlen?");
+    let mut elsewhere = prompt("e", "Thema");
+    elsewhere["provider"] = json!("anthropic");
+    for (i, p) in [other, elsewhere].into_iter().enumerate() {
+        let new = library(&app, json!({"op": "import", "text": file(p)})).await;
+        assert_eq!(new["added"], json!(1));
+        assert_eq!(user(&app).await.len(), i + 2);
+    }
 }
 
 // spec: INTEG-169
