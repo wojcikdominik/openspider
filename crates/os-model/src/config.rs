@@ -1318,6 +1318,27 @@ pub struct ExportConfig {
     pub line_ending: LineEnding,
     /// Inlink-Exporte für alle Filter anbieten (OUT-066).
     pub inlinks_for_all_filters: bool,
+    /// Bulk-Export „Web: All Page Markdown“ (OUT-289).
+    pub markdown: MarkdownExportConfig,
+}
+
+/// Seiten als Markdown (OUT-289).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct MarkdownExportConfig {
+    /// Nur den Inhaltsbereich (ONPAGE-140) statt des ganzen `<body>` umwandeln.
+    pub content_area: bool,
+    /// Kopfdaten (Adresse, Titel, Status, Zeitpunkt, Quelle) als YAML-Block voranstellen.
+    pub front_matter: bool,
+}
+
+impl Default for MarkdownExportConfig {
+    fn default() -> Self {
+        Self {
+            content_area: true,
+            front_matter: true,
+        }
+    }
 }
 
 impl Default for ExportConfig {
@@ -1328,6 +1349,7 @@ impl Default for ExportConfig {
 
             utf8_bom: true,
             line_ending: LineEnding::Crlf,
+            markdown: MarkdownExportConfig::default(),
         }
     }
 }
