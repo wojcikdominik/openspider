@@ -606,7 +606,10 @@ fn export_bulk_in_snapshot_with_options(
             entry_name: &canonical,
         };
         let mut writer = crate::output::open_writer(&path, format, &entry.name, opts)?;
-        writer.header(&entry.header)?;
+        writer.header(&crate::links_export::header_for(
+            file,
+            entry.header.clone(),
+        )?)?;
         (entry.run)(&job, writer.as_mut())?;
         return Ok(vec![writer.finish()?]);
     }
@@ -1222,15 +1225,19 @@ fn export_batch_in_with_options(
                                 .into_iter()
                                 .find(|e| e.name == *name)
                             {
-                                writer.header(&e.header)?;
+                                writer.header(&crate::links_export::header_for(
+                                    file,
+                                    e.header.clone(),
+                                )?)?;
                                 (e.run)(&job, writer)?;
                             } else if let Some(e) =
                                 catalog::find_table(&catalog::bulk_tables(), name)
                             {
-                                writer.header(&match e.header_fn {
+                                let header = match e.header_fn {
                                     Some(f) => f(&job)?,
                                     None => e.header.iter().map(|s| (*s).to_owned()).collect(),
-                                })?;
+                                };
+                                writer.header(&crate::links_export::header_for(file, header)?)?;
                                 (e.run)(&job, writer)?;
                             } else {
                                 crate::links_export::export_link_entry_to(

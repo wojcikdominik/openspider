@@ -438,7 +438,7 @@ pub fn export_table_with_options(
         Some(make) => make(job)?,
         None => entry.header.iter().map(|h| (*h).to_string()).collect(),
     };
-    writer.header(&header)?;
+    writer.header(&crate::links_export::header_for(job.file, header)?)?;
     (entry.run)(job, &mut *writer)?;
     let mut info = writer.finish()?;
     let mut warnings =
