@@ -5,12 +5,11 @@ use os_analyze::issues::{
     catalog, issues_from_counts, normalize_overrides, override_warnings, IssueRow, IssueShow,
     Issues, UNKNOWN_ISSUE,
 };
-use os_analyze::state::FilterState;
 use os_analyze::views::FilterCount;
 use os_model::{
-    ConfigIssueKind, CrawlConfig, IssueOverride, IssuePriority, IssueType, LoadedConfig,
+    ConfigIssueKind, CrawlConfig, FilterState, IssueOverride, IssuePriority, IssueType,
+    LoadedConfig,
 };
-
 const DUPLICATE: &str = "page-titles-duplicate";
 const ALT_TEXT: &str = "images-missing-alt-text";
 const OFF_BY_DEFAULT: &str = "images-missing-title-attribute";
