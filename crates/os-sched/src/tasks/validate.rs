@@ -463,8 +463,7 @@ impl Env for FsEnv {
 
     fn config_exists(&self, reference: &str) -> bool {
         let as_file = Path::new(reference);
-        if os_model::config::is_profile_file_name(as_file) || as_file.components().count() > 1
-        {
+        if os_model::config::is_profile_file_name(as_file) || as_file.components().count() > 1 {
             return as_file.is_file();
         }
         self.settings
