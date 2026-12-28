@@ -73,6 +73,10 @@ pub struct ImageInstance {
     pub alt: Option<String>,
     /// Länge des Alt-Textes in Codepoints.
     pub alt_len: Option<u32>,
+    /// `title`-Attribut des `<img>` vorhanden (auch leer), ONPAGE-182.
+    pub title_present: bool,
+    /// `title`-Attribut des `<img>`, normalisiert.
+    pub title: Option<String>,
     /// `width`-Attribut roh.
     pub width_attr: Option<String>,
     /// `height`-Attribut roh.

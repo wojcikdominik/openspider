@@ -22,7 +22,14 @@ pub struct LinkSelection {
     /// UI-036: type filter of the Resources list (`JavaScript`, `CSS`, `Images`, `Fonts`, `Iframes`, `Media`, `Other`,
     /// `Blocked`); only evaluated together with `resources`.
     pub resource_filter: Option<String>,
+    /// TECH-147: nur leere Link-Elemente (`<a href>` ohne Ankertext und ohne Bild mit Alt-Text, kein `<area>`).
+    pub empty_anchor: bool,
 }
+
+/// TECH-147: ein leeres Link-Element; `<area>` und PDF-Links sind keine `<a>`-Elemente.
+const EMPTY_ANCHOR: &str =
+    "(l.link_type='Hyperlink' AND l.pdf_page IS NULL AND TRIM(COALESCE(l.anchor,''))=''
+    AND TRIM(COALESCE(l.alt_text,''))='' AND COALESCE(l.link_path,'') NOT LIKE '%/area[%')";
 
 /// UI-036: the Resources list holds the resource link types plus fonts and other fetches (`Other`);
 /// `?14` is the optional type filter. Outlinks keep excluding only the five classic resource types.
@@ -81,7 +88,8 @@ pub fn selected_links(
         AND (?9 IS NULL OR COALESCE(l.anchor,l.alt_text,'')=?9)
         AND (?10 IS NULL OR instr(lower(s.address || ' ' || COALESCE(t.address,l.target_raw) || ' ' || COALESCE(l.anchor,'') || ' ' || COALESCE(l.alt_text,'')),lower(?10))>0)
         AND (?11=0 OR {RESOURCE_LIST}) AND (?12=0 OR NOT ({resource}))
-        AND (?13 IS NULL OR l.id IN (SELECT value FROM json_each(?13)))");
+        AND (?13 IS NULL OR l.id IN (SELECT value FROM json_each(?13)))
+        AND (?15=0 OR {EMPTY_ANCHOR})");
     let params = params![
         ids,
         page.position,
@@ -96,7 +104,8 @@ pub fn selected_links(
         selection.resources,
         selection.exclude_resources,
         row_ids,
-        selection.resource_filter
+        selection.resource_filter,
+        selection.empty_anchor
     ];
     let total = conn.query_row(&format!("SELECT COUNT(*) {base}"), params, |r| r.get(0))?;
     let mut stmt = conn.prepare(&format!(
@@ -262,6 +271,7 @@ pub fn selected_link_ids(
         AND (?10 IS NULL OR instr(lower(s.address || ' ' || COALESCE(t.address,l.target_raw) || ' ' || COALESCE(l.anchor,'') || ' ' || COALESCE(l.alt_text,'')),lower(?10))>0)
         AND (?11=0 OR {RESOURCE_LIST}) AND (?12=0 OR NOT ({resource}))
         AND (?13 IS NULL OR l.id IN (SELECT value FROM json_each(?13)))
+        AND (?15=0 OR {EMPTY_ANCHOR})
         ORDER BY {order}"))?;
     let keys = stmt
         .query_map(
@@ -279,7 +289,8 @@ pub fn selected_link_ids(
                 selection.resources,
                 selection.exclude_resources,
                 row_ids,
-                selection.resource_filter
+                selection.resource_filter,
+                selection.empty_anchor
             ],
             |r| r.get(0),
         )?

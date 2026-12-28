@@ -19,12 +19,13 @@ const IMAGE_EXTENSIONS: [&str; 9] = [
     "jpg", "jpeg", "png", "gif", "webp", "avif", "svg", "bmp", "ico",
 ];
 
-/// Alt- und Größenangaben des `<img>`, zu dem eine Instanz gehört.
+/// Alt-, `title`- und Größenangaben des `<img>`, zu dem eine Instanz gehört.
 #[derive(Clone, Default)]
 struct ImgAttrs {
     alt_present: bool,
     alt: Option<String>,
     alt_len: Option<u32>,
+    title: Option<String>,
     width: Option<String>,
     height: Option<String>,
 }
@@ -37,6 +38,7 @@ impl ImgAttrs {
             alt_present: alt.is_some(),
             alt_len: alt.as_deref().map(text::char_len),
             alt,
+            title: v.attr("title").map(text::normalize_ws),
             width: v.attr("width").map(str::to_string),
             height: v.attr("height").map(str::to_string),
         }
@@ -120,6 +122,8 @@ pub fn extract(doc: &Document, base: &url::Url) -> Vec<ImageInstance> {
             alt_present: attrs.alt_present,
             alt: attrs.alt.clone(),
             alt_len: attrs.alt_len,
+            title_present: attrs.title.is_some(),
+            title: attrs.title.clone(),
             width_attr: attrs.width.clone(),
             height_attr: attrs.height.clone(),
             xpath: dom::xpath(el),

@@ -169,7 +169,7 @@ pub fn parse_html(input: &ParseInput) -> ParsedPage {
     let doc = dom::Document::parse(&html);
     let base = base::resolve_base(&doc, input.url);
 
-    let mut links = links::extract(&doc, &base, cfg);
+    let (mut links, empty_anchors) = links::extract_counted(&doc, &base, cfg);
     let (images, image_links) = images::extract_with(&doc, &base, cfg);
     links.extend(image_links);
     if cfg.crawl.spider.store_uncrawlable_links {
@@ -225,6 +225,19 @@ pub fn parse_html(input: &ParseInput) -> ParsedPage {
         effective_follow: true,
         ..Default::default()
     };
+
+    // TECH-147: auch 0 wird geschrieben, damit eine ausgewertete Seite von einer älteren Crawl-Datei zu unterscheiden ist.
+    page.ext.push((
+        os_model::ExtKey::from_static("link.empty_anchors"),
+        os_model::Value::Int(i64::from(empty_anchors)),
+    ));
+    // TECH-091: Sprachangabe des `<html>` als Rohwert.
+    if let Some(lang) = spelling::lang::declared_html(&doc) {
+        page.ext.push((
+            os_model::ExtKey::from_static("hreflang.html_lang"),
+            os_model::Value::Text(lang),
+        ));
+    }
 
     headers::merge(&mut page, headers::hints(input.url, input.headers, cfg));
 
