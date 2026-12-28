@@ -113,6 +113,8 @@ pub enum NetworkNotice {
     Throttled { host: String },
     /// Ende der Drosselung eines Hosts (CRAWL-146, Nachtrag 11.12.2026).
     ThrottleCleared { host: String },
+    /// Verworfener Eintrag aus „Diese Sitemaps crawlen“ (CRAWL-148).
+    SitemapEntryRejected(crate::sitemaps::RejectedSitemap),
 }
 /// Höchstzahl vorgemerkter Meldungen zwischen zwei Ticks.
 const NOTICE_CAP: usize = 256;
@@ -167,6 +169,12 @@ impl HostPacer {
     }
     pub fn notices(&self) -> Arc<Mutex<Vec<NetworkNotice>>> {
         self.notices.clone()
+    }
+    pub(crate) fn report_rejected_sitemaps(&self, entries: Vec<crate::sitemaps::RejectedSitemap>) {
+        self.notices
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .extend(entries.into_iter().map(NetworkNotice::SitemapEntryRejected));
     }
     pub fn new(cap: Option<u32>) -> Self {
         Self {

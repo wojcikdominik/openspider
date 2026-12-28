@@ -83,22 +83,82 @@ pub struct SitemapIngest {
     pub warnings: Vec<SitemapWarning>,
 }
 
-/// Seeds aus `sitemaps.urls` („Diese Sitemaps crawlen“, `found_via = "config"`). Sie gelten unabhängig von
-/// `sitemaps.crawl_linked` (TECH-210: manuell vorgegebene Sitemaps werden immer verarbeitet); ungültige oder
-/// nicht-http(s)-Einträge und Leerzeilen entfallen, doppelte bleiben einmal stehen.
-pub fn configured_seeds(cfg: &os_model::CrawlConfig) -> Vec<SitemapSeed> {
+/// Verworfener Eintrag aus `sitemaps.urls` (CRAWL-148).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RejectedSitemap {
+    /// Der Eintrag wie eingegeben, ohne Leerraum am Rand und ohne Zugangsdaten.
+    pub entry: String,
+    /// Relative Angabe ohne Start-URL (Listenmodus); sonst fremdes Schema oder nicht lesbar.
+    pub relative: bool,
+}
+
+/// Kennung des Ereignisses zu einem verworfenen Eintrag.
+pub const ENTRY_REJECTED: &str = "sitemap_entry_rejected";
+
+impl RejectedSitemap {
+    /// Text für Crawl-Log und Kommandozeile.
+    pub fn message(&self) -> String {
+        let reason = if self.relative {
+            "relative Sitemap-Angabe ohne Start-URL"
+        } else {
+            "ungültige Sitemap-Angabe"
+        };
+        format!("{reason}: {}", self.entry)
+    }
+
+    pub(crate) fn event(&self, at: os_model::Timestamp) -> os_model::CrawlEvent {
+        os_model::CrawlEvent {
+            at,
+            kind: "warn".to_string(),
+            code: ENTRY_REJECTED.to_string(),
+            message: self.message(),
+        }
+    }
+}
+
+/// Seeds aus `sitemaps.urls` („Diese Sitemaps crawlen“, `found_via = "config"`) und die verworfenen Einträge. Sie gelten
+/// unabhängig von `sitemaps.crawl_linked` (TECH-210: manuell vorgegebene Sitemaps werden immer verarbeitet). Relative
+/// Angaben gelten gegen `start`, die Start-URL vor Weiterleitungen (CRAWL-148); Leerzeilen entfallen, doppelte bleiben
+/// einmal stehen.
+pub fn configured_seeds(
+    cfg: &os_model::CrawlConfig,
+    start: Option<&url::Url>,
+) -> (Vec<SitemapSeed>, Vec<RejectedSitemap>) {
     let mut seen = HashSet::new();
-    cfg.sitemaps
-        .urls
-        .iter()
-        .filter_map(|raw| url::Url::parse(raw.trim()).ok())
-        .filter(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
-        .filter(|u| seen.insert(key(u)))
-        .map(|url| SitemapSeed {
-            url,
-            found_via: "config".to_string(),
-        })
-        .collect()
+    let mut seeds = Vec::new();
+    let mut rejected = Vec::new();
+    for entry in cfg.sitemaps.urls.iter().map(|raw| raw.trim()) {
+        if entry.is_empty() {
+            continue;
+        }
+        let parsed = url::Url::parse(entry);
+        let relative = matches!(parsed, Err(url::ParseError::RelativeUrlWithoutBase));
+        let resolved = match (parsed, start) {
+            (Ok(url), _) => Some(url),
+            (Err(_), Some(start)) if relative => start.join(entry).ok(),
+            _ => None,
+        };
+        match resolved.filter(|u| matches!(u.scheme(), "http" | "https") && u.has_host()) {
+            Some(url) => {
+                if seen.insert(key(&url)) {
+                    seeds.push(SitemapSeed {
+                        url,
+                        found_via: "config".to_string(),
+                    });
+                }
+            }
+            None => {
+                let entry = RejectedSitemap {
+                    entry: os_fetch::redact::url(entry),
+                    relative: relative && start.is_none(),
+                };
+                if !rejected.contains(&entry) {
+                    rejected.push(entry);
+                }
+            }
+        }
+    }
+    (seeds, rejected)
 }
 
 /// Ruft die Sitemaps samt Unter-Sitemaps ab (Index-Tiefe höchstens `max_index_depth`, M1: 3).
@@ -859,7 +919,7 @@ mod tests {
             String::new(),
             "https://other.test/s.xml".to_string(),
         ];
-        let seeds = configured_seeds(&cfg);
+        let (seeds, rejected) = configured_seeds(&cfg, None);
         let urls: Vec<_> = seeds.iter().map(|s| s.url.as_str()).collect();
         assert_eq!(
             urls,
@@ -869,7 +929,60 @@ mod tests {
             ]
         );
         assert!(seeds.iter().all(|s| s.found_via == "config"));
-        assert!(configured_seeds(&CrawlConfig::default()).is_empty());
+        // spec: CRAWL-148 – verworfene Einträge werden genannt, Leerzeilen nicht
+        let messages: Vec<_> = rejected.iter().map(|r| r.message()).collect();
+        assert_eq!(
+            messages,
+            [
+                "relative Sitemap-Angabe ohne Start-URL: kein url",
+                "ungültige Sitemap-Angabe: ftp://site.test/x.xml"
+            ]
+        );
+        let (seeds, rejected) = configured_seeds(&CrawlConfig::default(), None);
+        assert!(seeds.is_empty() && rejected.is_empty());
+    }
+
+    // spec: CRAWL-148
+    #[test]
+    fn relative_entries_resolve_against_the_start_url() {
+        let mut cfg = CrawlConfig::default();
+        cfg.sitemaps.urls = [
+            "/sitemap.xml",
+            "extra.xml",
+            "//cdn.test/s.xml",
+            "?map=1",
+            "https://site.test/sitemap.xml",
+            "file:///etc/s.xml",
+            "http://[kaputt/s.xml",
+            "ftp://nutzer:geheim@site.test/x.xml",
+        ]
+        .map(str::to_string)
+        .to_vec();
+        let resolve = |start: &str| {
+            let start = url::Url::parse(start).unwrap();
+            let (seeds, rejected) = configured_seeds(&cfg, Some(&start));
+            assert!(seeds.iter().all(|s| s.found_via == "config"));
+            let urls: Vec<_> = seeds.iter().map(|s| s.url.to_string()).collect();
+            (urls, rejected)
+        };
+        let (urls, rejected) = resolve("https://site.test/shop/");
+        assert_eq!(
+            urls,
+            [
+                "https://site.test/sitemap.xml",
+                "https://site.test/shop/extra.xml",
+                "https://cdn.test/s.xml",
+                "https://site.test/shop/?map=1",
+            ]
+        );
+        assert_eq!(rejected.len(), 3);
+        assert!(rejected.iter().all(|r| !r.relative));
+        assert!(!rejected[2].message().contains("geheim"));
+        // dasselbe Profil auf einer anderen Website
+        assert_eq!(
+            resolve("https://andere.test/").0[0],
+            "https://andere.test/sitemap.xml"
+        );
     }
 
     // spec: TECH-210

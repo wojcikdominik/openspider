@@ -208,3 +208,10 @@ config-f-duplicates-near-threshold-pct = Schwelle für Nahezu-Duplikate
 config-f-duplicates-only-indexable = Nur indexierbare Seiten vergleichen
 config-f-duplicates-ignore-paginated = Paginierte Seiten ausnehmen
 config-f-issues-ignore-non-indexable = Nicht indexierbare URLs aus Problemfiltern ausnehmen
+
+config-sec-sitemaps = XML-Sitemaps
+config-f-sitemaps-crawl-linked = Verlinkte XML-Sitemaps crawlen
+config-f-sitemaps-auto-discover-robots = XML-Sitemaps automatisch über robots.txt finden
+config-f-sitemaps-urls = Diese Sitemaps crawlen
+config-hint-sitemaps-urls = Eine Adresse pro Zeile. Relative Angaben wie /sitemap.xml gelten für die Website der Start-URL.
+config-sitemaps-preview = Relative Angaben werden so abgerufen:
