@@ -124,7 +124,7 @@ impl TokenCounter {
 }
 
 /// Regeln für den Durchlauf: Namen sind klein geschrieben, Klassen/IDs exakt.
-struct Rules {
+pub(crate) struct Rules {
     include_elements: Vec<String>,
     include_classes: Vec<String>,
     include_ids: Vec<String>,
@@ -156,7 +156,7 @@ fn token_list(list: &[String]) -> Vec<String> {
 }
 
 impl Rules {
-    fn for_area(area: &ContentAreaConfig) -> Self {
+    pub(crate) fn for_area(area: &ContentAreaConfig) -> Self {
         Rules {
             include_elements: lower_list(&area.include_elements),
             include_classes: token_list(&area.include_classes),
@@ -172,7 +172,7 @@ impl Rules {
     }
 
     /// Gesamter Body ohne Konfiguration (Text Ratio).
-    fn whole_body() -> Self {
+    pub(crate) fn whole_body() -> Self {
         Rules {
             include_elements: Vec::new(),
             include_classes: Vec::new(),
@@ -187,7 +187,7 @@ impl Rules {
         }
     }
 
-    fn has_include(&self) -> bool {
+    pub(crate) fn has_include(&self) -> bool {
         !(self.include_elements.is_empty()
             && self.include_classes.is_empty()
             && self.include_ids.is_empty())
@@ -201,7 +201,7 @@ impl Rules {
         }
     }
 
-    fn excluded(&self, el: &scraper::node::Element) -> bool {
+    pub(crate) fn excluded(&self, el: &scraper::node::Element) -> bool {
         matches_rule(
             el,
             &self.exclude_elements,
@@ -210,7 +210,7 @@ impl Rules {
         )
     }
 
-    fn included(&self, el: &scraper::node::Element) -> bool {
+    pub(crate) fn included(&self, el: &scraper::node::Element) -> bool {
         matches_rule(
             el,
             &self.include_elements,
@@ -250,7 +250,7 @@ fn matches_rule(
 }
 
 /// Das `<body>`-Element des HTML-Baums (der Tree-Builder legt es immer an, außer bei Frameset-Dokumenten).
-fn body_of(doc: &Document) -> Option<ElementRef<'_>> {
+pub(crate) fn body_of(doc: &Document) -> Option<ElementRef<'_>> {
     doc.html()
         .root_element()
         .children()

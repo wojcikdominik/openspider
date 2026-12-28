@@ -28,3 +28,7 @@ source-target-missing = The element { $selector } was not found in the rendered 
 source-target-unavailable = The rendered HTML is not stored, so the element cannot be shown. Turn on "Store rendered HTML" in the settings.
 source-changes = { $total } differences
 source-change-position = Difference { $index } of { $total }
+source-copy = Copy
+source-md-area = Content area only
+source-md-front-matter = Add page details at the top
+source-md-save = Save as .md
