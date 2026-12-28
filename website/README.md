@@ -40,18 +40,38 @@ OUT-200 ff.); Change Detection: Spec 03 (TECH-300 ff.); MCP: Spec 10
 (AGENT-001 ff.). Plattformen und Voraussetzungen: Architektur sowie Spec 06,
 OUT-260–267 und OUT-273. Linux wird ausdrücklich auf Kern/CLI beschränkt;
 Eine Linux-Desktop-App ist eine bewusste Lücke (OUT-264); Linux-CLI nach OUT-273
-bleibt vorgesehen. Die Download-Seiten nennen nur Mindestplattformen und
-„Version 1.0 folgt“, einschließlich Windows on ARM unter x64-Emulation.
-Keine Leistungszahlen oder Veröffentlichungstermine. Der dokumentierte
-Funktionsumfang wird auf der Funktionsseite vom Umfang einzelner Beta-Builds abgegrenzt.
+bleibt vorgesehen. Die Download-Seiten nennen die Mindestplattformen, einschließlich Windows on ARM
+unter x64-Emulation, und die aktuelle stabile Version. Keine Leistungszahlen oder künftigen
+Veröffentlichungstermine. Alle Seiten beschreiben die aktuelle stabile Version; Funktionen, die erst mit
+der nächsten Version kommen, stehen dort noch nicht.
+
+## Neue Version eintragen
+
+Die aktuelle Version steht nur an einer Stelle: `website/changelog/releases.json`. Bei einem stabilen Release:
+
+1. Neuen Eintrag mit Version und Datum oben in `releases.json` ergänzen, sobald die Version veröffentlicht ist
+   (die Notes `docs/release/notes/<Version>.md` müssen vorliegen).
+2. `python3 website/build-changelog.py` ausführen. Das Skript erzeugt die Changelog-Seiten und setzt auf allen
+   anderen Seiten Version und Datum ein.
+3. Prüfungen ausführen (Abschnitt Prüfung) und `releases.json` samt allen geänderten Seiten committen.
+
+Soll eine Seite die aktuelle Version nennen, dann nur so, nie als fester Text; das Datum ist optional:
+
+```html
+<span data-release="version">1.1.3</span>
+<time data-release="date" datetime="2026-12-25">25. Dezember 2026</time>
+```
+
+Als aktuell gilt die höchste Version ohne Zusatz wie `-beta.1`; Betas ändern die Angabe nicht.
+`check-site.mjs` schlägt fehl, wenn eine Seite eine andere Version als aktuell nennt, zum Beispiel
+„aktuelle Version 1.0“ oder „OpenSpider 1.0 ist da“. Neue Funktionen beschreibst du wie bisher von Hand.
 
 ## Changelog-Seiten
 
 `/neuigkeiten/` und `/en/changelog/` werden erzeugt, nicht von Hand gepflegt:
 `python3 website/build-changelog.py` liest `docs/release/notes/<Version>.md` (dieselbe Quelle wie
 Update-Dialog und GitHub-Release) und `website/changelog/releases.json` (veröffentlichte Versionen
-mit Datum, neueste zuerst). Bei einem Release: Version und Datum in `releases.json` eintragen,
-Skript ausführen, beide Seiten mit committen. Notes, die nur deutsch vorliegen, brauchen
+mit Datum, neueste zuerst). Notes, die nur deutsch vorliegen, brauchen
 `website/changelog/en/<Version>.md`.
 
 ## Prüfung
@@ -67,9 +87,9 @@ interne Links einschließlich Sprungmarken, Assets, erlaubte externe Links,
 eindeutige Titel/Beschreibungen, Canonicals, gegenseitige hreflang-Paare,
 Sprachwechsel, Überschriften, alt-Attribute, Social-Metadaten, JSON-LD,
 Sitemap (ohne noindex-Seiten), robots.txt, OG-Bildmaße, das Formularziel `/api/feedback`,
-das einzige erlaubte Skript und das Gewicht beider Startseiten.
-Unkomprimiert einschließlich CSS, Logo und aller referenzierten Icons:
-DE **77.865 Byte**, EN **77.643 Byte**; jeweils unter 200.000 Byte.
+das einzige erlaubte Skript, die als aktuell genannte Version und das Gewicht beider Startseiten.
+Unkomprimiert einschließlich CSS, Logo, Bildern und aller referenzierten Icons muss jede Startseite
+unter 200.000 Byte bleiben; das Skript gibt die Werte aus.
 Das nur in Metadaten referenzierte OG-Bild wird beim Seitenaufruf nicht geladen.
 Im ursprünglichen Website-Lauf wurde der Check zusätzlich mit absichtlich beschädigten Links, Bildern,
 alt-Attributen, hreflang und h1 geprüft; alle Fehler wurden erkannt.
@@ -88,6 +108,4 @@ Dies ersetzt keine vollständige manuelle Prüfung mit Screenreader.
 - Impressum und Datenschutzerklärung sind aus evnxt.de/wojcik.de übernommen und an openspider.de angepasst
   (keine Cookies, kein Tracking, Zugriffsprotokolle bis neun Wochen, Hoster Hetzner). Brand-Dateien sind eingesetzt;
   das OG-Bild ist aus dem neuen Logo erzeugt.
-- Echte Screenshots ergänzen; die Website zeigt derzeit ausschließlich das Repo-Logo.
-- M3-W02: echte Download-Links für Version 1.0 oder eine veröffentlichte Beta ergänzen.
 - Caddy-Fehlerseiten wie oben anbinden und HTTPS/404 nach dem Kopieren prüfen.

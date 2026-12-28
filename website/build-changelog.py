@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Erzeugt die Changelog-Seiten der Website aus docs/release/notes/<Version>.md.
+"""Erzeugt die Changelog-Seiten der Website aus docs/release/notes/<Version>.md und trägt die aktuelle Version ein.
 
 Aufruf: python3 website/build-changelog.py [--check]
 Quellen: docs/release/notes/ (eine Quelle für App, GitHub-Release und Website),
 website/changelog/releases.json (veröffentlichte Versionen mit Datum, neueste zuerst) und
 website/changelog/en/<Version>.md für Versionen, deren Notes nur deutsch vorliegen.
+Alle übrigen Seiten nennen die aktuelle stabile Version nur in <span data-release="version">…</span> und ihr Datum nur in
+<time data-release="date" datetime="…">…</time>; das Skript füllt beide mit der höchsten stabilen Version aus releases.json.
 --check schreibt nichts und endet mit 1, wenn die Seiten nicht zum Stand der Notes passen.
 """
 import html
@@ -90,6 +92,22 @@ def date_text(iso, lang):
     return f"{d}. {MONTHS['de'][m - 1]} {y}" if lang == "de" else f"{d} {MONTHS['en'][m - 1]} {y}"
 
 
+def latest_stable(releases):
+    stable = [r for r in releases if re.fullmatch(r"\d+\.\d+\.\d+", r["version"])]
+    return max(stable, key=lambda r: tuple(int(p) for p in r["version"].split(".")))
+
+
+def fill_release(text, release):
+    """Setzt Version und Datum in alle Elemente mit data-release."""
+    lang = re.search(r'<html lang="(de|en)"', text).group(1)
+    text = re.sub(r'(<span data-release="version">)[^<]*(</span>)', lambda m: m[1] + release["version"] + m[2], text)
+    return re.sub(
+        r'<time data-release="date"[^>]*>[^<]*</time>',
+        f'<time data-release="date" datetime="{release["date"]}">{date_text(release["date"], lang)}</time>',
+        text,
+    )
+
+
 def page(lang, releases):
     p = PAGES[lang]
     url = f"https://openspider.de/{p['path']}/"
@@ -159,13 +177,17 @@ def main():
     releases = json.loads((EXTRA / "releases.json").read_text(encoding="utf-8"))["releases"]
     for r in releases:
         r.update(split_languages(r["version"]))
+    targets = {SITE.joinpath(*p["path"].split("/"), "index.html"): page(lang, releases) for lang, p in PAGES.items()}
+    current = latest_stable(releases)
+    for target in sorted(SITE.rglob("*.html")):
+        if target not in targets:
+            targets[target] = fill_release(target.read_text(encoding="utf-8"), current)
     stale = []
-    for lang, p in PAGES.items():
-        target = SITE.joinpath(*p["path"].split("/"), "index.html")
-        text = page(lang, releases)
+    for target, text in targets.items():
+        if target.exists() and target.read_text(encoding="utf-8") == text:
+            continue
         if check:
-            if not target.exists() or target.read_text(encoding="utf-8") != text:
-                stale.append(str(target.relative_to(ROOT)))
+            stale.append(str(target.relative_to(ROOT)))
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
