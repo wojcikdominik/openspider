@@ -222,6 +222,10 @@ impl Manager {
                     });
                 }
                 Err(StoreError::NotFound(_)) => checked.push(unknown()),
+                // Einen symbolischen Link öffnet schon das Einlesen nicht.
+                Err(StoreError::Io { path, .. }) if is_link(&path).unwrap_or(false) => {
+                    checked.push(unknown());
+                }
                 Err(e) => return Err(e),
             }
         }
