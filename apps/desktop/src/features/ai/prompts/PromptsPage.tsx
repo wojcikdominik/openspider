@@ -13,7 +13,9 @@ import type { ConfigPage } from "../../config/frame/types";
 import { aiApi, type SettingsView } from "../settings/api";
 import { promptsApi, type DraftCheck, type PromptsView, type PromptView } from "./api";
 import { asPrompt, newPrompt, type PromptDraft } from "./model";
+import { PromptLibraryDialog, SaveToLibrary } from "./library/LibraryDialog";
 import { IssueList, PromptEditor, type EditorLists } from "./PromptEditor";
+import { PromptTestButton } from "./tester/PromptTester";
 import "./prompts.css";
 
 const CHECK_DELAY_MS = 200;
@@ -76,6 +78,7 @@ function PromptCard({ raw, view, open, lists, index, count, disabled, onToggle, 
           {prompt && <span className="os-ai-prompt-model">{lists.providerNames[prompt.provider] ?? prompt.provider}{prompt.model ? ` · ${prompt.model}` : ""}</span>}
           {state && <span className="os-ai-prompt-state" data-state={state}>{t(`ai-prompts-state-${state}`)}</span>}
         </button>
+        {prompt && <PromptTestButton prompt={prompt} name={name} />}
         {prompt && (
           <Switch isSelected={prompt.enabled !== false} isDisabled={disabled} onChange={(enabled) => onChange({ ...prompt, enabled })}>
             <span className="os-sr-only">{t("ai-prompts-enabled", { name })}</span>
@@ -87,7 +90,12 @@ function PromptCard({ raw, view, open, lists, index, count, disabled, onToggle, 
       </div>
       {open && (
         <div id={bodyId} className="os-ai-prompt-body">
-          {prompt ? <PromptEditor prompt={prompt} view={view} lists={lists} disabled={disabled} onChange={onChange} /> : <IssueList issues={view?.issues ?? []} />}
+          {prompt ? (
+            <>
+              <PromptEditor prompt={prompt} view={view} lists={lists} disabled={disabled} onChange={onChange} />
+              <div className="os-cfg-inline"><SaveToLibrary prompt={prompt} /></div>
+            </>
+          ) : <IssueList issues={view?.issues ?? []} />}
         </div>
       )}
     </li>
@@ -103,6 +111,7 @@ export function PromptsPage() {
   const [settings, setSettings] = useState<SettingsView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<unknown>(null);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const list = useRef<HTMLUListElement>(null);
   const check = useDraftCheck(prompts, draft.cfg);
   useEffect(() => {
@@ -123,12 +132,15 @@ export function PromptsPage() {
     modelsFor: (provider, category) => modelsFor(settings, provider, category),
   };
 
-  const add = () => {
-    const { provider, model } = defaultModel(settings);
-    const prompt = newPrompt(prompts, provider, model);
+  const append = (prompt: PromptDraft) => {
     set([...prompts, prompt]);
     // Wie beim Aktivieren einer Frage (08 AI-031, K4-98): Der erste Prompt schaltet die KI-Aufgaben des Profils ein.
     if (draft.get("ai.enabled") !== true) draft.set("ai.enabled", true);
+  };
+  const add = () => {
+    const { provider, model } = defaultModel(settings);
+    const prompt = newPrompt(prompts, provider, model);
+    append(prompt);
     setOpen(prompt.id);
     requestAnimationFrame(() => list.current?.querySelector<HTMLElement>("li:last-child .os-ai-prompt-body input")?.focus());
   };
@@ -179,8 +191,19 @@ export function PromptsPage() {
       </ul>
       <div className="os-cfg-inline" data-setting-anchor="ai.prompts">
         <Button data-ai-prompts-add isDisabled={disabled || lists === null || prompts.length >= max} onPress={add}>{t("ai-prompts-add")}</Button>
+        <Button isDisabled={disabled || lists === null} onPress={() => setLibraryOpen(true)}>{t("ai-prompt-lib-open")}</Button>
         <span className="os-hint" role="status">{t(prompts.length >= max ? "ai-prompts-limit" : "ai-prompts-count", { count: prompts.length, max })}</span>
       </div>
+      <PromptLibraryDialog
+        isOpen={libraryOpen}
+        taken={prompts.map((raw) => asPrompt(raw)?.id).filter((id) => id !== undefined)}
+        room={prompts.length < max}
+        providerNames={editorLists.providerNames}
+        providers={{}}
+        onAdd={append}
+        onProviders={() => undefined}
+        onClose={() => setLibraryOpen(false)}
+      />
     </section>
   );
 }

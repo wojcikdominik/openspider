@@ -1,0 +1,26 @@
+## Prompt tester (04 INTEG-170)
+ai-prompt-test-open = Test { $name }
+ai-prompt-test-title = Test prompt: { $name }
+ai-prompt-test-close = Close
+ai-prompt-test-help = Tests the prompt as it currently stands in the editor, for one URL of the open crawl. The result appears only here.
+ai-prompt-test-no-crawl = Open a crawl first. The test uses the stored details of one of its URLs.
+ai-prompt-test-url = URL
+ai-prompt-test-run = Test
+ai-prompt-test-busy = Test is running…
+ai-prompt-test-budget = Test budget of this session: { $spent } of { $limit } USD used. You can change it in the question tester.
+ai-prompt-test-budget-reached = The test budget has been reached. Increase it in the question tester to continue testing.
+ai-prompt-test-result = Test result
+ai-prompt-test-status = Status
+ai-prompt-test-tokens = Tokens used
+ai-prompt-test-tokens-value = { $input } input, { $output } output
+ai-prompt-test-duration = Duration
+ai-prompt-test-answer = Answer
+ai-prompt-test-system = Sent system prompt
+ai-prompt-test-input = Sent input
+ai-prompt-test-truncated = The page content was shortened.
+ai-prompt-test-request = Request and reply { $number }
+ai-prompt-test-no-reply = No reply received.
+ai-prompt-test-cached = The answer comes from the cache. Nothing was sent.
+ai-prompt-test-consent = Consent is missing for this provider. Nothing was sent.
+ai-prompt-test-err-url = This URL is not part of the crawl: { $url }
+op-ai-prompts-test = Testing prompt

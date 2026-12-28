@@ -131,14 +131,20 @@ impl PromptView {
 }
 
 /// Prompts mit ihren Befunden und Spaltennamen; `cfg` enthält sie als `ai.prompts`.
-fn views(cfg: &CrawlConfig) -> Vec<PromptView> {
+fn views(app: &App, cfg: &CrawlConfig) -> Vec<PromptView> {
     let columns: BTreeMap<String, &'static str> = os_analyze::tabs::ai::prompt_columns(cfg)
         .into_iter()
         .map(|c| (c.id, c.name))
         .collect();
     let mut out: Vec<PromptView> = read_prompts(cfg, &cfg.ai.prompts)
         .iter()
-        .map(PromptView::of)
+        .map(|entry| {
+            let mut view = PromptView::of(entry);
+            let model = entry.def.as_ref();
+            view.issues
+                .extend(model.and_then(|def| super::ai_prompt_library::model_issue(app, def)));
+            view
+        })
         .collect();
     for p in &mut out {
         p.column = columns.get(&p.id).copied();
@@ -205,7 +211,7 @@ fn prompts_list<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdRe
     Box::pin(async move {
         preview_required(app)?;
         let cfg = super::ai_settings::window_config(app, &ctx).await?;
-        let mut prompts = views(&cfg);
+        let mut prompts = views(app, &cfg);
         if let Some(s) = app.sessions().current(&ctx.window) {
             prompts = app
                 .read_pool()
@@ -257,7 +263,7 @@ fn prompts_check<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         cfg.ai.prompts = args.prompts;
         let extractors = extractor_names(&cfg);
         to_json(&DraftView {
-            prompts: views(&cfg),
+            prompts: views(app, &cfg),
             placeholders: placeholder_list(&extractors),
             extractors,
         })
