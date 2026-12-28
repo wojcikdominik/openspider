@@ -5,7 +5,7 @@
 //! Modelle stehen nur in der Datei `resources/ai/prompt-library.json`, nie im Code.
 use std::collections::{BTreeMap, BTreeSet};
 
-use os_model::ai::prompts::{names_a_secret, PromptDef, PromptIssue};
+use os_model::ai::prompts::{PromptDef, PromptIssue};
 use os_model::CrawlConfig;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -239,7 +239,7 @@ fn exported(def: &PromptDef) -> PromptDef {
     let mut def = def.clone();
     def.other
         .retain(|key, _| EXPORTED_OTHER.contains(&key.as_str()));
-    def.parameters.retain(|p| !names_a_secret(&p.name));
+    def.parameters.retain(|p| !p.names_a_secret());
     def
 }
 
