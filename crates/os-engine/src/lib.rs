@@ -20,6 +20,7 @@ pub mod disk_guard;
 pub mod error;
 pub(crate) mod external_checks;
 pub mod frontier;
+pub mod host_pause;
 pub mod lifecycle;
 pub mod list_input;
 pub mod memory;

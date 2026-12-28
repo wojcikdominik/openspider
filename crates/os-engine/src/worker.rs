@@ -69,6 +69,8 @@ pub(crate) struct Control {
     pub stop: AtomicU8,
     /// Grund einer Pause, die die Engine selbst auslöst (Speicherplatz): `(Code, Meldung)`.
     pub reason: Mutex<Option<(&'static str, String)>>,
+    /// Eingriffe des Nutzers bei pausierten Hosts (CRAWL-149).
+    pub host_actions: Mutex<Vec<(String, crate::host_pause::HostAction)>>,
 }
 
 /// Kein Stopp angefordert.
@@ -158,6 +160,7 @@ impl<F: Fetch> Shared<F> {
 }
 
 struct ActiveGuard<F: Fetch> {
+    id: i64,
     page: bool,
     sh: Arc<Shared<F>>,
 }
@@ -167,6 +170,7 @@ impl<F: Fetch> Drop for ActiveGuard<F> {
         {
             let mut core = self.sh.lock_core();
             core.finish_worker(self.page);
+            core.finish_probe(self.id);
             core.finished_undisturbed = self.sh.ctl.stop.load(Ordering::SeqCst) == STOP_NONE;
         }
         self.sh.ctl.notify.notify_one();
@@ -181,6 +185,7 @@ pub(crate) async fn process<F: Fetch>(sh: Arc<Shared<F>>, item: QueueItem) {
 /// Wie [`process`]; `true`, wenn neue Daten der URL an den Writer gingen (Neu crawlen mit Abbruch, CRAWL-131).
 pub(crate) async fn process_stored<F: Fetch>(sh: Arc<Shared<F>>, item: QueueItem) -> bool {
     let _guard = ActiveGuard {
+        id: item.id.0,
         page: item.priority == 0,
         sh: Arc::clone(&sh),
     };
@@ -216,6 +221,9 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<boo
     let url = Url::parse(&item.url)
         .map_err(|e| Failure::Engine(EngineError::Invalid(format!("{}: {e}", item.url))))?;
     let cfg = &*sh.cfg;
+    if crate::heap(|| crate::host_pause::record_without_fetch(sh, item, &url)).await? {
+        return Ok(true);
+    }
     let t = std::time::Instant::now();
     let _host = sh.host_pacer.acquire(&url).await;
     diag::add(&diag::STATS.host_wait_ns, t);
@@ -285,6 +293,9 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<boo
             return Ok(false);
         }
     }
+    if crate::host_pause::hold_back(sh, item) {
+        return Ok(false);
+    }
     // CRAWL-115: Auch als Seite behandelte Ziele („Canonicals immer folgen“) können auf fremden Hosts liegen. Externe
     // Prüfungen senden schon wegen ihres Zwecks keine eigenen Header.
     let foreign = item.purpose != Purpose::External && crate::robots_glue::foreign(sh, &url);
@@ -325,6 +336,9 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<boo
         fetched_bytes,
     );
     sh.host_pacer.on_result(&url, &result, cfg, &*sh.clock);
+    if crate::host_pause::withhold(sh, item, &result) {
+        return Ok(false);
+    }
     // Neu crawlen (`replace`) hat keine Warteschlange zum Fortsetzen: Nach einem Abbruch gilt das Ergebnis des laufenden
     // Abrufs und wird gespeichert, statt auf eine Wiederholung zu warten (CRAWL-131 Nr. 5).
     let last = item.replace && sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE;
@@ -433,7 +447,22 @@ async fn record_target_denial<F: Fetch>(
     let Some(result) = sh.fetcher.target_denial(url).await else {
         return Ok(false);
     };
-    let analysis = crate::heap(|| analyze(sh, item, url, &result)).await;
+    record_result(sh, item, url, &result, None).await?;
+    Ok(true)
+}
+
+/// Speichert ein Ergebnis ohne Antwort, das nicht aus dem Ablauf von [`run_item`] kommt.
+pub(crate) async fn record_result<F: Fetch>(
+    sh: &Arc<Shared<F>>,
+    item: &QueueItem,
+    url: &Url,
+    result: &FetchResult,
+    robots: Option<&RobotsDecision>,
+) -> Result<(), Failure> {
+    let mut analysis = crate::heap(|| analyze(sh, item, url, result)).await;
+    if let Some(decision @ RobotsDecision::ReportOnly { .. }) = robots {
+        crate::robots_glue::annotate_report_only(&mut analysis.facts, decision);
+    }
     let batch = crate::heap(|| assemble(sh, item, analysis)).await?;
     crate::heap(|| sh.writer.send(batch)).await?;
     sh.progress
@@ -441,7 +470,7 @@ async fn record_target_denial<F: Fetch>(
         .unwrap_or_else(|p| p.into_inner())
         .record_completion(sh.clock_mono(), None);
     sh.ctl.notify.notify_one();
-    Ok(true)
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------------

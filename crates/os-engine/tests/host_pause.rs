@@ -1,0 +1,546 @@
+//! CRAWL-149: Host-Pause bei Nichtantwort, in simulierter Zeit gegen die Fixture `crawl-retries` (Hosts `site.test` und
+//! `down.site.test`). Den Ausfall steuert der Abrufer des Tests: annehmen, ablehnen, Verbindung hängen lassen.
+
+#[path = "lifecycle_support.rs"]
+mod support;
+
+use std::collections::BTreeSet;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use os_engine::host_pause::HostAction;
+use os_engine::testing::{SimFetcher, SimPage, SimSite, TokioClock};
+use os_engine::{start_crawl, CrawlHandle, CrawlRequest, CrawlSource, CrawlSummary};
+use os_fetch::{Fetch, FetchOutcome, FetchPurpose, FetchRequest, FetchResult};
+use os_model::{CrawlConfig, CrawlState, EndReason, NoResponseReason, Progress, Timestamp};
+use support::*;
+use tokio::time::Instant;
+
+const DOWN: &str = "down.site.test";
+/// Adressen von `down.site.test`: Startseite, 20 Teile, 10 tiefere Seiten und eine fehlende.
+const DOWN_URLS: usize = 32;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Refuse,
+    Hang,
+    /// Der Host antwortet, aber mit 503.
+    Unavailable,
+}
+
+/// Ausfall der genannten Hosts nach `after` Antworten.
+#[derive(Clone)]
+struct Outage {
+    hosts: &'static [&'static str],
+    after: usize,
+    lasts: Option<Duration>,
+    mode: Mode,
+}
+
+impl Outage {
+    fn of_down(lasts: Option<Duration>) -> Self {
+        Outage {
+            hosts: &[DOWN],
+            after: 10,
+            lasts,
+            mode: Mode::Refuse,
+        }
+    }
+}
+
+struct Net {
+    sim: Arc<SimFetcher>,
+    outage: Option<Outage>,
+    start: Instant,
+    state: Mutex<NetState>,
+}
+
+#[derive(Default)]
+struct NetState {
+    answers: usize,
+    began: Option<Instant>,
+    /// Seitenabrufe: Host, URL, Zeit, beantwortet.
+    log: Vec<(String, String, Duration, bool)>,
+}
+
+impl Net {
+    fn requests(&self, host: &str) -> Vec<(String, Duration, bool)> {
+        let state = self.state.lock().unwrap();
+        let of_host = state.log.iter().filter(|(h, ..)| h == host);
+        of_host
+            .map(|(_, u, at, ok)| (u.clone(), *at, *ok))
+            .collect()
+    }
+
+    fn since(&self, host: &str, at: Duration) -> Vec<Duration> {
+        let times = self.requests(host).into_iter().map(|(_, t, _)| t);
+        times.filter(|t| *t >= at).collect()
+    }
+
+    fn now(&self) -> Duration {
+        self.start.elapsed()
+    }
+
+    /// Verbucht einen Abruf; liefert die Störung, wenn der Host gerade ausfällt.
+    fn begin(&self, req: &FetchRequest) -> Option<Mode> {
+        let host = req.url.host_str().unwrap().to_string();
+        let mut state = self.state.lock().unwrap();
+        let mut mode = None;
+        if let Some(o) = self.outage.as_ref().filter(|o| o.hosts.contains(&&*host)) {
+            if state.answers >= o.after {
+                let began = *state.began.get_or_insert_with(Instant::now);
+                if o.lasts.is_none_or(|l| began.elapsed() < l) {
+                    mode = Some(o.mode);
+                }
+            }
+            if mode.is_none() && req.purpose != FetchPurpose::RobotsTxt {
+                state.answers += 1;
+            }
+        }
+        if req.purpose != FetchPurpose::RobotsTxt {
+            let at = self.start.elapsed();
+            state
+                .log
+                .push((host, req.url.to_string(), at, mode.is_none()));
+        }
+        mode
+    }
+}
+
+impl Fetch for Net {
+    fn fetch(&self, req: FetchRequest) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+        Box::pin(async move {
+            let failed = |ms: u64, reason| async move {
+                tokio::time::sleep(Duration::from_millis(ms)).await;
+                (reason, ms as u32)
+            };
+            let (reason, elapsed_ms) = match self.begin(&req) {
+                None => return self.sim.fetch(req).await,
+                Some(Mode::Unavailable) => {
+                    let mut result = self.sim.fetch(req).await;
+                    if let FetchOutcome::Response(r) = &mut result.outcome {
+                        r.status = 503;
+                        r.status_text = "Service Unavailable".into();
+                    }
+                    return result;
+                }
+                Some(Mode::Refuse) => failed(20, NoResponseReason::ConnectionRefused).await,
+                Some(Mode::Hang) => failed(20_000, NoResponseReason::ConnectionTimeout).await,
+            };
+            FetchResult {
+                url: req.url,
+                started_at: Timestamp::now_utc(),
+                outcome: FetchOutcome::NoResponse {
+                    reason,
+                    detail: "Ausfall im Test".into(),
+                    elapsed_ms,
+                },
+            }
+        })
+    }
+}
+
+/// Die Fixture als simulierte Website: `site.test` antwortet nach 5 s, `down.site.test` nach 50 ms.
+fn site() -> SimSite {
+    let root = os_testsite::fixtures_root().join("crawl-retries");
+    let mut site = SimSite::new();
+    for (dir, host, ms) in [
+        (root.clone(), HOST, 5_000),
+        (root.join("hosts").join(DOWN), DOWN, 50),
+    ] {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "html") {
+                continue;
+            }
+            let name = path.file_name().unwrap().to_str().unwrap();
+            let name = if name == "index.html" { "" } else { name };
+            site = site.with(
+                &format!("http://{host}/{name}"),
+                SimPage {
+                    status: 200,
+                    headers: vec![("content-type".into(), "text/html".into())],
+                    body: std::fs::read_to_string(&path).unwrap(),
+                    delay: Some(Duration::from_millis(ms)),
+                    ..SimPage::default()
+                },
+            );
+        }
+    }
+    site
+}
+
+struct Run {
+    net: Arc<Net>,
+    handle: CrawlHandle,
+    file: PathBuf,
+    _dir: tempfile::TempDir,
+}
+
+fn config() -> CrawlConfig {
+    let mut cfg = CrawlConfig::default();
+    cfg.scope.all_subdomains = true;
+    cfg.speed.threads = 4;
+    cfg
+}
+
+async fn launch(cfg: CrawlConfig, outage: Option<Outage>) -> Run {
+    // Der Writer ist ein echter Thread: Ohne kurze echte Pausen liefe die simulierte Uhr ihm beliebig weit voraus.
+    tokio::spawn(async {
+        loop {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            std::thread::sleep(Duration::from_micros(200));
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let file = crawl_file_in(&dir, "a.ospider");
+    let mut deps = deps();
+    deps.clock = TokioClock::new();
+    let net = Arc::new(Net {
+        sim: SimFetcher::new(site()),
+        outage,
+        start: Instant::now(),
+        state: Mutex::default(),
+    });
+    let request = CrawlRequest {
+        config: cfg,
+        source: CrawlSource::Spider {
+            start_url: start_url(),
+        },
+        file: file.clone(),
+        project: "host-pause".into(),
+        name: "host-pause".into(),
+    };
+    let handle = start_crawl(Arc::clone(&net), request, deps).await.unwrap();
+    Run {
+        net,
+        handle,
+        file,
+        _dir: dir,
+    }
+}
+
+impl Run {
+    async fn until(&self, what: &str, test: impl Fn(&Progress) -> bool) -> Progress {
+        let mut rx = self.handle.watch();
+        let found = tokio::time::timeout(Duration::from_secs(7200), rx.wait_for(|p| test(p))).await;
+        let progress = found
+            .unwrap_or_else(|_| panic!("nicht erreicht: {what}"))
+            .unwrap_or_else(|_| panic!("der Lauf endet vorher: {what}"))
+            .clone();
+        progress
+    }
+
+    async fn paused(&self) -> Progress {
+        self.until("Host pausiert", |p| !p.paused_hosts.is_empty())
+            .await
+    }
+
+    async fn finish(self) -> (Arc<Net>, CrawlSummary, PathBuf, tempfile::TempDir) {
+        let done = tokio::time::timeout(Duration::from_secs(6 * 3600), self.handle.wait());
+        let summary = done.await.expect("der Crawl endet").unwrap();
+        (self.net, summary, self.file, self._dir)
+    }
+}
+
+/// URL, Statuscode und Tiefe aller Zeilen.
+fn result(file: &Path) -> BTreeSet<(String, Option<i64>, Option<i64>)> {
+    let file = open_ro(file);
+    let mut stmt = file
+        .conn()
+        .prepare(
+            "SELECT url, status_code, crawl_depth FROM urls WHERE discovered_via <> 'robots_txt'",
+        )
+        .unwrap();
+    let rows = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
+fn count(file: &Path, sql: &str) -> i64 {
+    open_ro(file)
+        .conn()
+        .query_row(sql, [], |r| r.get(0))
+        .unwrap()
+}
+
+/// Ohne Antwort gespeicherte URLs des Ausfallhosts.
+fn unanswered(file: &Path) -> i64 {
+    count(
+        file,
+        "SELECT COUNT(*) FROM urls WHERE state = 'done' AND status_code = 0 AND url LIKE 'http://down.site.test/%'",
+    )
+}
+
+fn meta(file: &Path, key: &str) -> String {
+    open_ro(file).get_meta(key).unwrap().unwrap_or_default()
+}
+
+fn events(file: &Path) -> Vec<(String, String)> {
+    let file = open_ro(file);
+    let mut stmt = file
+        .conn()
+        .prepare("SELECT code, message FROM crawl_events WHERE code LIKE 'host\\_%' ESCAPE '\\' ORDER BY id")
+        .unwrap();
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
+fn codes(file: &Path) -> Vec<String> {
+    events(file).into_iter().map(|(code, _)| code).collect()
+}
+
+async fn undisturbed() -> BTreeSet<(String, Option<i64>, Option<i64>)> {
+    let (_, summary, file, _dir) = launch(config(), None).await.finish().await;
+    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+    assert!(codes(&file).is_empty());
+    let all = result(&file);
+    let down = all.iter().filter(|(u, ..)| u.contains(DOWN));
+    assert_eq!(down.count(), DOWN_URLS);
+    all
+}
+
+/// Abstand mit Spielraum für den echten Writer-Thread.
+#[track_caller]
+fn assert_gap(from: Duration, to: Duration, expected_s: u64) {
+    let gap = (to - from).as_secs_f64();
+    let expected = expected_s as f64;
+    assert!(
+        (expected - 0.5..expected + 10.0).contains(&gap),
+        "{gap} s statt {expected} s"
+    );
+}
+
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn a_silent_host_is_paused_without_error_rows_while_the_other_host_goes_on() {
+    for mode in [Mode::Refuse, Mode::Hang] {
+        let outage = Outage {
+            mode,
+            ..Outage::of_down(None)
+        };
+        let run = launch(config(), Some(outage)).await;
+        let p = run.paused().await;
+        let at = run.net.now();
+        let host = &p.paused_hosts[0];
+        assert_eq!(host.host, DOWN);
+        assert!(host.since_s >= 60, "{host:?}");
+        assert!(host.next_check_s.is_some_and(|s| s <= 30), "{host:?}");
+        assert!(!p.waiting_for_hosts, "site.test läuft noch");
+
+        // Eine hängende Verbindung wird wiederholt (CRAWL-097); als Fehlschlag zählt die URL.
+        let failed = run.net.requests(DOWN).into_iter().filter(|r| !r.2);
+        let failed = failed.map(|(url, ..)| url).collect::<BTreeSet<_>>().len();
+        assert!((5..=9).contains(&failed), "{failed} Fehlschläge");
+
+        // Erst Prüfabrufe, sonst nichts; der andere Host wird weiter abgerufen.
+        run.until("nur noch wartende Hosts", |p| p.waiting_for_hosts)
+            .await;
+        let elapsed = (run.net.now() - at).as_secs();
+        let probes = run.net.since(DOWN, at).len();
+        assert!(probes <= 1 + (elapsed / 30) as usize, "{probes} Prüfabrufe");
+        assert!(run.net.since(HOST, at).len() >= 5);
+        assert_eq!(unanswered(&run.file), 0);
+
+        run.handle.stop();
+        let (_, _, file, _dir) = run.finish().await;
+        assert_eq!(unanswered(&file), 0, "auch nach dem Stoppen");
+        assert_eq!(codes(&file), ["host_paused"]);
+        // 10 beantwortete von den bis dahin bekannten Adressen; alle übrigen stehen noch in der Warteschlange.
+        let open = "SELECT COUNT(*) FROM urls u WHERE u.state = 'queued' AND url LIKE 'http://down.site.test/%'";
+        let queued = count(&file, open);
+        assert!(queued > 9, "{queued}");
+        assert_eq!(
+            count(&file, "SELECT COUNT(DISTINCT url_id) FROM queue"),
+            queued
+        );
+    }
+}
+
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn probes_after_30_60_and_120_seconds_end_the_pause_and_the_result_is_complete() {
+    let expected = undisturbed().await;
+    let outage = Outage::of_down(Some(Duration::from_secs(180)));
+    let run = launch(config(), Some(outage)).await;
+    run.paused().await;
+    let at = run.net.now();
+    let (net, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.state, CrawlState::Completed);
+    let after = net.since(DOWN, at);
+    assert_gap(at, after[0], 30);
+    assert_gap(after[0], after[1], 60);
+    assert_gap(after[1], after[2], 120);
+    // Danach beginnt der Host langsam: ein Abruf nach dem anderen mit mindestens 1 s Abstand.
+    for pair in after[2..6].windows(2) {
+        assert!(pair[1] - pair[0] >= Duration::from_millis(990), "{after:?}");
+    }
+    assert_eq!(result(&file), expected);
+    let events = events(&file);
+    assert_eq!(codes(&file), ["host_paused", "host_resumed"]);
+    for (_, message) in &events {
+        assert!(message.starts_with("Host down.site.test: "), "{message}");
+        assert!(message.contains(" s"), "Dauer: {message}");
+    }
+    assert_eq!(meta(&file, "hosts_given_up"), "0");
+}
+
+// spec: CRAWL-149
+// spec: CRAWL-096
+#[tokio::test(start_paused = true)]
+async fn a_host_that_answers_503_is_not_paused() {
+    let outage = Outage {
+        mode: Mode::Unavailable,
+        ..Outage::of_down(None)
+    };
+    let run = launch(config(), Some(outage)).await;
+    let (_, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.state, CrawlState::Completed);
+    assert!(codes(&file).is_empty());
+    let sql = "SELECT COUNT(*) FROM urls WHERE status_code = 503";
+    assert!(count(&file, sql) >= 10);
+}
+
+// spec: CRAWL-149
+// spec: CRAWL-126
+#[tokio::test(start_paused = true)]
+async fn without_any_answering_host_the_crawl_waits_saved_and_continues_by_itself() {
+    let expected = undisturbed().await;
+    let outage = Outage {
+        hosts: &[DOWN, HOST],
+        after: 14,
+        ..Outage::of_down(Some(Duration::from_secs(200)))
+    };
+    let run = launch(config(), Some(outage)).await;
+    let p = run.until("Crawl-Pause", |p| p.waiting_for_hosts).await;
+    assert_eq!(p.state, CrawlState::Running, "der Prozess prüft weiter");
+    // `site.test` hat nur eine offene URL und erreicht die Mindestzahl nicht; sie wartet trotzdem mit.
+    let waiting = p.paused_hosts.iter().map(|h| h.waiting).sum::<u64>();
+    assert_eq!((p.paused_hosts.len(), waiting + 1), (1, p.queued));
+    // Zwischen zwei Prüfabrufen steht die Datei wie nach einer Pause.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(meta(&run.file, "state"), "Paused");
+    assert_eq!(meta(&run.file, "pause_reason"), "no_response");
+    assert!(!meta(&run.file, "paused_at").is_empty());
+    let queued = "SELECT COUNT(DISTINCT url_id) FROM queue";
+    assert_eq!(count(&run.file, queued), p.queued as i64);
+    assert_eq!(unanswered(&run.file), 0);
+
+    let (_, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.state, CrawlState::Completed);
+    assert_eq!(result(&file), expected);
+    assert_eq!(meta(&file, "state"), "Completed");
+    assert_eq!(meta(&file, "pause_reason"), "");
+    assert!(meta(&file, "paused_total_ms").parse::<u64>().unwrap() > 60_000);
+}
+
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn without_auto_resume_only_the_user_ends_the_pause() {
+    let expected = undisturbed().await;
+    let mut cfg = config();
+    cfg.speed.unresponsive.auto_resume = false;
+    let outage = Outage::of_down(Some(Duration::from_secs(180)));
+    let run = launch(cfg, Some(outage)).await;
+    let p = run.paused().await;
+    assert_eq!(p.paused_hosts[0].next_check_s, None);
+    let at = run.net.now();
+    tokio::time::sleep(Duration::from_secs(1200)).await;
+    assert!(run.net.since(DOWN, at).is_empty(), "keine Prüfabrufe");
+    run.handle.host_action(DOWN, HostAction::Resume);
+    let (_, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.state, CrawlState::Completed);
+    assert_eq!(result(&file), expected);
+    assert_eq!(codes(&file), ["host_paused", "host_resumed"]);
+}
+
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn check_now_probes_at_once() {
+    let mut cfg = config();
+    cfg.speed.unresponsive.auto_resume = false;
+    let run = launch(cfg, Some(Outage::of_down(None))).await;
+    run.paused().await;
+    let at = run.net.now();
+    run.handle.host_action(DOWN, HostAction::Check);
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(run.net.since(DOWN, at).len(), 1, "genau ein Prüfabruf");
+    assert_eq!(run.handle.progress().paused_hosts.len(), 1);
+    run.handle.stop();
+    run.finish().await;
+}
+
+// spec: CRAWL-149
+// spec: CRAWL-154
+#[tokio::test(start_paused = true)]
+async fn a_host_is_given_up_after_the_maximum_pause_or_on_request() {
+    for by_user in [false, true] {
+        let mut cfg = config();
+        cfg.speed.unresponsive.max_pause_min = if by_user { 0 } else { 5 };
+        let run = launch(cfg, Some(Outage::of_down(None))).await;
+        run.paused().await;
+        let at = run.net.now();
+        if by_user {
+            run.handle.host_action(DOWN, HostAction::GiveUp);
+        }
+        let (net, summary, file, _dir) = run.finish().await;
+        assert_eq!(summary.state, CrawlState::Completed);
+        assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+        let probes = net.since(DOWN, at);
+        assert_eq!(
+            probes.len(),
+            if by_user { 0 } else { 3 },
+            "nach 30, 90, 210 s"
+        );
+        assert_eq!(codes(&file), ["host_paused", "host_abandoned"]);
+
+        // Alle bekannten Adressen des Hosts sind abgeschlossen; was nicht antwortete, hat einen Statustext.
+        let down =
+            "FROM urls WHERE url LIKE 'http://down.site.test/%' AND discovered_via <> 'robots_txt'";
+        assert_eq!(
+            count(
+                &file,
+                &format!("SELECT COUNT(*) {down} AND state <> 'done'")
+            ),
+            0
+        );
+        let texts = "AND status IN ('Connection Refused', 'Connection Error')";
+        let lost = count(&file, &format!("SELECT COUNT(*) {down} {texts}"));
+        assert_eq!(lost, unanswered(&file));
+        assert_eq!(lost, count(&file, &format!("SELECT COUNT(*) {down}")) - 10);
+        assert_eq!(meta(&file, "hosts_given_up"), "1");
+        assert_eq!(count(&file, "SELECT COUNT(*) FROM queue"), 0);
+    }
+}
+
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn switched_off_every_request_ends_as_no_response() {
+    let mut cfg = config();
+    cfg.speed.unresponsive.enabled = false;
+    let run = launch(cfg, Some(Outage::of_down(None))).await;
+    let (net, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.state, CrawlState::Completed);
+    assert!(codes(&file).is_empty());
+    let failed = net.requests(DOWN).iter().filter(|r| !r.2).count();
+    assert!(failed > 9);
+    assert_eq!(unanswered(&file), failed as i64);
+}
+
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn too_few_failures_are_stored_without_waiting() {
+    let outage = Outage {
+        after: DOWN_URLS - 3,
+        ..Outage::of_down(None)
+    };
+    let run = launch(config(), Some(outage)).await;
+    let (_, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.state, CrawlState::Completed);
+    assert!(codes(&file).is_empty());
+    assert_eq!(unanswered(&file), 3);
+}

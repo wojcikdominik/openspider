@@ -849,11 +849,13 @@ async fn monitor(
     }
 }
 
-/// Meldungen der laufenden Engine, die auf der Kommandozeile erscheinen: verworfene Sitemap-Angaben (CRAWL-148).
+/// Meldungen der laufenden Engine, die auf der Kommandozeile erscheinen: verworfene Sitemap-Angaben (CRAWL-148)
+/// und Host-Pausen (CRAWL-149).
 fn report_notices(handle: &CrawlHandle, rep: &Reporter) {
     use os_engine::host_pace::NetworkNotice as N;
     for notice in handle.take_network_notices() {
         match notice {
+            N::HostPause(event) => rep.info(event.message()),
             N::SitemapEntryRejected(rejected) => rep.warn(rejected.message()),
             N::CrawlDelayCapped { .. } | N::Throttled { .. } | N::ThrottleCleared { .. } => {}
         }
