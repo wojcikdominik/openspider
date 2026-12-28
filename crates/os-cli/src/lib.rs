@@ -27,6 +27,7 @@ pub mod google;
 pub mod help;
 pub mod listing;
 pub mod logging;
+mod manage;
 pub mod plan;
 pub mod registry;
 pub mod reporter;
@@ -343,6 +344,14 @@ pub fn run(cli: Cli) -> i32 {
                     args.quiet,
                 )
             }
+            Err(e) => fail(&e),
+        };
+    }
+
+    // OUT-287: Verwaltung gespeicherter Crawls und Projekte, ohne Crawl und ohne Netz.
+    if manage::requested(&args) {
+        return match manage::run(&args, &paths.crawls) {
+            Ok((summary, exit)) => finish_quiet(&summary, exit, args.quiet),
             Err(e) => fail(&e),
         };
     }

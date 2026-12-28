@@ -1,21 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT, useFormat } from "../../i18n";
+import { crawls } from "../../ipc/crawls";
 import { tasks } from "../../ipc/tasks";
 import { op } from "../../ipc/op";
 import type { TaskDef } from "../../ipc/gen/TaskDef";
 import type { TaskInfo } from "../../ipc/gen/TaskInfo";
 import type { TaskRunRow } from "../../ipc/gen/TaskRunRow";
+import type { CrawlListing } from "../../ipc/gen/CrawlListing";
 import type { OpHandle } from "../../ipc/gen/OpHandle";
 import { useSession } from "../../state/session";
 import { useAction } from "../../ui/actions";
 import { registerMenuContributions } from "../../ui/menu/registry";
 import { Button, Dialog, DialogFooter } from "../../ui/primitives";
 import { TaskRunNote } from "../evnxt";
+import { foreignControl } from "../crawls/model";
 import { TaskEditor } from "./TaskEditor";
 import { duplicateTask, duration, newTask, openTasks, runResult, taskError, useTaskOperations, useTaskWindow } from "./model";
 import { taskDesktop, type TaskDesktop } from "./native";
 import "./tasks.css";
 
+const openRun = (run: TaskRunRow | null | undefined): run is TaskRunRow => run?.state === "running" || run?.state === "paused";
 interface Row { info: TaskInfo; task?: TaskDef; reasons: string[] }
 
 export function TasksHost({ desktop = taskDesktop }: { desktop?: TaskDesktop }) {
@@ -30,6 +34,10 @@ export function TaskManager({ desktop = taskDesktop, onClose }: { desktop?: Task
   const t = useT();
   const f = useFormat();
   const [rows, setRows] = useState<Row[]>([]);
+  // OUT-286: the crawls of the open runs; their owner says whether pausing and resuming is possible.
+  const [led, setLed] = useState<CrawlListing[]>([]);
+  // Requested, but not yet visible in the crawl file: the button stays disabled until then.
+  const [asked, setAsked] = useState<{ crawlId: string; request: "pause" | "resume" } | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [editor, setEditor] = useState<TaskDef | null>(null);
   const [history, setHistory] = useState<string | null>(null);
@@ -46,7 +54,7 @@ export function TaskManager({ desktop = taskDesktop, onClose }: { desktop?: Task
     const merged = { ...localHandles };
     for (const { info } of rows) {
       const run = info.lastRun;
-      if (run?.state === "running" && run.operation && !Object.values(merged).some(h => h.opId === run.operation!.opId)) {
+      if (openRun(run) && run.operation && !Object.values(merged).some(h => h.opId === run.operation!.opId)) {
         merged[`run:${info.id}:${run.runId}`] = run.operation;
       }
     }
@@ -63,7 +71,10 @@ export function TaskManager({ desktop = taskDesktop, onClose }: { desktop?: Task
         return { info, task, reasons: [...issues.filter(i => !i.warning).map(i => `${i.path}: ${t(i.messageKey, i.args)}`), ...(info.enabled && !info.registered ? [t("tasks-not-registered")] : [])] };
       } catch (e) { return { info, reasons: [taskError(e)] }; }
     }));
+    const running = list.flatMap(info => openRun(info.lastRun) && info.lastRun.crawlId ? [info.lastRun.crawlId] : []);
+    const listed = running.length ? await crawls.list({ show: "all" }).catch(() => []) : [];
     if (sequence !== request.current) return;
+    setLed(listed.filter(row => running.includes(row.crawl.crawlId)));
     setRows(result); setLoaded(true);
     setSelected(ids => ids.filter(id => result.some(r => r.info.id === id)));
   }, [t]);
@@ -73,6 +84,14 @@ export function TaskManager({ desktop = taskDesktop, onClose }: { desktop?: Task
     const timer = setInterval(() => { void refresh().catch(e => setError(taskError(e))); }, 5000);
     return () => { clearInterval(timer); request.current++; };
   }, [refresh]);
+  const askedRow = asked && led.find(r => r.crawl.crawlId === asked.crawlId);
+  const settling = !!asked && foreignControl(askedRow ?? undefined)?.request === asked.request;
+  useEffect(() => {
+    if (!asked) return;
+    if (!settling) { setAsked(null); return; }
+    const timer = setInterval(() => { void refresh().catch(() => undefined); }, 1000);
+    return () => clearInterval(timer);
+  }, [asked, settling, refresh]);
   useEffect(() => {
     let changed = false;
     for (const handle of Object.values(handles)) {
@@ -123,7 +142,11 @@ export function TaskManager({ desktop = taskDesktop, onClose }: { desktop?: Task
       </tr>)}</tbody></table></div>
       <div aria-live="polite">{Object.entries(handles).map(([key, handle]) => {
         const status = statuses[handle.opId];
-        return <div key={handle.opId} className="os-tasks-actions"><span>{key.startsWith("run:") ? rows.find(r => key.startsWith(`run:${r.info.id}:`))?.info.name : t("tasks-transfer")} — {status ? t(`tasks-op-${status.state}`) : t("tasks-op-running")}</span>
+        const last = key.startsWith("run:") ? rows.find(r => key.startsWith(`run:${r.info.id}:`))?.info.lastRun : null;
+        const run = openRun(last) && (!last.operation || last.operation.opId === handle.opId) ? last : null;
+        const control = running(handle) && run?.crawlId ? foreignControl(led.find(r => r.crawl.crawlId === run.crawlId)) : null;
+        return <div key={handle.opId} className="os-tasks-actions"><span>{key.startsWith("run:") ? rows.find(r => key.startsWith(`run:${r.info.id}:`))?.info.name : t("tasks-transfer")} — {running(handle) && run?.state === "paused" ? t("tasks-result-paused") : status ? t(`tasks-op-${status.state}`) : t("tasks-op-running")}</span>
+          {control && run?.crawlId && <span title={control.reachable ? undefined : t("err-crawl-owner-unreachable")}><Button isDisabled={busy || !!asked || !control.reachable} onPress={() => void act(async () => { const next = { crawlId: run.crawlId!, request: control.request }; await crawls.control({ id: next.crawlId, request: next.request }); setAsked(next); })}>{t(`tasks-${control.request}`)}</Button></span>}
           {running(handle) && handle.cancellable && <Button isDisabled={busy} onPress={() => void act(() => op.cancel({ opId: handle.opId }))}>{t("tasks-abort")}</Button>}
         </div>;
       })}</div>

@@ -118,3 +118,8 @@ tasks-result-skipped = Skipped
 tasks-auth-profile = Auth profile (name or .osauth file; empty = none)
 tasks-urls-crawled = URLs crawled
 tasks-open-log = Open run log
+tasks-pause = Pause run
+tasks-resume = Resume run
+tasks-result-paused = Paused
+tasks-max-pause = End paused runs after (h)
+tasks-max-pause-note = 0 = no limit. After that the run ends without exports; the crawl stays paused and can be resumed in the app.
