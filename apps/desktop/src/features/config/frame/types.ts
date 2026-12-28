@@ -25,6 +25,8 @@ export interface FieldDef {
   hidden?: boolean;
   /** Feld nur aktiv, wenn die Bedingung erfüllt ist (Pfad → Wert). */
   enabledWhen?: { path: string; equals: unknown };
+  /** Fluent-Schlüssel des Tooltips, solange `enabledWhen` nicht erfüllt ist. */
+  disabledHintKey?: string;
 }
 
 /** Eine Seite der Seitennavigation. Seitenmodule liegen unter `features/config/pages/<id>/index.tsx` und exportieren `page` oder `pages`. */

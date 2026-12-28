@@ -1,7 +1,9 @@
 import { create } from "zustand";
 
 /** Canonical summary metrics of UI-061, in display order (shared by Overview, chart and dashboard). */
-export const SUMMARY_KEYS = ["Total URLs Encountered", "Total URLs Crawled", "Total Internal Blocked by robots.txt", "Total External Blocked by robots.txt", "Total URLs Displayed", "Total Internal URLs", "Total External URLs", "Total Internal Indexable URLs", "Total Internal Non-Indexable URLs"];
+export const SUMMARY_KEYS = ["Total URLs Encountered", "Total URLs Crawled", "Total Internal Blocked by robots.txt", "Total External Blocked by robots.txt", "Total URLs Displayed", "Total Internal URLs", "Total External URLs", "Total Internal Indexable URLs", "Total Internal Non-Indexable URLs", "Not Followed By Position Rule (Links)"];
+/** INTEG-085: zählt Links, keine URLs; ohne Anteil an den gefundenen URLs. */
+export const LINK_SUMMARY_KEY = "Not Followed By Position Rule (Links)";
 
 /** A selectable Overview entry (UI-102): the Summary block, a tab header or a filter row. */
 export type EntryRef = { kind: "summary" } | { kind: "tab"; tab: string } | { kind: "filter"; tab: string; filter: string };

@@ -42,6 +42,19 @@ describe("Spider › Rendering explains why JavaScript rendering cannot be chose
     expect(await within(dialog).findByTestId("rendering-chromium-note")).toBeInTheDocument();
     expect(within(dialog).queryByTestId("rendering-locked-how")).toBeNull();
   });
+
+  // spec: CRAWL-150
+  it("greys out the AJAX timeout while waiting for network idle and names the strategy in its tooltip", async () => {
+    render(<ConfigHost />);
+    const dialog = await open("rendering.mode");
+    const ajax = await within(dialog).findByRole("textbox", { name: "AJAX timeout" });
+    const quiet = within(dialog).getByRole("textbox", { name: "Quiet window" });
+    expect(ajax).toBeEnabled(); expect(quiet).toBeDisabled(); expect(quiet).toHaveValue("500");
+    fireEvent.click(within(dialog).getByRole("radio", { name: "Until the page is quiet (network idle)" }));
+    expect(ajax).toBeDisabled();
+    expect(ajax.closest("[data-setting-anchor]")).toHaveAttribute("title", "No effect: “Until the page is quiet (network idle)” is selected.");
+    for (const name of ["Quiet window", "Wait at most", "Stop counting open requests after"]) expect(within(dialog).getByRole("textbox", { name })).toBeEnabled();
+  });
 });
 
 describe("Segments: JSON field and file import (A02-19)", () => {

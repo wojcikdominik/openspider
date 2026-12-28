@@ -1,0 +1,4 @@
+<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,"><title>chain3</title><body><ul id="list"></ul><script>
+const step = async n => { const text = await (await fetch('/chain-' + n)).text(); const li = document.createElement('li'); li.textContent = text; document.querySelector('#list').append(li); };
+addEventListener('load', async () => { for (const n of [1, 2, 3]) await step(n); });
+</script></body>

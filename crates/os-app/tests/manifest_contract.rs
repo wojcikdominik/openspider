@@ -91,6 +91,7 @@ const CATALOG_4_4: &[&str] = &[
     "config.diff",
     "config.testRules",
     "config.issueCatalog", // UI-151
+    "config.positionRulePreview", // INTEG-085: Vorschau der Trefferzahl
     "crawls.list",
     "crawls.rename",
     "crawls.move",
