@@ -15,15 +15,13 @@ pub const CONTENT_VERSION: u32 = RULES_VERSION;
 pub enum DataKind {
     /// Seitendaten (Adressen, Status, Titel, Beschreibungen, Überschriften, Kennzahlen).
     Pages,
-    /// Links samt Ankertexten.
-    Links,
     /// Canonicals.
     Canonicals,
     /// Sitemap-Dateien und ihre Einträge.
     Sitemaps,
     /// robots.txt der Website.
     RobotsFiles,
-    /// Quelltext der Seiten.
+    /// Quelltext der Seiten, samt der Links darin.
     PageSource,
     /// Ausgewählte Antwort-Header.
     ResponseHeaders,
@@ -40,7 +38,6 @@ pub const SHARED_DATA: &[(DataKind, &[&str])] = &[
         // Die Belege des Fallenwächters sind Muster und Kennzahlen von Adressen.
         &["urls", "url_counters", "trap_evidence", "url_flags"],
     ),
-    (DataKind::Links, &["links"]),
     (DataKind::Canonicals, &["canonicals"]),
     (DataKind::Sitemaps, &["sitemaps", "sitemap_entries"]),
     (DataKind::RobotsFiles, &["robots_files"]),

@@ -418,7 +418,7 @@ impl Prepared {
                 SendError::ConsentMissing.code(),
                 format!(
                     "Einwilligung fehlt für das Konto {account_id} (Inhaltsliste {CONTENT_VERSION}): in der App erteilen \
-                     oder --evnxt-consent angeben. Gesendet werden Seitendaten, Links, Quelltext der Seiten, ausgewählte \
+                     oder --evnxt-consent angeben. Gesendet werden Seitendaten, Quelltext der Seiten samt der Links darin, ausgewählte \
                      Antwort-Header und Teile der Konfiguration; Empfänger ist evnxt"
                 ),
             ));
