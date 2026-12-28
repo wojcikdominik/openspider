@@ -44,6 +44,8 @@ empty-feature-disabled = { $arg ->
     [spelling] Die Rechtschreib- und Grammatikprüfung ist ausgeschaltet. Schalte sie in den Einstellungen ein.
     [near_duplicates] Die Erkennung ähnlicher Inhalte ist ausgeschaltet. Schalte sie in den Einstellungen ein.
     [structured_data] Die Extraktion strukturierter Daten ist ausgeschaltet. Schalte sie in den Einstellungen ein.
+    [social] „Social-Metadaten erfassen“ ist aus. Schalte die Option in den Einstellungen unter Spider › Extraktion ein.
+    [social_images] „Social-Bilder prüfen“ ist aus. Schalte die Option in den Einstellungen unter Spider › Extraktion ein.
    *[other] Die Funktion „{ $arg }“ ist ausgeschaltet. Schalte sie in den Einstellungen ein.
 }
 empty-html-not-stored = Der HTML-Quelltext wird nicht gespeichert. Aktiviere „HTML speichern“ in den Einstellungen.

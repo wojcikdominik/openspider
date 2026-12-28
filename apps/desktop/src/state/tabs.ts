@@ -35,7 +35,7 @@ export function saveTableState(patch: Record<string, JsonValue>): Promise<void> 
 export type TabGroupId = "urls" | "content" | "technical" | "links" | "performance" | "custom" | "changes";
 export const TAB_GROUPS: readonly { id: TabGroupId; tabs: readonly string[] }[] = [
   { id: "urls", tabs: ["Internal", "External", "Security", "Response Codes", "URL"] },
-  { id: "content", tabs: ["Page Titles", "Meta Description", "Meta Keywords", "H1", "H2", "Content", "Images", "Structured Data"] },
+  { id: "content", tabs: ["Page Titles", "Meta Description", "Meta Keywords", "H1", "H2", "Content", "Images", "Structured Data", "Social"] },
   { id: "technical", tabs: ["Canonicals", "Pagination", "Directives", "Hreflang", "JavaScript", "AMP", "Sitemaps", "Mobile", "Accessibility", "Validation"] },
   { id: "links", tabs: ["Links", "Link Metrics"] },
   { id: "performance", tabs: ["PageSpeed", "Analytics", "Search Console"] },

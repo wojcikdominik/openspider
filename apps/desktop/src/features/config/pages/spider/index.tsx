@@ -56,6 +56,8 @@ const extractionFields: FieldDef[] = [
   f("extraction.structured_data.case_sensitive"),
   f("extraction.structured_data.schema_org_validation"),
   f("extraction.structured_data.rich_results_validation"),
+  f("extraction.social", { sectionKey: "config-sec-social" }),
+  f("extraction.social_images", { hintKey: "config-hint-social-images" }),
 ];
 
 const limitsFields: FieldDef[] = [
@@ -101,7 +103,7 @@ export const pages: ConfigPage[] = [
   },
   definePage({ id: "spider-advanced", group: "spider", order: 50, fields: advancedFields, anchors: ["advanced", "http", "network"] }),
   {
-    ...definePage({ id: "spider-presets", group: "spider", order: 60, fields: presetFields, anchors: ["title", "meta_description", "url", "h1", "h2", "image", "content", "links", "validation", "duplicates", "issues"] }),
+    ...definePage({ id: "spider-presets", group: "spider", order: 60, fields: presetFields, anchors: ["title", "meta_description", "url", "h1", "h2", "image", "content", "links", "validation", "duplicates", "issues", "social"] }),
     Component: Presets,
   },
 ];
