@@ -1,0 +1,54 @@
+{
+  "1.1.4": [
+    ["nachdem Sie auf „Verbinden“ geklickt hatten", "nachdem du auf „Verbinden“ geklickt hattest"],
+    ["denen Sie für diese Aufgabe zugestimmt haben", "denen du für diese Aufgabe zugestimmt hast"],
+    ["auch wenn Sie selbst einen Preis eingetragen haben", "auch wenn du selbst einen Preis eingetragen hast"],
+    ["über Ihrer Schwelle", "über deiner Schwelle"]
+  ],
+  "1.1.3": [["Ihren API-Schlüssel", "deinen API-Schlüssel"]],
+  "1.1.2": [
+    ["und Ihre Einstellungen", "und deine Einstellungen"],
+    ["Wenn Sie Ollama hinter einer Adresse nutzen", "Wenn du Ollama hinter einer Adresse nutzt"],
+    ["tragen Sie unter Einstellungen", "trag unter Einstellungen"],
+    ["wenn Sie es erlauben", "wenn du es erlaubst"],
+    ["die Sie in der App oder auf der Kommandozeile starten", "die du in der App oder auf der Kommandozeile startest"],
+    ["Ihr Server sieht", "Dein Server sieht"],
+    ["in Ihrem Netz", "in deinem Netz"],
+    ["Haben Sie einen Proxy", "Hast du einen Proxy"],
+    ["wenn Sie den Crawl fortsetzen oder den KI-Lauf neu starten", "wenn du den Crawl fortsetzt oder den KI-Lauf neu startest"],
+    ["wenn Sie einen Crawl fortsetzen, der", "wenn du einen Crawl fortsetzt, der"]
+  ],
+  "1.1.1": [["bis Sie sie schließen", "bis du sie schließt"]],
+  "1.1.0": [
+    ["Sie verbinden Ihr eigenes Konto bei einem KI-Anbieter, legen fest", "Du verbindest dein eigenes Konto bei einem KI-Anbieter, legst fest"],
+    ["und lassen die Seiten eines Crawls", "und lässt die Seiten eines Crawls"],
+    ["bevor Sie ein Konto verbunden und eingewilligt haben", "bevor du ein Konto verbunden und eingewilligt hast"],
+    ["hinterlegen Sie einen Schlüssel", "hinterlegst du einen Schlüssel"],
+    ["und prüfen ihn mit „Verbinden“", "und prüfst ihn mit „Verbinden“"],
+    ["geben Sie stattdessen die Adresse Ihres lokalen Servers an", "gibst du stattdessen die Adresse deines lokalen Servers an"],
+    ["tragen Sie eigene Preise", "trägst du eigene Preise"],
+    ["Sie aktivieren die Fragen, die Sie brauchen", "Du aktivierst die Fragen, die du brauchst"],
+    ["Eigene Fragen schreiben Sie als JSON mit Prüfung während der Eingabe, kopieren eine Systemfrage, importieren und exportieren Fragendateien und vergleichen Versionen", "Eigene Fragen schreibst du als JSON mit Prüfung während der Eingabe, kopierst eine Systemfrage, importierst und exportierst Fragendateien und vergleichst Versionen"],
+    ["Sie übernehmen, bearbeiten oder verwerfen Kandidaten", "Du übernimmst, bearbeitest oder verwirfst Kandidaten"],
+    ["und exportieren die übernommenen Werte", "und exportierst die übernommenen Werte"],
+    ["wählen Sie je Aufgabentyp", "wählst du je Aufgabentyp"],
+    ["leeren Sie den Cache einer Aufgabe oder Frage oder übernehmen den KI-Cache", "leerst du den Cache einer Aufgabe oder Frage oder übernimmst den KI-Cache"]
+  ],
+  "1.0.4": [
+    ["ohne Ihr Zutun", "ohne dein Zutun"],
+    ["Wenn Sie kurz nach dem Start von OpenSpider „Übersicht“ in der Navigation über den Tabs gewählt hatten", "Wenn du kurz nach dem Start von OpenSpider „Übersicht“ in der Navigation über den Tabs gewählt hattest"],
+    ["nachdem Sie die Seitenleiste verbreitert hatten", "nachdem du die Seitenleiste verbreitert hattest"],
+    ["nachdem Sie wieder auf „Nie automatisch löschen“ gestellt hatten", "nachdem du wieder auf „Nie automatisch löschen“ gestellt hattest"],
+    ["Beenden Sie OpenSpider, während", "Beendest du OpenSpider, während"]
+  ],
+  "1.0.3": [
+    ["Direkt nachdem Sie einen Crawl gestartet, einen gespeicherten Crawl geöffnet oder den aktuellen geleert hatten", "Direkt nachdem du einen Crawl gestartet, einen gespeicherten Crawl geöffnet oder den aktuellen geleert hattest"],
+    ["Wählten Sie dann", "Wähltest du dann"],
+    ["sobald Sie einen Crawl starten, öffnen oder leeren", "sobald du einen Crawl startest, öffnest oder leerst"],
+    ["Wenn Sie direkt nach dem Öffnen eines Dialogs Escape drückten", "Wenn du direkt nach dem Öffnen eines Dialogs Escape drücktest"]
+  ],
+  "1.0.1": [
+    ["solange Sie nichts ändern", "solange du nichts änderst"],
+    ["erhalten Sie auch jede", "erhältst du auch jede"]
+  ]
+}
