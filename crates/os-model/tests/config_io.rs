@@ -568,6 +568,10 @@ fn random_config(
         rendering: RenderingConfig {
             mode: pick!(RenderingMode::Text, RenderingMode::JavaScript),
             ajax_timeout_s: f64::from(n!()),
+            wait_strategy: pick!(RenderWaitStrategy::Fixed, RenderWaitStrategy::NetworkIdle),
+            idle_window_ms: n!(),
+            idle_max_s: n!(),
+            idle_ignore_open_s: n!(),
             js_error_reporting: b!(),
             viewport: ViewportConfig {
                 preset: s!(),

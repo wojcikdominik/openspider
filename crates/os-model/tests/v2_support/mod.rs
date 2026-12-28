@@ -72,6 +72,10 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
     c.auth.profile_refs = vec!["shop".into()];
 
     c.rendering.ajax_timeout_s = 12.0;
+    c.rendering.wait_strategy = RenderWaitStrategy::NetworkIdle;
+    c.rendering.idle_window_ms = 750;
+    c.rendering.idle_max_s = 20;
+    c.rendering.idle_ignore_open_s = 3;
     c.rendering.js_error_reporting = false;
     c.rendering.viewport = ViewportConfig {
         preset: "custom".into(),

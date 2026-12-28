@@ -539,6 +539,16 @@ string_enum! {
 }
 
 string_enum! {
+    /// Warte-Strategie des Renderings nach `load` (CRAWL-150).
+    #[derive(Default)]
+    pub enum RenderWaitStrategy {
+        #[default]
+        Fixed => "fixed",
+        NetworkIdle => "network_idle",
+    }
+}
+
+string_enum! {
     /// Herkunft von Canonical/Hreflang/Pagination-Angaben.
     #[derive(Default)]
     pub enum HintSource {
