@@ -347,6 +347,29 @@ fn same_depth_uses_global_discovery_sequence_before_parent_order() {
 }
 
 // spec: UI-096
+// spec: UI-091
+#[test]
+fn collapsed_levels_do_not_count_as_budget_truncation() {
+    let (_dir, file) = fx::basic();
+    let snapshot = Snapshot::capture(&file).unwrap();
+    let graph = |budget| {
+        snapshot
+            .graph(&GraphOptions {
+                budget,
+                expand_depth: 1,
+                ..Default::default()
+            })
+            .unwrap()
+    };
+    let collapsed = graph(10_000);
+    assert!(collapsed.nodes.iter().any(|n| n.hidden_children > 0));
+    assert!(!collapsed.truncated);
+    // Das Budget passt genau auf die gezeigten Ebenen: weiterhin nur eingeklappt.
+    assert!(!graph(collapsed.nodes.len() as u32).truncated);
+    assert!(graph(collapsed.nodes.len() as u32 - 1).truncated);
+}
+
+// spec: UI-096
 #[test]
 fn disconnected_list_roots_also_report_budget_truncation() {
     let (_dir, file) = fx::file();

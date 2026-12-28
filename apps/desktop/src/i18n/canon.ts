@@ -14,8 +14,19 @@ export function tabLabel(t: TFn, id: string): string {
   return t(canonKey("tab", id), undefined, { fallback: id });
 }
 
+/**
+ * Comparison columns are built by the core from an element name and a suffix (TECH-300): `Word Count (Current)`,
+ * `Word Count (Previous)`, `Word Count Change`, `Word Count Change %`. They are shown with the element's own column name
+ * and the translated suffix; the slug drops „%“, so the percent column never takes the name of the absolute one.
+ */
+const COMPARED = /^(.+) (?:\((Current|Previous)\)|(Change %|Change))$/;
+
 export function columnLabel(t: TFn, key: string): string {
-  return t(canonKey("column", key), undefined, { fallback: key });
+  const compared = COMPARED.exec(key);
+  const own = compared?.[3] === "Change %" ? key : t(canonKey("column", key), undefined, { fallback: key });
+  if (!compared || own !== key) return own;
+  const suffix = compared[2]?.toLowerCase() ?? (compared[3] === "Change" ? "change" : "change-percent");
+  return t(`compared-column-${suffix}`, { column: columnLabel(t, compared[1]!) }, { fallback: key });
 }
 
 /**

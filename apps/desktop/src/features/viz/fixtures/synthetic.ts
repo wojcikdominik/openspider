@@ -228,6 +228,8 @@ export function selectGraph(tree: SynthTree, o: SelectOptions): GraphDto {
     visible.push(id);
     if (depth < o.expandDepth) for (const c of kids(id)) queue.push([c, depth + 1]);
   }
+  // Wie im Kern: nur ein erschöpftes Budget kürzt; Ebenen unter der Aufklapptiefe sind bloß eingeklappt (UI-096).
+  const budgetReached = queue.length > visible.length;
   for (const e of o.explore ?? []) {
     if (!selected.has(e)) throw new Error("explore node must be visible");
     const extra = kids(e).filter((c) => !selected.has(c));
@@ -272,7 +274,7 @@ export function selectGraph(tree: SynthTree, o: SelectOptions): GraphDto {
     });
   }
   const available = o.availableMetrics ?? [...new Set([...tree.nodes.values()].flatMap((n) => Object.keys(n.metrics)))].sort();
-  return { provenanceMissing: false, availableMetrics: [...available], nodes, edges, truncated: selected.size < order.length };
+  return { provenanceMissing: false, availableMetrics: [...available], nodes, edges, truncated: budgetReached && selected.size < order.length };
 }
 
 /** `fx-ui-words`: Ankertexte auf die Zielseite (30 Inlinks). */
