@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use common::{column, file_names, read_csv, site, Env, Run};
 use os_analyze::analysis::CancelToken;
 use os_cli::reporter::Reporter;
-use os_cli::run_task::{run_in, DefaultHooks, RunCtx};
+use os_cli::run_task::{run_in, DefaultHooks, RunCtx, TaskRun};
 use os_cli::signals::Signals;
 use os_fetch::MemorySecretStore;
 use os_model::{Clock, CrawlState, SystemClock, Timestamp};
@@ -388,23 +388,20 @@ async fn a_paused_scheduled_run_counts_as_active_and_finishes_with_one_export_an
     };
     TaskStore::in_settings(env.home.path()).save(t).unwrap();
     let history = HistoryStore::in_settings(env.home.path());
+    // Das Kennwort des Mail-Kontos liegt nur in diesem Prozess; der Lauf gehört deshalb ihm.
+    let secrets = Arc::new(MemorySecretStore::new());
+    secrets.set("mail/fixture", "unused");
+    let first = scheduled(&env, Arc::new(SystemClock), secrets.clone(), "run-1");
 
-    let child = env
-        .command()
-        .args(["--run-task", "nightly"])
-        .env("OPENSPIDER_TASK_RUN_ID", "run-1")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
     until("Crawl läuft", || {
+        assert!(!first.is_finished(), "Lauf endete vorzeitig");
         site.total_requests() >= 3
             && env.crawl_files().len() == 1
             && listing(&env).controllable(SystemClock.now())
     })
     .await;
     let crawl = env.crawl_files().remove(0);
-    ask(&crawl, Request::Pause).await.unwrap();
+    order_now(&crawl, "pause", "please-wait");
     until("Historie zeigt Paused", || {
         history
             .get("nightly", "run-1")
@@ -419,12 +416,11 @@ async fn a_paused_scheduled_run_counts_as_active_and_finishes_with_one_export_an
     assert_eq!(record.ended_at, None);
 
     // Der nächste Lauf derselben Aufgabe entfällt, solange dieser pausiert ist.
-    let next = env
-        .run_async(vec!["--run-task".to_string(), "nightly".into()])
-        .await;
-    assert_eq!(next.code, 0, "{}", next.dump());
-    let runs = history.list(Some("nightly"), 0, 10);
-    let skipped = runs.iter().find(|r| r.run_id != "run-1").unwrap();
+    let next = scheduled(&env, Arc::new(SystemClock), secrets, "run-2");
+    until("zweiter Lauf beendet", || next.is_finished()).await;
+    let next = next.join().unwrap();
+    assert_eq!(next.exit.code(), 0, "{}", next.summary);
+    let skipped = history.get("nightly", "run-2").unwrap();
     assert_eq!(skipped.result, RunResult::Skipped);
     assert_eq!(
         skipped.message.as_deref(),
@@ -433,17 +429,54 @@ async fn a_paused_scheduled_run_counts_as_active_and_finishes_with_one_export_an
     assert!(exports(&out).is_empty());
     assert!(mock.messages().is_empty());
 
-    ask(&crawl, Request::Resume).await.unwrap();
-    let output = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
-        .await
-        .unwrap();
-    let ended = Run::from_output(output);
-    assert_eq!(ended.code, 0, "{}", ended.dump());
+    order_now(&crawl, "resume", "go-on");
+    until("Lauf beendet", || first.is_finished()).await;
+    let ended = first.join().unwrap();
+    assert_eq!(ended.exit.code(), 0, "{}", ended.summary);
     let record = history.get("nightly", "run-1").unwrap();
     assert_eq!(record.result, RunResult::Completed);
     assert_eq!(record.exports.len(), 1);
     assert_eq!(exports(&out).len(), 1);
-    assert_eq!(mock.messages().len(), 1, "{}", ended.dump());
+    assert_eq!(mock.messages().len(), 1, "{}", ended.summary);
+}
+
+/// Führt die Aufgabe `nightly` in einem eigenen Thread dieses Prozesses aus.
+fn scheduled(
+    env: &Env,
+    clock: Arc<dyn Clock>,
+    secrets: Arc<MemorySecretStore>,
+    run_id: &str,
+) -> std::thread::JoinHandle<TaskRun> {
+    let ctx = RunCtx {
+        paths: os_store::paths::app_paths_with_home(Some(env.home.path().as_os_str())),
+        clock,
+        secrets,
+        run_id: Some(run_id.into()),
+        // Die Überlappungsregel gilt für Läufe des Planers.
+        manual: false,
+        log_path: None,
+        export_dir: env.home.path().join("exports"),
+        json_progress: false,
+        heartbeat: Duration::from_millis(200),
+        poll: Duration::from_millis(50),
+        timeout_scale: 1.0,
+    };
+    let runtime = tokio::runtime::Handle::current();
+    std::thread::spawn(move || {
+        runtime.block_on(run_in(
+            &ctx,
+            "nightly",
+            &DefaultHooks,
+            Signals::manual(CancelToken::new()),
+            Reporter::for_task(false),
+        ))
+    })
+}
+
+/// Legt eine Anforderung von Hand ab: Der Lauf gehört hier zum Testprozess, `send` spräche nur einen fremden Besitzer an.
+fn order_now(crawl: &Path, request: &str, request_id: &str) {
+    let valid = SystemClock.now().plus(Duration::from_secs(10));
+    put_order(crawl, request, request_id, valid);
 }
 
 /// Systemuhr mit einem Vorsprung, den der Test setzt.
@@ -470,29 +503,12 @@ async fn a_pause_longer_than_allowed_ends_the_run_as_aborted_without_exports() {
         t.execution.max_pause_h = hours;
         TaskStore::in_settings(env.home.path()).save(t).unwrap();
         let clock = Arc::new(AheadClock::default());
-        let ctx = RunCtx {
-            paths: os_store::paths::app_paths_with_home(Some(env.home.path().as_os_str())),
-            clock: clock.clone(),
-            secrets: Arc::new(MemorySecretStore::new()),
-            run_id: Some("run-1".into()),
-            manual: true,
-            log_path: None,
-            export_dir: env.home.path().join("exports"),
-            json_progress: false,
-            heartbeat: Duration::from_millis(200),
-            poll: Duration::from_millis(50),
-            timeout_scale: 1.0,
-        };
-        let runtime = tokio::runtime::Handle::current();
-        let running = std::thread::spawn(move || {
-            runtime.block_on(run_in(
-                &ctx,
-                "nightly",
-                &DefaultHooks,
-                Signals::manual(CancelToken::new()),
-                Reporter::for_task(false),
-            ))
-        });
+        let running = scheduled(
+            &env,
+            clock.clone(),
+            Arc::new(MemorySecretStore::new()),
+            "run-1",
+        );
         until("Crawl nimmt Anforderungen an", || {
             site.total_requests() >= 3
                 && env.crawl_files().len() == 1
@@ -500,17 +516,23 @@ async fn a_pause_longer_than_allowed_ends_the_run_as_aborted_without_exports() {
         })
         .await;
         let crawl = env.crawl_files().remove(0);
-        // Der Lauf gehört hier zum Testprozess: `send` spräche nur einen fremden Besitzer an.
-        let valid = clock.now().plus(Duration::from_secs(10));
-        put_order(&crawl, "pause", "please-wait", valid);
+        order_now(&crawl, "pause", "please-wait");
         until("pausiert", || state(&crawl) == CrawlState::Paused).await;
         assert_eq!(meta(&crawl, "control_ack").as_deref(), Some("please-wait"));
+        // Ab hier wartet der Lauf; erst jetzt zählt die Höchstdauer.
+        let history = HistoryStore::in_settings(env.home.path());
+        until("Historie zeigt Paused", || {
+            history
+                .get("nightly", "run-1")
+                .is_some_and(|r| r.result == RunResult::Paused)
+        })
+        .await;
 
         let hour = 3_600_000;
         clock.0.store(max * hour - 60_000, Ordering::SeqCst);
         tokio::time::sleep(Duration::from_millis(1200)).await;
         assert!(!running.is_finished(), "{max} h sind noch nicht um");
-        clock.0.store(max * hour + 60_000, Ordering::SeqCst);
+        clock.0.store((max + 1) * hour, Ordering::SeqCst);
         until("Lauf endet nach der Höchstdauer", || running.is_finished()).await;
         let ended = running.join().unwrap();
         assert_eq!(ended.exit.code(), 130, "{}", ended.summary);
