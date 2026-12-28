@@ -96,10 +96,6 @@ impl<F: Fetch> Fetch for PrimedFetch<F> {
         self.inner.target_denial(url)
     }
 
-    fn has_stored_robots(&self, url: &url::Url) -> bool {
-        self.robots.contains_key(url.as_str())
-    }
-
     fn fetch(&self, req: FetchRequest) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
         if req.purpose == FetchPurpose::RobotsTxt {
             if let Some(p) = self.robots.get(req.url.as_str()) {

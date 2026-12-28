@@ -12,9 +12,7 @@
 //! als gemeinsames Ziel mehrerer Weiterleitungen.
 
 use std::collections::HashMap;
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -24,7 +22,6 @@ use os_model::{
     CrawlConfig, CrawlMode, NoResponseReason, ParsedPage, SocialImageWrite, Timestamp, WriteBatch,
 };
 use os_store::{CrawlFile, OpenMode, StoreError};
-use os_url::ScopeClass;
 use tokio::sync::OnceCell;
 use tokio::task::JoinSet;
 use url::Url;
@@ -32,6 +29,7 @@ use url::Url;
 use crate::error::EngineError;
 use crate::redirect;
 use crate::retry::{self, RetryDecision};
+use crate::robots_glue;
 use crate::worker::{Failure, Shared, STOP_NONE};
 
 /// `crawl_meta`-Schlüssel: Social-Metadaten wurden bei diesem Crawl erhoben (`1`) oder nicht (`0`). Fehlt er, stammt die
@@ -334,35 +332,6 @@ async fn blocking<T: Send + 'static>(
     }
 }
 
-/// Zweck eines Bildabrufs nach der Zugehörigkeitsregel des Crawls für Ressourcen: Außerhalb der Crawl-Domain gilt
-/// `External`, damit eigene Header und `Accept-Language` nicht an fremde Hosts gehen (CRAWL-115).
-fn purpose<F: Fetch>(sh: &Shared<F>, url: &Url) -> FetchPurpose {
-    let norm = crate::fragments::normalize(url, sh.cfg.advanced.crawl_fragments);
-    if sh.scope.classify(&norm) == ScopeClass::Internal {
-        FetchPurpose::Resource
-    } else {
-        FetchPurpose::External
-    }
-}
-
-/// Abrufer für die robots.txt eines Bild-Hosts: Auch sie bekommt außerhalb der Crawl-Domain keine eigenen Header, je
-/// Sprung ihrer Weiterleitungen (CRAWL-115). Beim Fortsetzen gespeicherte Dateien gelten weiter und werden nicht abgerufen.
-struct RobotsFetcher<F: Fetch>(Arc<Shared<F>>);
-
-impl<F: Fetch> Fetch for RobotsFetcher<F> {
-    fn fetch(
-        &self,
-        mut req: FetchRequest,
-    ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
-        if purpose(&self.0, &req.url) == FetchPurpose::External
-            && !self.0.fetcher.has_stored_robots(&req.url)
-        {
-            req.purpose = FetchPurpose::External;
-        }
-        self.0.fetcher.fetch(req)
-    }
-}
-
 /// Eine Adresse nach den Regeln des Crawls abrufen (Ablauf wie `worker::run_item`).
 async fn fetch<F: Fetch>(sh: &Arc<Shared<F>>, address: &str) -> Result<Hop, Halt> {
     let url = Url::parse(address)
@@ -378,8 +347,14 @@ async fn fetch<F: Fetch>(sh: &Arc<Shared<F>>, address: &str) -> Result<Hop, Halt
         return Err(Halt::Guarded);
     }
     let cookies = sh.lock_core().session_jar(0);
-    let purpose = purpose(sh, &url);
-    let robots = RobotsFetcher(Arc::clone(sh));
+    // CRAWL-115: `fetch` läuft je Sprung einer Kette, also gilt die Entscheidung je Sprung. Bilder fremder Hosts sind
+    // externe Prüfungen und werden bei kleiner Größengrenze auch so gelesen (CRAWL-156).
+    let foreign = robots_glue::foreign(sh, &url);
+    let purpose = if foreign {
+        FetchPurpose::External
+    } else {
+        FetchPurpose::Resource
+    };
     let mut attempt = 0;
     loop {
         let wait = {
@@ -390,7 +365,9 @@ async fn fetch<F: Fetch>(sh: &Arc<Shared<F>>, address: &str) -> Result<Hop, Halt
             if let Some(denied) = sh.fetcher.target_denial(&url).await {
                 return Ok(hop_of(sh, &url, &denied));
             }
-            let decision = crate::heap(|| sh.gate.check(&robots, &url)).await.decision;
+            let decision = crate::heap(|| robots_glue::check_robots(sh, &url))
+                .await
+                .decision;
             halt()?;
             if let Some(denied) = sh.fetcher.target_denial(&url).await {
                 return Ok(hop_of(sh, &url, &denied));
@@ -416,17 +393,20 @@ async fn fetch<F: Fetch>(sh: &Arc<Shared<F>>, address: &str) -> Result<Hop, Halt
             let max = sh.cfg.social.image_max_bytes;
             let result = sh
                 .fetcher
-                .fetch(FetchRequest {
-                    url: url.clone(),
-                    purpose,
-                    cookies: cookies.clone(),
-                    max_body_bytes: max,
-                    attempt,
-                    body_limit: BodyLimit {
-                        max_decoded_bytes: max,
-                        abort_media_after: Some(64 * 1024),
+                .fetch_scoped(
+                    FetchRequest {
+                        url: url.clone(),
+                        purpose,
+                        cookies: cookies.clone(),
+                        max_body_bytes: max,
+                        attempt,
+                        body_limit: BodyLimit {
+                            max_decoded_bytes: max,
+                            abort_media_after: Some(64 * 1024),
+                        },
                     },
-                })
+                    foreign,
+                )
                 .await;
             sh.host_pacer.on_result(&url, &result, &sh.cfg, &*sh.clock);
             match retry::decide(&result, attempt, &sh.cfg) {
