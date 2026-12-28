@@ -13,7 +13,7 @@ use std::path::Path;
 
 use common::{base_config, Table};
 use os_analyze::analysis::run_after_crawl;
-use os_analyze::compare::{ChangeFilter, Comparison, LinkDirection, LinkSource, Side};
+use os_analyze::compare::{ChangeFilter, Comparison, CrawlSide, LinkDirection, LinkSource, Side};
 use os_engine::testing::{crawl_fixture_from, FixtureCrawl};
 use os_export::catalog::{list_with, ExportKind};
 use os_export::compare::{write_links, LinkSelection};
@@ -264,7 +264,9 @@ async fn comparison_exports_have_no_rule_column() {
         crawled(config(rules())).await,
     );
     let cancel = CancelToken::new();
-    let comparison = Comparison::open(old.file.path(), new.file.path(), &[], &cancel).unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let side = |fx: &FixtureCrawl| CrawlSide::open(fx.file.path(), work.path()).unwrap();
+    let comparison = Comparison::open(side(&old), side(&new), &[], &cancel).unwrap();
     let id: i64 = new
         .file
         .conn()
