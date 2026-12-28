@@ -407,6 +407,17 @@ fn prepare(
         ],
         ..WriteBatch::default()
     };
+    // CRAWL-130: Nach einem Absturz während des Abschlusses steht `finishing` noch in der Datei; der neue Lauf ruft wieder ab.
+    let stale = file
+        .get_meta("progress_snapshot")?
+        .and_then(|v| serde_json::from_str::<os_model::Progress>(&v).ok())
+        .filter(|p| p.finishing);
+    if let Some(mut progress) = stale {
+        progress.finishing = false;
+        first
+            .meta
+            .extend(crate::crawl::snapshot_batch(&progress)?.meta);
+    }
     // OUT-275 (Klärung 8): Zielschutz über alle Läufe; ein fehlender Wert (ältere Datei) gilt als `allow`.
     first.meta.extend(file.protection_after_run(run)?);
     if let Some(guard) = &mut restored.core.pattern_guard {

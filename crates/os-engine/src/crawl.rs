@@ -1035,7 +1035,7 @@ async fn publish_end<F: Fetch>(
 }
 
 /// Der Fortschritt als Metadatum der Crawl-Datei (CRAWL-130).
-fn snapshot_batch(progress: &Progress) -> Result<WriteBatch, EngineError> {
+pub(crate) fn snapshot_batch(progress: &Progress) -> Result<WriteBatch, EngineError> {
     let text = serde_json::to_string(progress).map_err(|e| EngineError::Invalid(e.to_string()))?;
     let mut batch = WriteBatch::default();
     batch.meta.push(("progress_snapshot".into(), text));
@@ -1123,6 +1123,7 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
     let queue_failures = Arc::new(AtomicU32::new(0));
 
     let mut last_snapshot = clock.monotonic();
+    let mut snapshot_stored = false;
     let mut added = sh.add_rx.lock().await;
     let end = loop {
         diag::inc(&diag::STATS.run_loops);
@@ -1215,6 +1216,7 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
                             ctl.stop.store(STOP_PAUSE, Ordering::SeqCst);
                         }
                     }
+                    snapshot_stored = true;
                     if sh.writer.send(snapshot_batch(&snapshot)?).await.is_err() { sh.abort.store(true, Ordering::SeqCst); }
                 }
             },
@@ -1262,8 +1264,9 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
     }
     publish(&sh, &progress_tx);
     // Wer den Crawl aus einem anderen Prozess ansieht, liest den Fortschritt aus der Datei. Ein Schreibfehler zeigt sich
-    // unten beim Endzustand.
-    let closing = (end != End::Paused).then(|| progress_tx.borrow().clone());
+    // unten beim Endzustand. Nur wenn dieser Lauf ihn schon im Takt geschrieben hat: Mit stehender Uhr bleibt die Datei
+    // wiederholbar (CRAWL-124), denn der Fortschritt enthält Messwerte.
+    let closing = (end != End::Paused && snapshot_stored).then(|| progress_tx.borrow().clone());
     if let Some(progress) = &closing {
         let _ = sh.writer.send(snapshot_batch(progress)?).await;
     }
