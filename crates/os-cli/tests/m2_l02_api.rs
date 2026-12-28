@@ -299,9 +299,10 @@ async fn own_headers_reach_local_lighthouse_only_with_permission_and_are_reporte
         for args in runs {
             assert_eq!(args.contains("--extra-headers="), allowed, "{args}");
         }
-        let notice = "Lighthouse läuft ohne die eigenen Header. Freigeben unter PageSpeed Insights, Quelle Lokal.";
+        // Das mitgeschriebene Protokoll (Zeilen mit Zeitstempel) wiederholt jede Meldung und zählt nicht.
+        let notice = "Hinweis: Lighthouse läuft ohne die eigenen Header. Freigeben unter PageSpeed Insights, Quelle Lokal.";
         assert_eq!(
-            run.stderr.matches(notice).count(),
+            run.stderr.lines().filter(|l| *l == notice).count(),
             usize::from(!allowed),
             "{}",
             run.dump()

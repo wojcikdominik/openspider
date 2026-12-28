@@ -1,0 +1,8 @@
+{
+  "$schema": "https://raw.githubusercontent.com/wojcikdominik/openspider/main/docs/spec/schemas/osconfig.schema.json",
+  "schema_version": 1,
+  "limits": {
+    "max_urls": 1000,
+    "max_depth": "abc"
+  }
+}

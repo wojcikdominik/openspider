@@ -29,6 +29,7 @@ export function ConfigHost() {
     const offs = [
       registerAction("config.spider", () => openConfig()),
       registerAction("config.profiles", () => openConfig({ anchor: "profiles" })),
+      registerAction("profile.exportJson", () => openConfig({ anchor: "profiles" })),
       registerAction("config.diff", () => openConfig({ diff: true })),
       ...Object.entries(CONFIG_SECTION_ANCHORS).map(([id, anchor]) => registerAction(id, () => openConfig({ anchor }))),
     ];

@@ -16,6 +16,8 @@ export interface SessionState {
   /** Active per-host pacing notices, retained when a dialog is dismissed. */
   throttled: Record<string, boolean>;
   crawlDelays: Record<string, { seconds: number; effectiveSeconds: number; applied: boolean }>;
+  /** CRAWL-148: entries of „Crawl these sitemaps“ this crawl could not use. */
+  rejectedSitemaps: { entry: string; relative: boolean }[];
   openingCrawl: boolean;
   openError: Notice | null;
   crawl: CrawlStatus | null;
@@ -90,6 +92,7 @@ export const useSession = create<SessionState>((set, get) => ({
   seq: -1,
   throttled: {},
   crawlDelays: {},
+  rejectedSitemaps: [],
   openingCrawl: false,
   openError: null,
   crawl: null,
@@ -144,6 +147,7 @@ export const useSession = create<SessionState>((set, get) => ({
           : tick.crawl && ["paused", "incomplete"].includes(tick.crawl.phase) ? dropHostThrottles(reduceThrottle(s.throttled, tick.notices))
           : reduceThrottle(tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? {} : s.throttled, tick.notices),
         crawlDelays: reduceDelays(tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? {} : s.crawlDelays, tick.notices),
+        rejectedSitemaps: reduceRejectedSitemaps(tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? [] : s.rejectedSitemaps, tick.notices),
         crawl: tick.crawl ?? s.crawl,
         finishingShown: tick.crawl && !finishingContinues ? false : s.finishingShown,
         analysis: tick.analysis ?? (tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? null : s.analysis),
@@ -160,7 +164,7 @@ export const useSession = create<SessionState>((set, get) => ({
     });
   },
   pushNotice(notice) {
-    set((s) => ({ notices: [...s.notices, notice], ...reduceOpening(s, [notice]), throttled: reduceThrottle(s.throttled, [notice]), crawlDelays: reduceDelays(s.crawlDelays, [notice]), analysisResult: reduceAnalysisResult(s.analysisResult, [notice]) }));
+    set((s) => ({ notices: [...s.notices, notice], ...reduceOpening(s, [notice]), throttled: reduceThrottle(s.throttled, [notice]), crawlDelays: reduceDelays(s.crawlDelays, [notice]), rejectedSitemaps: reduceRejectedSitemaps(s.rejectedSitemaps, [notice]), analysisResult: reduceAnalysisResult(s.analysisResult, [notice]) }));
   },
   dismissNotice(notice) {
     set((s) => ({ notices: s.notices.filter((n) => n !== notice) }));
@@ -206,6 +210,11 @@ function reduceDelays(before: SessionState["crawlDelays"], notices: Notice[]): S
     next[String(n.args.origin ?? "")] = { seconds: n.args.seconds, effectiveSeconds, applied };
   }
   return next;
+}
+
+function reduceRejectedSitemaps(before: SessionState["rejectedSitemaps"], notices: Notice[]): SessionState["rejectedSitemaps"] {
+  const added = notices.filter(n => n.code === "crawl-sitemap-rejected").map(n => ({ entry: String(n.args.entry ?? ""), relative: n.args.relative === true }));
+  return added.length ? [...before, ...added] : before;
 }
 
 function reduceAnalysisResult(before: SessionState["analysisResult"], notices: Notice[]): SessionState["analysisResult"] {

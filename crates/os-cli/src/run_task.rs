@@ -276,7 +276,7 @@ pub struct TaskRun {
 
 fn config_path(paths: &AppPaths, reference: &str) -> PathBuf {
     let path = Path::new(reference);
-    if path.extension().is_some_and(|e| e == "osconfig") || path.components().count() > 1 {
+    if os_model::config::is_profile_file_name(path) || path.components().count() > 1 {
         path.to_path_buf()
     } else {
         ConfigProfiles::new(&paths.settings)

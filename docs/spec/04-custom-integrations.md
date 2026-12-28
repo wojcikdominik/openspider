@@ -1501,11 +1501,11 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
 
 ### INTEG-132 Lokaler Lighthouse-Lauf
 - **Priorität:** P1
-- **Beschreibung:** Lighthouse wird lokal gegen die URLs ausgeführt (eigene Chrome-Instanz, getrennt vom Render-Browser des Crawls). Authentifizierung (Cookies/Header der Crawl-Konfiguration) wird übernommen, sodass auch geschützte Staging-Seiten geprüft werden können. Läufe sind ressourcenintensiv; die Parallelität ist begrenzt (Standard 1, max. CPU-Kerne/2). Umsetzungshinweis: Lighthouse steht unter Apache-2.0 und kann mit einer Node-Laufzeit gebündelt werden; alternativ wird eine vorhandene Node-/Lighthouse-Installation genutzt.
+- **Beschreibung:** Lighthouse wird lokal gegen die URLs ausgeführt (eigene Chrome-Instanz, getrennt vom Render-Browser des Crawls). Eigene Header der Crawl-Konfiguration werden mit Erlaubnis übernommen (Nachtrag 28.12.2026), sodass auch geschützte Staging-Seiten geprüft werden können. Läufe sind ressourcenintensiv; die Parallelität ist begrenzt (Standard 1, max. CPU-Kerne/2). Umsetzungshinweis: Lighthouse steht unter Apache-2.0 und kann mit einer Node-Laufzeit gebündelt werden; alternativ wird eine vorhandene Node-/Lighthouse-Installation genutzt.
 - **Eingaben/Konfiguration:** Quelle = Lokal; „Parallele Lighthouse-Läufe" (1 … ⌊CPU-Kerne/2⌋, mindestens 1); „Timeout je URL" (Standard 90 s, Bereich 30–600 s); optional Pfad zu einer vorhandenen Node-/Lighthouse-Installation.
 - **Ausgabe:** wie Remote, ohne CrUX.
 - **Akzeptanzkriterien:**
-  - [ ] Eine hinter HTTP-Basic-Auth liegende Fixture-Seite liefert mit konfigurierten Zugangsdaten einen Performance Score; ohne Zugangsdaten `PSI Status = Error`, `PSI Error` beginnt mit `ERRORED_DOCUMENT_REQUEST`.
+  - [ ] Eine hinter HTTP-Basic-Auth liegende Fixture-Seite liefert mit eigenem Header `Authorization` und erlaubtem Senden (Nachtrag 28.12.2026, Regeln 1 und 6) einen Performance Score; ohne diesen Header `PSI Status = Error`, `PSI Error` beginnt mit `ERRORED_DOCUMENT_REQUEST`.
   - [ ] Bei Parallelität 1 läuft nie mehr als ein Lighthouse-Prozess gleichzeitig; bei Parallelität 3 nie mehr als 3 (Prozessliste wird während des Laufs alle 200 ms abgetastet).
   - [ ] Auf einem Rechner mit 4 Kernen lässt der Dialog maximal den Wert 2 zu.
   - [ ] Die verwendete Lighthouse-Version wird im Kontodialog und in der Spalte `Lighthouse Version` angezeigt (identisch mit `lighthouseResult.lighthouseVersion` des Laufs).
@@ -1518,12 +1518,12 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
   3. Ist sie an, bekommt Lighthouse die Header, die für den Host der geprüften Seite gelten (Host-Angabe nach CRAWL-115), und nur, wenn diese Seite im Crawl intern ist.
   4. Ist sie aus und gelten für den Host der Seite eigene Header, läuft Lighthouse ohne sie. Der Crawl meldet das genau einmal je Lauf als Hinweis: „Lighthouse läuft ohne die eigenen Header. Freigeben unter PageSpeed Insights, Quelle Lokal.“ Header-Namen und -Werte stehen nie in der Meldung.
   5. Das Umstellen löst die Frage „Löschen und neu laden“ (INTEG-010) nicht aus, wie beim Pfad zu Lighthouse. Über MCP lässt sich die Einstellung nicht überschreiben; ein Agent bekommt sie nur über ein Profil, in dem der Nutzer sie eingeschaltet hat.
-  6. An Lighthouse gehen nur eigene Header nach CRAWL-115. `Accept-Language`, Zugangsdaten aus Anmeldeprofilen (CRAWL-117 ff.) und Cookies des Crawls gehen nicht an Lighthouse, unabhängig von der Einstellung, und lösen keinen Hinweis aus. Eine Seite hinter Basic Auth braucht deshalb einen eigenen Header `Authorization`.
-  7. Der Hinweis erscheint nur bei Quelle Lokal: in der App als Meldung, auf der Kommandozeile als Zeile, beim MCP-Server im Protokoll. Ein fortgesetzter Crawl und ein erneuter Abruf der API-Daten zählen als eigener Lauf.
+  6. An Lighthouse gehen nur eigene Header nach CRAWL-115. `Accept-Language`, Zugangsdaten aus Anmeldeprofilen (CRAWL-117 ff.) und Cookies des Crawls gehen nicht an Lighthouse, unabhängig von der Einstellung, und lösen keinen Hinweis aus. Gemeint ist die Spracheinstellung nach CRAWL-116; steht `Accept-Language` als Zeile in der Header-Tabelle, ist es ein eigener Header. Ebenso geht ein selbst eingetragener Header `Cookie` nur mit seinem eingetragenen Wert mit, nie zusammengeführt mit dem Cookie-Speicher. Eine Seite hinter Basic Auth braucht deshalb einen eigenen Header `Authorization`.
+  7. Der Hinweis erscheint nur bei Quelle Lokal: in der App als Meldung, auf der Kommandozeile als eine Zeile „Hinweis: …“, beim MCP-Server im Protokoll. Schreibt die Kommandozeile ihr Protokoll mit, steht er dort wie jede Meldung zusätzlich mit Zeitstempel; das zählt nicht als zweiter Hinweis. Ein fortgesetzter Crawl und ein erneuter Abruf der API-Daten zählen als eigener Lauf.
   - [ ] Eigener Header gesetzt, Einstellung aus: Der Lighthouse-Aufruf enthält kein `--extra-headers`, es entsteht keine Header-Datei, der Hinweis erscheint einmal.
   - [ ] Einstellung an: Der Aufruf enthält genau die für den Host der Seite geltenden Header; die Header-Datei ist nach dem Lauf gelöscht.
   - [ ] Ohne eigene Header kein Hinweis, gleich wie die Einstellung steht. Quelle Remote schickt nie eigene Header an Google.
-  - [ ] Das Kriterium zur Basic-Auth-Seite oben gilt mit eingeschalteter Einstellung.
+  - [ ] Zugangsdaten aus einem Anmeldeprofil stehen auch bei eingeschalteter Einstellung nicht im Aufruf und nicht in der Header-Datei.
 - **Testfixture:** `fixtures/integ/psi/auth/` (Basic Auth), `fixtures/integ/psi/heavy.html` (große Bilder, render-blockierendes CSS, unbenutztes JS, Layout-Shift), `fixtures/integ/psi/never-loads.html` (hält eine Ressource-Anfrage endlos offen).
 
 ### INTEG-133 Metrikgruppen-Auswahl

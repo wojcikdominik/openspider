@@ -142,9 +142,7 @@ fn import<'a>(app: &'a App, _: CallCtx, args: Value) -> BoxFuture<'a, CmdResult>
             .write_queue()
             .submit_admin(move || {
                 let path = Path::new(&path);
-                let name = path
-                    .file_stem()
-                    .and_then(|n| n.to_str())
+                let name = os_model::config::profile_file_stem(path)
                     .ok_or_else(|| CmdError::invalid_input("err-profile-name", "path"))?;
                 let (loaded, credentials) = read_export(path, password.as_deref())?;
                 valid(&loaded.config)?;

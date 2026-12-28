@@ -1172,7 +1172,7 @@ fn config_files(app: &App, tasks: &[Task]) -> Vec<(String, PathBuf)> {
             continue;
         };
         let path = Path::new(reference);
-        if path.extension().is_some_and(|e| e == "osconfig") || path.components().count() > 1 {
+        if os_model::config::is_profile_file_name(path) || path.components().count() > 1 {
             continue;
         }
         let file = settings_dir(app)

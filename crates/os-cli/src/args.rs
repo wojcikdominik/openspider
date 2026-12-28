@@ -177,9 +177,21 @@ pub struct RunArgs {
     pub google_drive_account: Option<String>,
 
     // ---- Konfiguration ------------------------------------------------------------------------
-    /// Gespeicherte Crawl-Konfiguration (`.osconfig`).
+    /// Gespeicherte Crawl-Konfiguration (`.osconfig` oder `.osconfig.json`; das Format erkennt der Inhalt).
     #[arg(long, value_name = "DATEI", help_heading = "Konfiguration")]
     pub config: Option<PathBuf>,
+
+    // OUT-288
+    /// [OS-Erweiterung] Wandelt ein Konfigurationsprofil um: Endet die Ausgabe auf `.json`, entsteht JSON, sonst TOML.
+    /// Kein Crawl; eine vorhandene Ausgabe wird nur mit `--overwrite` ersetzt.
+    #[arg(
+        long,
+        num_args = 2,
+        value_names = ["EINGABE", "AUSGABE"],
+        help_heading = "Konfiguration",
+        conflicts_with_all = ["config", "run_task", "crawl", "crawl_list", "crawl_sitemap", "load_crawl", "list_crawls", "crawl_comparison"]
+    )]
+    pub convert_config: Option<Vec<PathBuf>>,
 
     /// Verschlüsseltes Authentifizierungsprofil (.osauth); Passphrase über OPENSPIDER_AUTH_PASSPHRASE.
     #[arg(long, value_name = "DATEI", help_heading = "Konfiguration")]

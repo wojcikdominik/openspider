@@ -18,6 +18,7 @@ mod embeddings;
 pub use ai_custom::*;
 pub use embeddings::*;
 mod io;
+mod json;
 mod migrate;
 mod prepared;
 mod schema;
@@ -28,6 +29,10 @@ mod validate;
 mod w1;
 
 pub use io::{ConfigLoadError, LoadedConfig, DEFAULT_PROFILE_FILE};
+pub use json::{
+    has_comments, is_profile_file_name, profile_file_stem, ProfileFormat, JSON_PROFILE_EXTENSION,
+    JSON_SCHEMA_URL,
+};
 pub use migrate::{migrate_toml, MigrationReport};
 pub use prepared::*;
 pub use schema::{json_schema, json_schema_string};

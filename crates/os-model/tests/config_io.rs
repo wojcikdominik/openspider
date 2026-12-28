@@ -1000,6 +1000,31 @@ proptest! {
         prop_assert!(text.starts_with("schema_version = 2\ngenerator = "));
         prop_assert!(!text.to_lowercase().contains("password"));
     }
+
+    // spec: OUT-288
+    #[test]
+    fn random_configs_survive_the_way_through_the_other_format(
+        bits in proptest::collection::vec(any::<bool>(), 1..64),
+        nums in proptest::collection::vec(any::<u32>(), 1..48),
+        bigs in proptest::collection::vec(any::<u64>(), 1..8),
+        floats in proptest::collection::vec(
+            proptest::num::f64::NORMAL | proptest::num::f64::SUBNORMAL | proptest::num::f64::ZERO, 1..4),
+        picks in proptest::collection::vec(any::<u8>(), 1..16),
+        strs in proptest::collection::vec(any::<String>(), 1..16),
+        lens in proptest::collection::vec(any::<u8>(), 1..16),
+    ) {
+        let cfg = random_config(bits, nums, bigs, floats, picks, strs, lens);
+        let toml = cfg.to_profile_string(ProfileFormat::Toml).unwrap();
+        let json = cfg.to_profile_string(ProfileFormat::Json).unwrap();
+        prop_assert!(serde_json::from_str::<serde_json::Value>(&json).is_ok(), "{}", json);
+        let from_toml = CrawlConfig::load_str(&toml).unwrap();
+        let from_json = CrawlConfig::load_str(&json).unwrap();
+        prop_assert!(from_json.warnings.is_empty(), "{:?}\n{}", from_json.warnings, json);
+        prop_assert_eq!(&from_json.config, &from_toml.config);
+        // TOML → JSON → TOML und JSON → TOML → JSON
+        prop_assert_eq!(from_json.config.to_profile_string(ProfileFormat::Toml).unwrap(), toml);
+        prop_assert_eq!(from_toml.config.to_profile_string(ProfileFormat::Json).unwrap(), json);
+    }
 }
 
 // spec: INTEG-132
