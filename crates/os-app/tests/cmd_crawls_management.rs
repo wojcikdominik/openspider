@@ -417,3 +417,125 @@ async fn listing_and_search_return_all_matches_beyond_one_thousand_crawls() {
     assert_eq!(list.as_array().unwrap().len(), 1);
     assert_eq!(list[0]["crawl"]["name"], "Crawl 1000");
 }
+
+// spec: OUT-287
+#[tokio::test]
+async fn deleting_a_project_follows_the_same_rules_as_the_command_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = common::new_app(dir.path());
+    let (a, pa) = crawl(&app, 201, CrawlState::Completed);
+    let (b, pb) = crawl(&app, 202, CrawlState::Paused);
+    let project = call(&app, "projects.create", json!({"name":"Kunde"})).await;
+    let id = project["id"].clone();
+    let taken = app
+        .dispatch(common::ctx(), "projects.create", json!({"name":"KUNDE"}))
+        .await;
+    assert_eq!(taken.unwrap_err().code, ErrorCode::InvalidInput);
+    success(&app, "crawls.move", json!({"ids":[a,b],"project":id})).await;
+    let error = |status: os_app::dto::OpStatus| status.error.unwrap();
+
+    let refused =
+        error(operation(&app, "projects.delete", json!({"id":id,"withCrawls":false})).await);
+    assert_eq!(refused.message_key, "err-project-not-empty");
+    call(&app, "crawls.lock", json!({"ids":[b]})).await;
+    let refused =
+        error(operation(&app, "projects.delete", json!({"id":id,"withCrawls":true})).await);
+    assert_eq!(refused.message_key, "err-crawl-locked");
+    assert!(pa.exists() && pb.exists(), "alles oder nichts");
+    call(&app, "crawls.unlock", json!({"ids":[b]})).await;
+    call(&app, "projects.lock", json!({"id":id,"locked":true})).await;
+    let refused =
+        error(operation(&app, "projects.delete", json!({"id":id,"withCrawls":true})).await);
+    assert_eq!(refused.message_key, "err-project-locked");
+    call(&app, "projects.lock", json!({"id":id,"locked":false})).await;
+
+    // Ein geöffneter Crawl schützt wie beim Löschen einzelner Crawls.
+    let key = CrawlKey(a.clone());
+    app.register_crawl(key.clone(), pa.clone());
+    app.sessions().set_current(
+        WindowId("main".into()),
+        SessionInfo {
+            key: key.clone(),
+            path: pa.clone(),
+            config: Arc::new(CrawlConfig::default()),
+            state: CrawlState::Completed,
+            writable: true,
+            engine: None,
+        },
+    );
+    let refused =
+        error(operation(&app, "projects.delete", json!({"id":id,"withCrawls":true})).await);
+    assert_eq!(refused.message_key, "err-crawl-open");
+    assert!(pa.exists() && pb.exists());
+
+    let dir2 = tempfile::tempdir().unwrap();
+    let app = common::new_app(dir2.path());
+    let (a, pa) = crawl(&app, 203, CrawlState::Completed);
+    let project = call(&app, "projects.create", json!({"name":"Kunde"})).await;
+    let id = project["id"].clone();
+    success(&app, "crawls.move", json!({"ids":[a],"project":id})).await;
+    let before = call(&app, "crawls.generation", Value::Null).await["count"].clone();
+    let done = success(&app, "projects.delete", json!({"id":id,"withCrawls":true})).await;
+    assert_eq!(done["count"], 1);
+    assert!(!pa.exists());
+    assert_eq!(call(&app, "projects.list", Value::Null).await, json!([]));
+    assert_ne!(
+        call(&app, "crawls.generation", Value::Null).await["count"],
+        before
+    );
+}
+
+// spec: OUT-287
+#[tokio::test]
+async fn changes_of_another_process_raise_the_shared_counter() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = common::new_app(dir.path());
+    let (id, _) = crawl(&app, 204, CrawlState::Completed);
+    let comparisons = app.config().paths.crawls.join("comparisons");
+    std::fs::create_dir_all(&comparisons).unwrap();
+    let db = rusqlite::Connection::open(comparisons.join(format!("{id}-x-1.oscompare"))).unwrap();
+    db.execute_batch(
+        "CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL); \
+         INSERT INTO metadata VALUES('name','Neu vs Alt');",
+    )
+    .unwrap();
+    drop(db);
+    call(&app, "crawls.list", json!({"show":"all"})).await;
+    let counter = |v: Value| v["count"].as_u64().unwrap();
+    let mut last = counter(call(&app, "crawls.generation", Value::Null).await);
+    assert_eq!(
+        counter(call(&app, "crawls.generation", Value::Null).await),
+        last
+    );
+    assert_eq!(
+        call(&app, "crawls.comparisons", json!({"ids":[id]})).await,
+        json!(["Neu vs Alt"])
+    );
+    let now = os_model::Clock::now(&os_model::SystemClock);
+    let mut other = registry::Manager::open(&app.config().paths.crawls).unwrap();
+    for step in 0..4 {
+        match step {
+            0 => drop(other.rename_checked(&id, "Von außen", now).unwrap()),
+            1 => drop(other.create_project_checked("p", "Außen").unwrap()),
+            2 => drop(
+                other
+                    .rename_project_checked("Außen", "Draußen", now)
+                    .unwrap(),
+            ),
+            _ => {
+                let checked = other
+                    .check(
+                        std::slice::from_ref(&id),
+                        registry::manage::CrawlAction::Delete,
+                        now,
+                    )
+                    .unwrap();
+                assert!(checked[0].reason.is_none());
+                other.delete_checked(&checked, now);
+            }
+        }
+        let next = counter(call(&app, "crawls.generation", Value::Null).await);
+        assert!(next > last, "Schritt {step}");
+        last = next;
+    }
+}

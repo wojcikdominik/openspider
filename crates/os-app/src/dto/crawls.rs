@@ -186,3 +186,13 @@ pub struct ProjectLockArgs {
     /// Sperren oder entsperren.
     pub locked: bool,
 }
+
+/// Argument von `projects.delete` (OUT-287).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDeleteArgs {
+    /// Projekt.
+    pub id: String,
+    /// Auch die Crawls des Projekts löschen; ohne die Angabe wird nur ein leeres Projekt gelöscht.
+    pub with_crawls: bool,
+}

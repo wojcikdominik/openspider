@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 use futures_util::future::BoxFuture;
 use os_model::settings::AppSettings;
 use os_model::{CrawlId, CrawlMode, CrawlState, RetentionPolicy};
-use os_store::registry::{self, Manager};
+use os_store::registry::manage::{CrawlAction, Reason};
+use os_store::registry::{self, Manager, Project};
 
 use crate::dto::*;
 use crate::pool::CrawlKey;
@@ -320,8 +321,27 @@ async fn short(app: &App, args: serde_json::Value, action: &'static str) -> CmdR
                 .collect::<Vec<_>>(),
         );
     }
+    if action == "crawls.generation" {
+        // OUT-287: Die offene Verwaltung fragt damit nach Änderungen anderer Prozesse, ohne die Liste zu laden.
+        let count = admin(app, |m| m.index.generation().map_err(|e| store_error(&e))).await?;
+        return to_json(&CountResult { count });
+    }
     let _guard = management_guard(app).await;
     let now = app.config().clock.now();
+    if action == "crawls.comparisons" {
+        let IdsArgs { ids: raw } = parse_args(args)?;
+        let selected = ids(raw)?;
+        let names = admin(app, move |m| {
+            let mut names = std::collections::BTreeSet::new();
+            for id in &selected {
+                let found = m.comparisons_of(id).map_err(|e| store_error(&e))?;
+                names.extend(found.into_iter().map(|c| c.name));
+            }
+            Ok(names.into_iter().collect::<Vec<_>>())
+        })
+        .await?;
+        return to_json(&names);
+    }
     if action == "crawls.rename" {
         let CrawlRenameArgs { crawl_id, name } = parse_args(args)?;
         let id = ids(vec![crawl_id])?[0];
@@ -404,7 +424,7 @@ async fn short(app: &App, args: serde_json::Value, action: &'static str) -> CmdR
     Ok(serde_json::Value::Null)
 }
 
-async fn batch(
+pub(super) async fn batch(
     app: App,
     args: serde_json::Value,
     action: &'static str,
@@ -462,7 +482,18 @@ async fn batch(
         }
         return to_json(&result);
     }
+    // OUT-287: Projekt löschen heißt seine Crawls löschen und danach den Eintrag entfernen.
+    let mut removed_project = None;
     let (selected, project, dest) = match action {
+        "projects.delete" => {
+            let a: ProjectDeleteArgs = parse_args(args)?;
+            let (project, crawls) = admin(&app, move |m| {
+                project_to_delete(m, &a.id, a.with_crawls, now)
+            })
+            .await?;
+            removed_project = Some(project);
+            (crawls, None, None)
+        }
         "crawls.move" => {
             let a: CrawlMoveArgs = parse_args(args)?;
             (ids(a.ids)?, a.project, a.destination_dir)
@@ -485,15 +516,27 @@ async fn batch(
     })
     .await?;
     // Alle Zustandsfehler vor dem ersten Dateieingriff prüfen.
+    let deleting = matches!(action, "crawls.delete" | "projects.delete");
+    if deleting {
+        let checked = selected.iter().map(CrawlId::to_string).collect::<Vec<_>>();
+        admin(&app, move |m| {
+            // OUT-287: dieselbe Prüfung wie in der Kommandozeile.
+            let checked = m
+                .check(&checked, CrawlAction::Delete, now)
+                .map_err(|e| store_error(&e))?;
+            match checked.iter().find_map(|c| c.reason) {
+                Some(reason) => Err(refused(reason)),
+                None => Ok(()),
+            }
+        })
+        .await?;
+    }
     for l in &rows {
         // OUT-228; 08 AI-020 [M4] (Wirkung a): auch ein aktiver Besitzer, gleich welcher Prozess.
         if l.occupied(now) {
             return Err(CmdError::new(ErrorCode::Busy, "err-crawl-running"));
         }
-        if action == "crawls.delete" && l.locked {
-            return Err(CmdError::new(ErrorCode::Permission, "err-crawl-locked"));
-        }
-        if action == "crawls.delete"
+        if deleting
             && app
                 .sessions()
                 .all()
@@ -508,7 +551,6 @@ async fn batch(
         cancelled(&token)?;
         let key = CrawlKey(id.to_string());
         let moving = action == "crawls.move" && dest.is_some();
-        let deleting = action == "crawls.delete";
         let old_path = rows[i].path.clone();
         let _exclusive = if moving || deleting {
             Some(app.read_pool().exclusive(&key).await)
@@ -542,7 +584,7 @@ async fn batch(
             };
             cancelled(&token)?;
             let changed = match action {
-                "crawls.delete" => {
+                "crawls.delete" | "projects.delete" => {
                     m.delete(&id, now).map_err(|e| store_error(&e))?;
                     None
                 }
@@ -596,7 +638,57 @@ async fn batch(
             }
         }
     }
+    if let Some(id) = removed_project {
+        admin(&app, move |m| {
+            m.remove_project(&id).map_err(|e| store_error(&e))
+        })
+        .await?;
+    }
     to_json(&CountResult { count })
+}
+
+/// Kennung des Projekts und seine Crawls; `Err`, wenn es gesperrt oder ohne `with_crawls` nicht leer ist (OUT-287).
+fn project_to_delete(
+    m: &mut Manager,
+    id: &str,
+    with_crawls: bool,
+    now: os_model::Timestamp,
+) -> Result<(String, Vec<CrawlId>), CmdError> {
+    let project: Project = m
+        .projects()
+        .map_err(|e| store_error(&e))?
+        .into_iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| refused(Reason::ProjectNotFound))?;
+    let (checked, refusals) = m
+        .check_project_delete(&project, with_crawls, now)
+        .map_err(|e| store_error(&e))?;
+    if let Some(reason) = refusals.iter().find_map(|r| r.reason) {
+        return Err(refused(reason));
+    }
+    let crawls = checked
+        .iter()
+        .filter_map(|c| c.listing.as_ref())
+        .map(|l| l.meta.crawl_id)
+        .collect();
+    Ok((project.id, crawls))
+}
+
+/// Abweisung der gemeinsamen Verwaltungsregeln als Fehler der Oberfläche.
+fn refused(reason: Reason) -> CmdError {
+    match reason {
+        Reason::Running | Reason::OwnerWaiting => {
+            CmdError::new(ErrorCode::Busy, "err-crawl-running")
+        }
+        Reason::Locked => CmdError::new(ErrorCode::Permission, "err-crawl-locked"),
+        Reason::ProjectLocked => CmdError::new(ErrorCode::Permission, "err-project-locked"),
+        Reason::ProjectNotEmpty => CmdError::new(ErrorCode::InvalidInput, "err-project-not-empty"),
+        Reason::NotFound => CmdError::new(ErrorCode::NotFound, "err-crawl-not-found"),
+        Reason::ProjectNotFound => CmdError::new(ErrorCode::NotFound, "err-project-not-found"),
+        Reason::NameExists | Reason::ConfirmationRequired | Reason::IoError => {
+            CmdError::new(ErrorCode::InvalidInput, "err-invalid-input").with_detail(reason.as_str())
+        }
+    }
 }
 
 fn dispatch<'a>(
@@ -636,6 +728,9 @@ pub fn register(r: &mut Registry) {
     }
     command!("crawls.checkLocation", "PathArgs", "string[]", false);
     command!("crawls.list", "CrawlListQuery", "CrawlListing[]", false);
+    // OUT-287/OUT-150: Namen der Vergleiche für die Löschrückfrage; Änderungszähler des gemeinsamen Index.
+    command!("crawls.comparisons", "IdsArgs", "string[]", false);
+    command!("crawls.generation", "void", "CountResult", false);
     command!("crawls.rename", "CrawlRenameArgs", "void", false);
     command!("crawls.move", "CrawlMoveArgs", "CountResult", true);
     command!("crawls.lock", "IdsArgs", "void", false);

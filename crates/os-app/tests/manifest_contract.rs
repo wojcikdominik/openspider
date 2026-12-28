@@ -180,6 +180,10 @@ const CATALOG_3_6A: &[&str] = &[
     "diag.previewBundle",
     "projects.list",
     "crawls.checkLocation",
+    // OUT-287: Projekt löschen, Vergleiche der Löschrückfrage, Änderungszähler des gemeinsamen Index.
+    "projects.delete",
+    "crawls.comparisons",
+    "crawls.generation",
     "export.multi",
     "export.presetList",
     "export.presetSave",
