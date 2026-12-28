@@ -1,0 +1,242 @@
+/* Seiten außer Startseite, Teams und Enterprise; ergänzt openspider.css. */
+/* Lesen und Nachschlagen: Handbuch, Fragen, Recht, Neuigkeiten, Blog */
+.lese h1{font-size:var(--gross);line-height:1;max-width:16em}
+.lese-kopf{padding:clamp(32px,5vw,80px) var(--rand) clamp(40px,5vw,72px)}
+.lese-kopf .gross{margin-top:24px}
+.lese-kopf .taten{margin-top:32px}
+.nachschlagen{display:grid;grid-template-columns:15rem minmax(0,var(--spalte,40rem));gap:clamp(40px,7vw,112px);align-items:start;padding:clamp(24px,3vw,48px) var(--rand) 0}
+:is(.lese-kopf,header)+.nachschlagen{padding-top:0}
+.inhalt{position:sticky;top:24px;max-height:calc(100svh - 48px);overflow-y:auto;font-size:.9688rem;line-height:1.35;color:var(--leise)}
+.inhalt a{display:flex;align-items:center;min-height:34px;padding:5px 0 5px 16px;border-left:1.5px solid var(--linie);text-decoration:none}
+.inhalt a:hover{color:var(--text)}
+.inhalt a[aria-current]{color:var(--text);border-color:var(--akzent)}
+.inhalt a:focus-visible{outline-offset:-2px}
+article{--spalte:44rem}
+.inhalt button{display:none}
+main.lese{padding-bottom:var(--luft)}
+main.lese:has(.schluss){padding-bottom:0}
+.prosa{font-size:1.0938rem;line-height:1.65;color:#c3cfe1}
+.lese>.prosa,article>.prosa{max-width:calc(44rem + 2 * var(--rand));padding-inline:var(--rand)}
+article .prosa{font-size:1.1875rem}
+.prosa :is(h2,h3,strong,th){color:var(--text)}
+.prosa h2{font-size:clamp(1.6rem,2.3vw,2.125rem);line-height:1.12;letter-spacing:-.03em}
+.prosa h3{font-size:1.25rem;margin-top:36px}
+.prosa section+section,.prosa *+h2{margin-top:clamp(56px,6vw,88px)}
+.prosa :is(p,ul,ol,pre,.tafel){margin-top:16px}
+.prosa :is(h2,h3)+*{margin-top:14px}
+.prosa h2+h3{margin-top:26px}
+.prosa>:first-child{margin-top:0}
+.prosa strong{font-weight:650}
+.prosa a{color:var(--akzent);text-decoration-thickness:1px;text-underline-offset:.22em}
+.prosa a:hover{text-decoration-thickness:2px}
+.prosa ul>li{position:relative;padding-left:22px}
+.prosa ul>li::before{content:"";position:absolute;left:2px;top:.72em;width:6px;height:6px;border-radius:50%;background:var(--faden)}
+.prosa ol{list-style:decimal;padding-left:1.5em}
+.prosa li+li{margin-top:10px}
+.prosa code{font-size:.875em;overflow-wrap:anywhere;color:var(--text)}
+.prosa :not(pre)>code{padding:.1em .3em;border-radius:4px;background:var(--flaeche)}
+:is(.prosa,.am-faden) pre{padding:18px 20px;border:1px solid var(--linie);border-radius:8px;background:#0e182a;font-size:.9063rem;line-height:1.6;overflow-x:auto;overscroll-behavior-x:contain}
+.am-faden pre{margin:28px 0;font-size:clamp(.875rem,1.15vw,1.0625rem);color:var(--text)}
+.prosa pre code{font-size:1em;overflow-wrap:normal}
+.prosa .notice{padding-left:18px;border-left:2px solid var(--akzent)}
+.tafel{overflow-x:auto;overscroll-behavior-x:contain}
+.tafel table{width:100%;border-collapse:collapse;line-height:1.45;font-variant-numeric:tabular-nums}
+.tafel :is(th,td){padding:12px 24px 12px 0;text-align:left;vertical-align:top;border-top:1px solid var(--linie)}
+.tafel thead :is(th,td){border-top:0;padding-top:0;font-size:.9375rem;font-weight:500;color:var(--leise)}
+.tafel tr>:last-child{padding-right:0}
+.tafel .zahl{text-align:right}
+.tafel th{font-weight:650}
+.tafel code{overflow-wrap:normal}
+.am-faden>.tafel{margin:clamp(28px,3vw,44px) 0}
+.am-faden>.tafel td{color:var(--leise)}
+.am-faden>.tafel tbody th{color:var(--text);width:24%}
+.am-faden>.tafel :is(td,th){padding-block:18px}
+.am-faden>.tafel a{color:var(--akzent);text-underline-offset:.22em}
+.gross-zahlen caption{caption-side:bottom;padding-top:14px;text-align:left;font-size:.9375rem;color:var(--leise)}
+.am-faden>.gross-zahlen tbody th{width:auto;font-size:var(--lese)}
+.am-faden>.gross-zahlen tbody td{font-size:var(--mittel);letter-spacing:-.03em;line-height:1.1;color:var(--text)}
+.am-faden>.gross-zahlen tbody td:last-child{color:var(--akzent)}
+
+/* Funktionen */
+.funktionen{padding-bottom:0}
+.funktionen .gross{margin-top:28px}
+.funktionen .breitwand{margin-top:clamp(36px,4.4vw,64px)}
+.funktionen .breitwand{position:relative}
+.funktionen figcaption{position:relative;max-width:none;padding-right:calc(40vw - 2 * var(--rand))}
+.funktionen figcaption::after{content:"";position:absolute;left:calc(.72 * (100% + 2 * var(--rand)) - var(--rand) - .75px);top:-16px;bottom:0;width:1.5px;background:var(--faden)}
+.am-faden>:is(.tafel,pre):last-child{margin-bottom:0}
+.am-faden>.prosa{max-width:44rem}
+.erklaert{display:grid;grid-template-columns:minmax(0,38vw) minmax(0,1fr);gap:clamp(40px,6vw,104px);align-items:center}
+.erklaert img{border:1px solid #2c4267;border-radius:10px}
+.erklaert .gross{margin-top:28px}
+.erklaert h2{font-size:clamp(2.2rem,4.2vw,4rem)}
+.flaeche .prosa{max-width:44rem;margin-top:48px}
+
+/* Download: zwei Zeilen, jede ist ein einziger großer Knopf. */
+.holen-kopf{padding:clamp(28px,4vw,64px) var(--rand) clamp(28px,3.4vw,52px)}
+.holen-kopf .gross{margin-top:20px}
+.holen{border-bottom:1px solid var(--linie)}
+.holen a{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) auto;align-items:center;gap:8px clamp(24px,4vw,72px);padding:clamp(24px,3.2vw,48px) var(--rand);border-top:1px solid var(--linie);text-decoration:none}
+.holen b{font-size:var(--riesig);line-height:.95;letter-spacing:-.05em}
+.holen span{font-size:var(--lese);line-height:1.45;color:var(--leise)}
+.holen em{display:inline-flex;align-items:center;min-height:54px;padding:0 26px;border-radius:8px;background:var(--text);color:var(--grund);font-style:normal;font-weight:650;font-size:1.0625rem;white-space:nowrap}
+.holen a:hover{background:var(--flaeche)}
+.holen a:hover em{background:var(--akzent)}
+.holen a:focus-visible{outline-offset:-6px}
+.holen-mehr{padding:28px var(--rand) clamp(40px,6vw,96px);color:var(--leise);line-height:1.9}
+.holen-mehr a{color:var(--akzent);text-decoration-thickness:1px;text-underline-offset:.25em;padding-block:8px}
+
+/* Neuigkeiten: Jede Version ist ein Knoten am Faden. */
+.versionen{padding-top:0}
+.versionen section{position:relative;display:grid;grid-template-columns:15rem minmax(0,40rem);gap:20px clamp(40px,7vw,112px);align-items:start}
+.versionen section+section{margin-top:clamp(56px,6.5vw,96px)}
+.versionen section::before{content:"";position:absolute;left:calc(var(--f) - var(--rl) - 5px);top:clamp(12px,1.7vw,24px);width:10px;height:10px;border-radius:50%;background:var(--text)}
+.versionen .am-faden::before{top:clamp(17px,2vw,29px)}
+.versionen h2{color:var(--text);font-size:clamp(2.2rem,4vw,3.75rem);font-variant-numeric:tabular-nums;white-space:nowrap}
+.versionen section>div:first-child{position:sticky;top:24px;color:var(--leise)}
+.versionen section>div:first-child p{margin-top:8px}
+.versionen section>div:first-child a{display:inline-flex;align-items:center;min-height:44px;margin-top:-8px;color:var(--akzent);text-underline-offset:.25em;text-decoration-thickness:1px}
+.versionen .prosa{padding-top:clamp(4px,.7vw,12px)}
+
+/* Blog */
+.artikel-liste{padding-inline:var(--rand)}
+.artikel-liste li{position:relative;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:12px clamp(32px,6vw,104px);padding:clamp(28px,3.4vw,52px) 0;border-top:1px solid var(--linie)}
+.artikel-liste h2{font-size:clamp(1.8rem,3.8vw,3.5rem);line-height:1.02;grid-row:span 2}
+.artikel-liste a{text-decoration:none}
+.artikel-liste a::after{content:"";position:absolute;inset:0}
+.artikel-liste li:hover a{color:var(--akzent)}
+.artikel-liste p{font-size:var(--lese);line-height:1.45;color:var(--leise)}
+.artikel-liste time,.zurueck{font-size:.9688rem;color:var(--leise)}
+.zurueck{margin-bottom:20px}
+.zurueck a{color:var(--akzent);padding-block:12px;text-underline-offset:.25em;text-decoration-thickness:1px}
+.weiterlesen{margin-top:var(--luft)}
+.weiterlesen .artikel-liste h2{font-size:clamp(1.5rem,2.4vw,2.25rem)}
+
+/* Rückmeldung */
+.aufgaben,.rueck{--rl:var(--rand)}
+.aufgaben{padding-top:0;padding-bottom:var(--luft)}
+.aufgaben .gross{margin-top:24px}.aufgaben h2{font-size:clamp(2rem,3.6vw,3.2rem)}
+.aufgaben ol{columns:2;column-gap:clamp(40px,6vw,104px);margin:clamp(28px,3vw,44px) 0;list-style:decimal;padding-left:1.4em}
+.aufgaben li{break-inside:avoid;padding:0 0 22px 8px;font-size:clamp(1.125rem,1.6vw,1.5rem);line-height:1.35;letter-spacing:-.01em}
+.aufgaben li::marker{color:var(--akzent);font-weight:650}
+.rueck{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:40px clamp(40px,6vw,104px);align-items:start}
+.rueck>div>p{margin-top:24px;font-size:var(--lese);line-height:1.5;color:var(--leise)}
+.rueck>.randnotiz{grid-column:2}
+.form-error{display:none;margin-top:24px;padding:14px 18px;border:1.5px solid #ffb38a;border-radius:8px}
+.form-error:target{display:block}
+.rueck .form-error p{margin:0;font-size:1.0625rem;color:var(--text)}
+.feedback-form{display:grid;gap:26px}
+.feedback-form .field{display:grid;gap:8px}
+.feedback-form :is(label,legend){font-weight:650}
+.feedback-form fieldset{display:grid;gap:8px;margin:0;padding:0;border:0}
+.choices{display:flex;flex-wrap:wrap;gap:0 28px}
+.feedback-form .choice{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding-block:10px;font-weight:400}
+.feedback-form :is(input[type=text],input[type=email],textarea){width:100%;min-height:50px;padding:12px 14px;border:1px solid #7288a8;border-radius:8px;background:var(--grund);color:var(--text);font:inherit}
+.feedback-form textarea{resize:vertical}
+.feedback-form :is(input[type=radio],input[type=checkbox]){flex:none;width:20px;height:20px;margin:3px 0 0;accent-color:var(--akzent)}
+.feedback-form :is(input,textarea):focus-visible{outline:2px solid var(--akzent);outline-offset:2px}
+.hint{font-size:.9375rem;color:var(--leise)}
+.feedback-form .knopf{justify-self:start}
+.feedback-form a{color:var(--akzent);text-underline-offset:.22em}
+.form-trap{position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden}
+.wegweiser{padding:clamp(40px,5vw,72px) var(--rand) var(--luft);line-height:1.9;color:var(--leise)}
+.wegweiser a{color:var(--akzent);padding-block:8px;text-decoration-thickness:1px;text-underline-offset:.25em}
+.lese:has(.wegweiser){padding-bottom:0}
+
+/* Eine Seite, ein Satz: 404 und Danke. Die Spinne hängt am Faden von oben. */
+.allein{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:max(520px,calc(100svh - 330px));padding:40px var(--rand) 80px}
+.allein h1{max-width:7.5em}
+.allein .gross{margin-top:28px;max-width:26em}
+.allein .taten{margin-top:32px}
+.haengt{position:absolute;right:16vw;top:0;width:clamp(120px,17vw,240px)}
+.haengt::before{content:"";position:absolute;left:calc(50% - .75px);top:0;height:24svh;width:1.5px;background:var(--faden)}
+.haengt svg{position:relative;display:block;width:100%;height:auto;margin-top:22svh}
+.kopf:has(+main.allein){border-bottom:1px solid var(--linie)}
+@media(prefers-reduced-motion:no-preference){
+.haengt{transform-origin:50% 0;animation:pendeln 5s ease-in-out infinite alternate}
+@keyframes pendeln{from{transform:rotate(-1.6deg)}to{transform:rotate(1.6deg)}}
+}
+
+@media(max-width:1023px){
+.nachschlagen,.versionen section{grid-template-columns:minmax(0,1fr)}
+.inhalt{position:static;max-height:none;padding-bottom:16px}
+.inhalt ul{columns:2;column-gap:32px}
+.inhalt a{min-height:44px;border:0;padding-left:0;color:var(--akzent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.25em}
+.versionen section>div:first-child{position:static;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 20px}
+.versionen section>div:first-child h2{width:100%}
+}
+@media(max-width:899px){
+.funktionen figcaption::after{display:none}
+.funktionen figcaption{padding-right:0}
+.erklaert,.rueck,.artikel-liste li{grid-template-columns:minmax(0,1fr)}
+.rueck>.randnotiz{grid-column:1}
+.artikel-liste h2{grid-row:auto}
+.aufgaben ol{columns:1}
+.erklaert>div{order:-1}
+.holen a{grid-template-columns:minmax(0,1fr) auto;padding-block:26px}
+.holen b{font-size:clamp(2.4rem,11vw,5rem)}
+.holen span{grid-row:2;grid-column:1/-1;font-size:1.0625rem}
+.haengt{right:var(--rand);width:112px}
+.haengt::before{height:64px}.haengt svg{margin-top:56px}
+.allein{padding-top:180px}
+/* Tabellen mit drei Spalten Text werden zu Einträgen untereinander. */
+.am-faden>.tafel:not(.gross-zahlen) :is(table,tbody,tr,th,td){display:block;width:auto}
+.am-faden>.tafel:not(.gross-zahlen) thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.am-faden>.tafel:not(.gross-zahlen) tr{padding:16px 0;border-top:1px solid var(--linie)}
+.am-faden>.tafel:not(.gross-zahlen) tbody :is(td,th){padding:3px 0;border:0;width:auto}
+}
+@media(max-width:479px){.inhalt ul{columns:1}.prosa pre{font-size:.8438rem;padding:14px 16px}}
+@media(forced-colors:active){.form-error,.holen em{border:1px solid CanvasText}}
+.am-faden>h2+pre{margin-top:clamp(28px,3vw,44px)}
+
+/* Funktionen, kurze Fassung: Text und Beleg nebeneinander */
+.funktionen~*{--luft:clamp(72px,6.8vw,100px)}
+@media(max-width:899px){.funktionen~* .paar>.tafel{order:1}}
+.funktionen~* h2{font-size:clamp(2.2rem,3.9vw,3.6rem)}
+.funktionen~* .paar{align-items:start}
+.funktionen~* .paar .gross{margin-top:24px}
+.funktionen~* .paar>div>.gross:first-child{margin-top:0}
+.paar pre{margin:0 0 14px}
+.am-faden.paar>.tafel{margin:10px 0 0}
+.funktionen~.flaeche{padding-block:clamp(56px,5.4vw,80px)}
+.flaeche .ki.halb{margin-top:clamp(48px,4.6vw,68px);padding-top:clamp(48px,4.6vw,68px)}
+.ki.halb .randnotiz{margin-bottom:0}
+.funktionen~* .sql{padding:0;border:0;background:none;font-size:clamp(.9375rem,1.25vw,1.125rem);color:var(--leise)}
+.funktionen~.schluss h2{font-size:var(--gross)}
+
+/* Verzeichnis auf dem Telefon: eine Leiste, die mitläuft. Vor dem Skript ist ihr Platz schon frei, damit nichts springt. */
+@media(max-width:899px) and (scripting:enabled){.inhalt:not(.leiste){height:45px;overflow:hidden;visibility:hidden}}
+@media(max-width:899px){
+html:has(.inhalt){scroll-padding-top:64px}
+.leiste{position:sticky;top:0;z-index:5;max-height:none;overflow:visible;margin-inline:calc(var(--rand) * -1);padding:0;background:var(--grund);border-block:1px solid var(--linie)}
+.leiste button{display:flex;align-items:center;gap:14px;width:100%;min-height:44px;padding:0 var(--rand);border:0;background:none;color:var(--text);font-weight:600;font-size:1rem;text-align:left;cursor:pointer}
+.leiste button span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:400;font-size:.9375rem;color:var(--leise)}
+.leiste button::after{content:"";flex:none;width:8px;height:8px;margin-top:-4px;border:solid var(--akzent);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.leiste button[aria-expanded=true]::after{margin-top:5px;transform:rotate(-135deg)}
+.leiste button:focus-visible{outline-offset:-3px}
+.leiste ul{display:none}
+.leiste button[aria-expanded=true]+ul{display:block;position:absolute;inset:100% 0 auto;max-height:calc(100svh - 45px);overflow-y:auto;overscroll-behavior:contain;padding:8px var(--rand) 20px;background:var(--flaeche);border-bottom:1px solid var(--linie)}
+.leiste a{text-decoration:none;color:var(--text)}
+.leiste a[aria-current]{color:var(--akzent)}
+}
+
+/* Ältere Versionen: eine Zeile, aufklappbar */
+.aeltere{margin-top:clamp(56px,6.5vw,96px)}
+.versionen .aeltere section{display:block;border-top:1px solid var(--linie)}
+.versionen .aeltere section+section{margin-top:0}
+.versionen .aeltere section::before{top:37px}
+.versionen .aeltere h2{font-size:clamp(1.6rem,2.4vw,2.25rem);min-width:min(15rem,50vw)}
+.versionen summary{display:flex;align-items:center;gap:8px clamp(40px,7vw,112px);min-height:84px;list-style:none;cursor:pointer;color:var(--leise)}
+.versionen summary::-webkit-details-marker{display:none}
+.versionen summary::after{content:"";flex:none;width:10px;height:10px;margin:-6px 6px 0 auto;border:solid var(--akzent);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.versionen [open]>summary::after{margin-top:6px;transform:rotate(-135deg)}
+.versionen summary:hover h2{color:var(--akzent)}
+.versionen summary:focus-visible{outline:2px solid var(--akzent);outline-offset:-2px;border-radius:4px}
+.versionen .alt{max-width:calc(40rem + 15rem + clamp(40px,7vw,112px));padding:0 0 56px calc(15rem + clamp(40px,7vw,112px))}
+.versionen .alt>p a{display:inline-flex;align-items:center;min-height:44px;color:var(--akzent);text-underline-offset:.25em;text-decoration-thickness:1px}
+@media(max-width:1023px){.versionen .alt{padding-left:0}}
+@media(max-width:479px){.versionen summary{gap:16px}.versionen .aeltere h2{min-width:0}}
+.recht .lese-kopf p{margin-top:1.1rem}
+.funktionen~* .im-text figcaption{max-width:none}
+.funktionen~* .paar>div>.im-text{margin-top:32px}
+@media(max-width:899px){.funktionen~* .paar>.im-text{order:1}}
