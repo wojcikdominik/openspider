@@ -264,7 +264,11 @@ async fn redaction_applies_to_the_tester() {
     let mock = Mock::start().await;
     let mut env = env4(&mock, &[]);
     env.redaction = RedactionSettings::default();
-    let private = ["max@example.com", "+49 30 1234567", "DE89370400440532013000"];
+    let private = [
+        "max@example.com",
+        "+49 30 1234567",
+        "DE89370400440532013000",
+    ];
     let mut ps = vec![text_page(
         1,
         "Kontakt max@example.com, +49 30 1234567, DE89370400440532013000.",
