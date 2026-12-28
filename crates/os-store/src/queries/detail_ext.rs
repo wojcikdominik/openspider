@@ -81,12 +81,13 @@ pub fn screenshot_tile(
         )
         .optional()?)
 }
-pub fn image_address(conn: &Connection, id: i64) -> Result<Option<String>, StoreError> {
+/// Adresse einer Bildzeile und ob sie intern ist.
+pub fn image_address(conn: &Connection, id: i64) -> Result<Option<(String, bool)>, StoreError> {
     Ok(conn
         .query_row(
-            "SELECT url FROM urls WHERE id=?1 AND content_class='Images'",
+            "SELECT url, is_internal FROM urls WHERE id=?1 AND content_class='Images'",
             [id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?)
 }
