@@ -1,12 +1,15 @@
 //! Prompt-Tester (04 INTEG-170) gegen den ai-mock.
 mod prompts_support;
 
+use os_ai::catalog::AvailableModel;
 use os_ai::decisions::exec::RunControl;
+use os_ai::provider::Capabilities;
 use os_ai::run::RunEnv;
 use os_ai::tasks::prompts::tester::{run, PromptTest, PromptTestResult};
 use os_model::budget::{BudgetLimits, CrawlBudgetLedger, MicroUsd};
 use os_model::CrawlConfig;
-use prompts_support::cs::rs::d01::{MESSAGES, RESPONSES};
+use prompts_support::cs::rs::d01::{self, MESSAGES, RESPONSES};
+use prompts_support::cs::{self, Names};
 use prompts_support::*;
 use serde_json::json;
 
@@ -98,6 +101,50 @@ async fn every_category_shows_its_own_input() {
     let sent = &b.mock.bodies(MESSAGES)[0]["messages"][0]["content"];
     assert_eq!(sent[0]["text"], r.input[0].as_str());
     assert_eq!(sent[1]["text"], r.input[1].as_str());
+}
+
+// spec: INTEG-170
+// Ollama und eigene Endpunkte bekommen einen zusammengesetzten Text; der Tester zeigt genau diesen.
+#[tokio::test]
+async fn a_joined_text_is_shown_as_the_one_text_that_was_sent() {
+    let b = Bench::new(three()).await;
+    let joined = "Beschreibe:\n\nText eins";
+    let mut env = b.env();
+    env.providers.ollama = true;
+    let local = AvailableModel {
+        model: d01::model(
+            "ollama",
+            "llama",
+            "chat-completions",
+            Capabilities {
+                local: true,
+                ..d01::caps(false, false, false)
+            },
+        ),
+        max_output_tokens: None,
+    };
+    env.provider_states = d01::providers(&["ollama"], vec![local]);
+    let ollama = json!({"provider": "ollama", "model": "llama"});
+    let cfg = config(&[prompt("o", ollama)]);
+    let r = test_with(&b, &env, &cfg, 1, &ledger(500_000)).await;
+    assert_eq!(r.status, "Success");
+    let requests = b.mock.mock.requests();
+    let sent = requests.iter().find(|r| r.path.ends_with("/api/chat"));
+    let sent = body(sent.unwrap());
+    assert_eq!(r.input, [joined]);
+    assert_eq!(sent["messages"][0]["content"], r.input[0].as_str());
+
+    let models = vec![cs::model("full", os_model::config::StructuredMode::None)];
+    let endpoint = cs::endpoint("test", &cs::base(&b.mock, "compat.mock.test"), models);
+    let keys = cs::keys();
+    let env = cs::env(&b.mock, &["openai"], &[endpoint], &keys, Names::mock());
+    let own = json!({"provider": "custom:test", "model": "full"});
+    let cfg = config(&[prompt("c", own)]);
+    let r = test_with(&b, &env, &cfg, 1, &ledger(500_000)).await;
+    assert_eq!(r.status, "Success");
+    let sent = body(&cs::compat(&b.mock)[0]);
+    assert_eq!(r.input, [joined]);
+    assert_eq!(sent["messages"][0]["content"], r.input[0].as_str());
 }
 
 // spec: INTEG-170

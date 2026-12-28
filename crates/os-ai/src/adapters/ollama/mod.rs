@@ -603,7 +603,7 @@ impl OllamaAdapter {
         }
         let mut user = Map::new();
         user.insert("role".into(), json!("user"));
-        user.insert("content".into(), json!(text.join("\n\n")));
+        user.insert("content".into(), json!(user_text(&text)));
         if !images.is_empty() {
             user.insert("images".into(), json!(images));
         }
@@ -922,6 +922,11 @@ impl OllamaAdapter {
             duration_ms: elapsed_ms(started),
         })
     }
+}
+
+/// Text der Benutzernachricht: Ollama nimmt je Nachricht nur einen Text an. Auch der Prompt-Tester zeigt ihn (INTEG-170).
+pub(crate) fn user_text(texts: &[String]) -> String {
+    texts.join("\n\n")
 }
 
 /// Fehlercode-Markierung eines wegen des Merkers nicht gesendeten Eintrags (nur intern zwischen Versuch und

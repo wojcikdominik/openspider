@@ -31,9 +31,9 @@ use super::images::Pictures;
 use super::input::{self, Composed};
 use super::{active_prompts, endpoint_of, model_of, moderation, task_of, PromptModel};
 use super::{PromptNotice, SELECT_PREFIX};
-use crate::adapters::custom::CustomEmbeddings;
-use crate::adapters::extra;
+use crate::adapters::custom::{self, CustomEmbeddings};
 use crate::adapters::openrouter::OpenRouterModel;
+use crate::adapters::{extra, ollama};
 use crate::cache::{canonical_json, input_hash, CacheKey, CacheKeyInput};
 use crate::catalog::reasoning::CHAT_PROMPT_ANSWER_TOKENS;
 use crate::catalog::{chat_prompt_max_tokens, AnswerTokens};
@@ -46,6 +46,7 @@ use crate::cost::{
     cache_hit_record, detailed_request_record, raw_output_tokens, reservation_for, LogContext,
     OutcomeDetails, PriceBasis, PriceSource, Rates,
 };
+use crate::custom::is_custom;
 use crate::decisions::exec::{
     Confirmation, ControlState, ImageReload, ImageStats, RunControl, RunEnd, Selection,
 };
@@ -224,6 +225,16 @@ impl Planned {
             }
             _ => 0,
         }
+    }
+
+    /// Texte der Benutzernachricht, so aufgeteilt, wie der Adapter des Anbieters sie sendet (INTEG-170).
+    fn sent_texts(&self, parts: &[String]) -> Vec<String> {
+        let joined = match self.def.provider.as_str() {
+            "ollama" => Some(ollama::user_text(parts)),
+            p if is_custom(p) => custom::user_text(parts, self.takes_image()),
+            _ => None,
+        };
+        joined.map_or_else(|| parts.to_vec(), |text| vec![text])
     }
 
     pub(super) fn takes_image(&self) -> bool {
@@ -1259,7 +1270,7 @@ impl<'a> Session<'a> {
         };
         let p = &self.prompts[0];
         let parts = input.as_ref().map(|input| match p.category {
-            PromptCategory::Chat => input.parts.clone(),
+            PromptCategory::Chat => p.sent_texts(&input.parts),
             PromptCategory::Moderation => vec![input.text()],
             PromptCategory::Embeddings => vec![p.context.wrap(&input.text())],
         });
