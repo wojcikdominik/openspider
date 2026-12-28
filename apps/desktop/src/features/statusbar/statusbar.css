@@ -47,3 +47,6 @@
 @media (max-width: 1400px) { .os-status-scroll { gap: var(--os-space-8); } }
 .os-app-status > .os-menu-availability { flex: 0 1000 auto; min-width: var(--os-size-60); margin-inline: var(--os-space-8); }
 .os-app-status > .os-menu-availability > summary { overflow: hidden; text-overflow: ellipsis; }
+/* Next to give way: the labels of „Remaining“, „Threads“ and „Crawl file“ (the grid's smallest width keeps the value). */
+.os-status-scroll > .os-status-yield { display: grid; grid-template-columns: minmax(var(--os-size-24), auto) max-content; }
+.os-status-yield > span { overflow: hidden; text-overflow: ellipsis; white-space: pre; }

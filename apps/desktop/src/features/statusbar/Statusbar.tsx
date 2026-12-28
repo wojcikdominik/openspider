@@ -94,6 +94,15 @@ function ThrottleHint({ hosts }: { hosts: string[] }) {
   </span>;
 }
 
+/**
+ * UI-013: every field stays in the bar, but these three give way when the space gets tight (narrow window, wide system
+ * font): the label is shortened with an ellipsis, the value stays readable and the tooltip holds the full text.
+ */
+function YieldingField({ text }: { text: string }) {
+  const cut = text.lastIndexOf(": ") + 1;
+  return <span className="os-status-yield" title={text}><span>{text.slice(0, cut)}</span><span>{text.slice(cut)}</span></span>;
+}
+
 /** UI-013: text of the crawl phase; CRAWL-130: „Finishing crawl“ instead of „Running“ once that phase has lasted 1 s. */
 export function crawlPhaseText(t: (key: string) => string, crawl: SessionState["crawl"], finishingShown: boolean): string {
   return t(finishingShown && isFinishing(crawl) ? "status-finishing" : `status-${crawl?.phase ?? "idle"}`);
@@ -138,14 +147,14 @@ export function Statusbar() {
     <span>{t("status-rate", { value: f.decimal(c?.rate ?? 0) })}</span>
     <span>{t("status-average", { value: f.decimal(c?.avgRate ?? 0) })}</span>
     <span>{t("status-count", { done: f.integer(c?.crawled ?? 0), total: f.integer((c?.crawled ?? 0) + (c?.queued ?? 0)), percent: c?.percent ?? 0 })}</span>
-    <span>{t("status-queued", { value: f.integer(c?.queued ?? 0) })}</span>
+    <YieldingField text={t("status-queued", { value: f.integer(c?.queued ?? 0) })} />
     <span>{t("status-eta", { value: c?.etaS == null || isFinishing(c) ? unknown : f.duration(c.etaS) })}</span>
-    <span>{t("status-threads", { value: c?.activeThreads ?? 0 })}</span>
+    <YieldingField text={t("status-threads", { value: c?.activeThreads ?? 0 })} />
     <span className={c?.memoryStage === "paused" ? "os-status-danger" : c?.memoryStage === "warning" ? "os-status-warning" : undefined}>
       {t("status-memory", { used: memory(c?.memoryUsedBytes), limit: memory(c?.memoryLimitBytes) })}
       {c?.memoryStage && c.memoryStage !== "normal" && ` (${t(`status-memory-${c.memoryStage}`)})`}
     </span>
-    <span>{t("status-file", { value: memory(c?.fileBytes) })}</span>
+    <YieldingField text={t("status-file", { value: memory(c?.fileBytes) })} />
     </div>
     <McpMenu>
       {mcp?.kind === "connected" ? t(mcp.clients === 1 ? "status-mcp-client" : "status-mcp-clients", { count: mcp.clients }) : mcp?.kind === "ready" ? t("status-mcp-ready", { port: mcp.port }) : t("status-mcp-off")}
