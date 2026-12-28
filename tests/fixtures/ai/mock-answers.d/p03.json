@@ -1,3 +1,15 @@
 {
-  "p03-intent": {"default": "transactional"}
+  "p03-intent": {
+    "default": "transactional"
+  },
+  "p03-snippet-page": {
+    "default": {
+      "sentiment": "neutral",
+      "intent": "informational",
+      "language": "en"
+    }
+  },
+  "p03-snippet-image": {
+    "default": "A green square."
+  }
 }
