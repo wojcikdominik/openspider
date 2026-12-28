@@ -239,17 +239,24 @@ jobs:
           # übrigen Budgets bleiben hart, verbindlich ist der strenge Lauf je Kandidat (docs/release/checkliste-release.md).
           # linux-webkit lief ungeteilt mit 701 Tests in das Schritt-Limit von 50 min, deshalb wie macOS zwei Shards
           # (wie ui-e2e.yml). Das Perf-Projekt läuft seit 30.11.2026 im eigenen Job `linux-webkit-zeitbudget`.
+          # Seit 28.12.2026 drei statt zwei Teile: Teil 2 brauchte 34–55 min und lief in das 60-min-Limit (Lauf 52194467684).
           - name: linux-webkit-1
             os: ubuntu-latest
             projects: webkit
             browsers: webkit
-            shard: 1/2
+            shard: 1/3
             fps_advisory: true
           - name: linux-webkit-2
             os: ubuntu-latest
             projects: webkit
             browsers: webkit
-            shard: 2/2
+            shard: 2/3
+            fps_advisory: true
+          - name: linux-webkit-3
+            os: ubuntu-latest
+            projects: webkit
+            browsers: webkit
+            shard: 3/3
             fps_advisory: true
           # Zeitbudget-Spur (fix-budget-lane, wie ui-e2e.yml): je Engine und Plattform ein eigener Job mit dem Projekt
           # `<engine>-perf` (Tag `@zeitbudget`), ein Worker, ohne parallele Last; liefert playwright-m2-perf.xml.

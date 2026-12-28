@@ -107,17 +107,24 @@ jobs:
             shard: 2/2
             timeout: 60
           # linux-webkit überschritt mit 566 Specs das Schritt-Limit von 50 min (Lauf 42309492668), deshalb wie macOS zwei Shards.
+          # Seit 28.12.2026 drei statt zwei Teile: Teil 2 brauchte 34–55 min und lief in das 60-min-Limit (Lauf 52194467684).
           - name: linux-webkit-1
             os: ubuntu-latest
             projects: webkit
             browsers: webkit
-            shard: 1/2
+            shard: 1/3
             timeout: 60
           - name: linux-webkit-2
             os: ubuntu-latest
             projects: webkit
             browsers: webkit
-            shard: 2/2
+            shard: 2/3
+            timeout: 60
+          - name: linux-webkit-3
+            os: ubuntu-latest
+            projects: webkit
+            browsers: webkit
+            shard: 3/3
             timeout: 60
           # Zeitbudget-Spur (fix-budget-lane, Entscheidung des Nutzers vom 30.11.2026): je Engine und Plattform ein eigener Job ohne
           # parallele Last. Er führt das Projekt `<engine>-perf` aus (alle Tests mit Tag `@zeitbudget`: UI-146, die Lag-Prüfungen
