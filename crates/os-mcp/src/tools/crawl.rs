@@ -2,7 +2,8 @@
 use super::common::{internal, open_crawl, opt_str, reject_unknown};
 use crate::{Tool, ToolClass, ToolContext, ToolError, ToolOutput};
 use os_engine::CrawlSource;
-use os_model::CrawlConfig;
+use os_model::{CrawlConfig, CrawlState};
+use os_store::control::{self, ControlError, Request};
 use serde_json::{json, Value};
 
 /// Engine-backed crawl operation.
