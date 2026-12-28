@@ -1960,6 +1960,14 @@
           "default": "crlf",
           "description": "Zeilenende in CSV-Dateien."
         },
+        "markdown": {
+          "$ref": "#/$defs/MarkdownExportConfig",
+          "default": {
+            "content_area": true,
+            "front_matter": true
+          },
+          "description": "Bulk-Export „Web: All Page Markdown“ (OUT-289)."
+        },
         "show_credentials": {
           "default": false,
           "description": "Zugangsdaten in Request-Header-Exporten anzeigen (OUT-048, Standard aus).",
@@ -3125,6 +3133,22 @@
           "default": "",
           "description": "Ersetzung mit `$1`-Gruppen.",
           "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "MarkdownExportConfig": {
+      "description": "Seiten als Markdown (OUT-289).",
+      "properties": {
+        "content_area": {
+          "default": true,
+          "description": "Nur den Inhaltsbereich (ONPAGE-140) statt des ganzen `<body>` umwandeln.",
+          "type": "boolean"
+        },
+        "front_matter": {
+          "default": true,
+          "description": "Kopfdaten (Adresse, Titel, Status, Zeitpunkt, Quelle) als YAML-Block voranstellen.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -5593,6 +5617,10 @@
       "default": {
         "inlinks_for_all_filters": true,
         "line_ending": "crlf",
+        "markdown": {
+          "content_area": true,
+          "front_matter": true
+        },
         "show_credentials": false,
         "utf8_bom": true
       },
