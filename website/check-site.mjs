@@ -38,7 +38,7 @@ function checkExternal(ref,file,isLink=false){
 // Dynamic endpoints served by the web server (website/api), not by static files; forms must POST to them.
 const formEndpoints=new Set(['/api/feedback']);
 // Same-origin progressive enhancement only; every page must work without these scripts.
-const allowedScripts=new Set(['/assets/beta-feedback.js','/assets/netz.js','/assets/zeitachse.js']);
+const allowedScripts=new Set(['/assets/beta-feedback.js','/assets/netz.js','/assets/faden.js','/assets/zeitachse.js']);
 // The current stable version has one source: website/changelog/releases.json. build-changelog.py writes it into every
 // element with data-release; any other text that calls a version "current" must not contradict it.
 const {releases}=JSON.parse(await readFile(new URL('./changelog/releases.json',import.meta.url),'utf8'));
@@ -91,6 +91,10 @@ for(const [file,text] of texts){
     if(title.length!==1||!title[0][1].trim())fail(file,'expected one nonempty title');
     else if(titles.has(title[0][1]))fail(file,'duplicate title');else titles.add(title[0][1]);
     if(ds.length!==1)fail(file,'expected one description');else if(descriptions.has(ds[0].content))fail(file,'duplicate description');else descriptions.add(ds[0].content);
+    // OpenSpider reports descriptions over 155 characters; our own pages must pass.
+    if(ds[0]){const n=[...ds[0].content.replace(/&quot;/g,'"').replace(/&(?:amp|lt|gt|#39);/g,'x')].length;if(n>155)fail(file,`description has ${n} characters, limit is 155`);}
+    // A strict Content-Security-Policy (no 'unsafe-inline') must be enough.
+    if(ts.some(t=>t.name==='style'||t.a.style!==undefined||Object.keys(t.a).some(k=>/^on[a-z]+$/.test(k))))fail(file,'inline style or event handler');
     const canon=ts.filter(t=>t.name==='link'&&t.a.rel==='canonical');
     if(canon.length!==1||canon[0].a.href!==pageURL(file))fail(file,'canonical must match page URL');
     if(ts.filter(t=>t.name==='h1').length!==1)fail(file,'expected exactly one h1');
