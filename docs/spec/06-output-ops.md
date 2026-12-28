@@ -3091,6 +3091,11 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - **Weiterhin nicht steuerbar** aus der App: Stoppen (für geplante Läufe bleibt „Abbrechen“), Threads, Konfiguration.
   - Das erste SIGINT eines CLI-Laufs pausiert und beendet weiterhin den Prozess (CRAWL-126, OUT-206); der Steuerkanal ändert daran nichts.
 - **Ausgabe:** Schaltflächen „Pausieren“/„Fortsetzen“ für fremde Crawls in der Crawl-Verwaltung (OUT-228), in der Kopfleiste eines geöffneten fremden Crawls (UI-003) und in der Aufgabenliste; Tooltip bei nicht erreichbarem Besitzer „Besitzerprozess nicht erreichbar – Steuerung nicht möglich“. CLI-Lauf: Zeile auf stderr bei Pause und Fortsetzen; `--progress json` (OUT-205) meldet die Phase `paused`.
+- **Klarstellung 29.12.2026 (Festlegung des Orchestrators):**
+  - Zeit in der Pause zählt nicht zur „Max. Laufzeit (h)“ einer Aufgabe (OUT-171); dafür gibt es die eigene Pause-Höchstdauer.
+  - Ein MCP-Server über STDIO hat keine Pause-Höchstdauer: Er endet mit seinem Client, der Crawl bleibt dann ein gewöhnlicher pausierter Crawl.
+  - Umbenennen eines laufenden oder wartenden Crawls ist auf der Kommandozeile erlaubt (OUT-287), in der App bleibt es wie bisher gesperrt.
+  - Wartet ein Crawl nur wegen pausierter Hosts (CRAWL-149, Zustand `Paused` ohne angehaltene Engine), hebt „Fortsetzen“ aus einem anderen Prozess alle Host-Pausen auf.
 - **Akzeptanzkriterien:**
   - [ ] CLI-Crawl von `out-basic-site` (verlangsamt), App „Pausieren“: Innerhalb von 3 s startet keine neue Anfrage (Request-Log), die Verwaltung zeigt `Paused` mit Zusatz, der Prozess läuft weiter, `owner_pid` ist gesetzt.
   - [ ] „Fortsetzen“: Der Prozess crawlt zu Ende, erzeugt die angeforderten Exporte und endet mit Exit-Code 0; URL-Menge, Statuscodes und Tiefen sind identisch mit einem ununterbrochenen Lauf.
