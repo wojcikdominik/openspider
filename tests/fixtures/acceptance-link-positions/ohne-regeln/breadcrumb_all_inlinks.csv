@@ -1,0 +1,6 @@
+﻿Type,Source,Destination,Size (Bytes),Alt Text,Anchor,Status Code,Status,Follow,Target,Rel,Path Type,Link Path,Link Position,Link Origin
+JavaScript,{BASE}/breadcrumb.html,{BASE}/header.js,19,,,200,OK,True,,,Root-Relative,//head/script[1],Head,HTML
+Hyperlink,{BASE}/breadcrumb.html,{BASE}/target,89,,Breadcrumb,200,OK,True,,,Root-Relative,/html[1]/body[1]/ol[1][@class='breadcrumb']/li[1]/a[1],Content,HTML
+Hyperlink,{BASE}/breadcrumb.html,{BASE}/target,89,,Zweiter Breadcrumb,200,OK,True,,,Root-Relative,/html[1]/body[1]/ol[1][@class='breadcrumb']/li[2]/a[1],Content,HTML
+Hyperlink,{BASE}/breadcrumb.html,{BASE}/target,89,,Content,200,OK,True,,,Root-Relative,/html[1]/body[1]/main[1]/a[1],Content,HTML
+Hyperlink,{BASE}/breadcrumb.html,{BASE}/target,89,,Überlappende Regeln,200,OK,True,,,Root-Relative,/html[1]/body[1]/nav[1][@class='breadcrumb mega-menu']/a[1],Navigation,HTML
