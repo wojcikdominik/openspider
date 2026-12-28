@@ -13,6 +13,7 @@ use os_model::ai::AiStatus;
 use serde::{Deserialize, Serialize};
 
 use super::format::{QuestionDef, Subject};
+use crate::adapters::ollama::cloud::OllamaCloud;
 use crate::adapters::ollama::PROVIDER_ID as OLLAMA;
 use crate::adapters::openai_decisions::DEFAULT_MODEL as DECISIONS_MODEL;
 use crate::adapters::openai_responses::PROVIDER_ID as OPENAI;
@@ -97,10 +98,11 @@ impl RoutingPolicy {
         self.local_only || self.eu_only
     }
 
-    /// Darf ein Request an dieses Modell gehen?
+    /// Darf ein Request an dieses Modell gehen? Ein Ollama-Modell in der Cloud ist weder lokal noch mit einer EU-Zusage
+    /// belegt (AI-019, Nachtrag 28.12.2026).
     pub fn allows(self, model: &crate::provider::Model) -> bool {
         use crate::provider::CapabilitySource;
-        let local = model.capabilities.local;
+        let local = model.capabilities.local && OllamaCloud::of(model).is_none();
         (!self.local_only || local)
             && (!self.eu_only
                 || local
@@ -149,7 +151,15 @@ pub fn plan_with_policy(
         })
     };
     // Nur Ollama hat eine Liste, die unter einer Richtlinie fehlen kann.
-    let unlisted = (policy.local_only || candidates.iter().any(|c| c.provider == OLLAMA))
+    // Ein Cloud-Modell ist am Namen erkennbar und auch ohne Liste unzulässig.
+    let list_matters = candidates
+        .iter()
+        .any(|c| c.provider == OLLAMA && OllamaCloud::named(OLLAMA, &c.model).is_none());
+    let only_cloud = !candidates.is_empty()
+        && candidates
+            .iter()
+            .all(|c| OllamaCloud::named(&c.provider, &c.model).is_some());
+    let unlisted = (list_matters || policy.local_only && !only_cloud)
         .then(|| defaults.list_error(OLLAMA).cloned())
         .flatten()
         .unwrap_or(AiStatus::SkippedPolicy);
@@ -277,12 +287,20 @@ pub fn route(
             settings.model = Some(model.clone());
             settings.fallback = Vec::new();
             if ctx.policy.restricted() {
-                let known = ctx.providers.get(&model.provider).is_some_and(|s| {
-                    s.models
-                        .iter()
-                        .any(|m| model.matches(&m.model) && ctx.policy.allows(&m.model))
-                });
-                if !known && !(ctx.policy.local_only && model.provider == OLLAMA) {
+                let listed = ctx
+                    .providers
+                    .get(&model.provider)
+                    .and_then(|s| s.models.iter().find(|m| model.matches(&m.model)));
+                let allowed = match listed {
+                    Some(m) => ctx.policy.allows(&m.model),
+                    // Ohne Liste nennt `plan_task` den Grund ihres Fehlens.
+                    None => {
+                        ctx.policy.local_only
+                            && model.provider == OLLAMA
+                            && OllamaCloud::named(OLLAMA, &model.model).is_none()
+                    }
+                };
+                if !allowed {
                     return Err(AiStatus::SkippedPolicy);
                 }
             }

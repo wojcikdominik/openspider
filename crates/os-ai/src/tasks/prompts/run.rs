@@ -29,6 +29,7 @@ use super::input::{self, Composed};
 use super::{active_prompts, endpoint_of, model_of, moderation, task_of, PromptModel};
 use super::{PromptNotice, SELECT_PREFIX};
 use crate::adapters::custom::CustomEmbeddings;
+use crate::adapters::ollama::cloud;
 use crate::adapters::openrouter::OpenRouterModel;
 use crate::cache::{canonical_json, input_hash, CacheKey, CacheKeyInput};
 use crate::catalog::reasoning::CHAT_PROMPT_ANSWER_TOKENS;
@@ -52,7 +53,7 @@ use crate::embeddings::{
     RequestGate,
 };
 use crate::policy::{guard, ConsentKey, FieldSet};
-use crate::provider::{AiProvider, Capabilities, Input, Outcome, ReasoningLevel, Request};
+use crate::provider::{AiProvider, Capabilities, Input, Model, Outcome, ReasoningLevel, Request};
 use crate::run::job::{self, JobConfirmation, JobError, RunNotice, Tools};
 use crate::run::{AdapterSet, RunEnv};
 use crate::run_owner::RunOwner;
@@ -128,6 +129,7 @@ impl Price {
         adapters: &AdapterSet,
         def: &PromptDef,
         category: PromptCategory,
+        model: Option<&Model>,
     ) -> Option<Self> {
         if category == PromptCategory::Moderation {
             return Some(Self::Rates(moderation::rates()));
@@ -141,7 +143,9 @@ impl Price {
             return Some(Self::OpenRouter(Box::new(m)));
         }
         if def.provider == "ollama" {
-            return Some(Self::Rates(crate::adapters::ollama::rates()));
+            return Some(Self::Rates(
+                model.map_or_else(crate::adapters::ollama::rates, cloud::rates),
+            ));
         }
         env.prices
             .rates(&def.provider, &def.model, endpoint_of(def, category))
@@ -172,13 +176,15 @@ pub(super) struct Planned {
 impl Planned {
     fn new(env: &RunEnv, adapters: &AdapterSet, def: &PromptDef) -> Option<Self> {
         let category = def.category()?;
+        let model = model_of(env, def);
+        let known = model.as_ref().ok().map(|m| &m.model);
         Some(Self {
+            price: Price::of(env, adapters, def, category, known),
             category,
             task: task_of(category),
             version: store::version_of(def),
             fields: input::fields(def),
-            model: model_of(env, def),
-            price: Price::of(env, adapters, def, category),
+            model,
             context: InputContext::of(adapters, &def.provider, &def.model),
             def: def.clone(),
         })
@@ -480,13 +486,14 @@ impl<'a> Session<'a> {
     }
 
     pub(super) fn consented_to(&self, p: &Planned, fields: FieldSet) -> bool {
-        let origin = self
-            .tools
-            .adapters
-            .custom
-            .iter()
-            .find(|c| c.id() == p.def.provider)
-            .and_then(|c| c.origin());
+        let model = p.model.as_ref().ok().map(|m| &m.model);
+        let origin = model.and_then(cloud::origin_of).or_else(|| {
+            let custom = &self.tools.adapters.custom;
+            custom
+                .iter()
+                .find(|c| c.id() == p.def.provider)
+                .and_then(|c| c.origin())
+        });
         let key = ConsentKey::new(&p.def.provider, p.task, fields).with_origin(origin);
         self.env.consent.check(&key).is_granted()
     }

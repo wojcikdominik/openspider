@@ -50,7 +50,7 @@ use crate::adapters::anthropic::shared::ReportedCost;
 use crate::adapters::anthropic::{AdapterReply, AnthropicAdapter, OutputLimitReached};
 use crate::adapters::custom::CustomAdapter;
 use crate::adapters::gemini::GeminiAdapter;
-use crate::adapters::ollama::OllamaAdapter;
+use crate::adapters::ollama::{cloud, OllamaAdapter};
 use crate::adapters::openai_decisions::{
     decisions_billing_rates, DecisionAnswer, DecisionInput, DecisionsReply, InputPart,
     MaxQuestionsPerRequest, OpenAiDecisions, Question, QuestionResult,
@@ -730,6 +730,9 @@ impl<'a> DecisionRun<'a> {
             if let Some(model) = self.adapters.openrouter.and_then(|a| a.cached_model(&m.id)) {
                 return Some(Basis::OpenRouter(Box::new(model)));
             }
+        }
+        if cloud::origin_of(m).is_some() {
+            return Some(Basis::Rates(cloud::unpriced()));
         }
         self.prices
             .rates(&m.provider, &m.id, &m.endpoint)
@@ -1834,11 +1837,13 @@ impl<'a> DecisionRun<'a> {
         }
     }
 
-    /// Ursprung eines eigenen Endpunkts für den Einwilligungsschlüssel (AI-018).
+    /// Ursprung eines eigenen Endpunkts bzw. von Ollamas Cloud für den Einwilligungsschlüssel (AI-018).
     fn origin_of(&self, route: &Route) -> Option<String> {
-        self.adapters
-            .custom(route.provider())
-            .and_then(|a| a.origin())
+        cloud::origin_of(&route.plan.model).or_else(|| {
+            self.adapters
+                .custom(route.provider())
+                .and_then(|a| a.origin())
+        })
     }
 
     /// Decken Option und Einwilligung für dieses Bündel auch Bilder fremder Hosts (`external_image`)? Nur dann darf sein

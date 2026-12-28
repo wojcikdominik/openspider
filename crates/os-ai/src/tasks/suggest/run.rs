@@ -1030,10 +1030,10 @@ impl Engine<'_> {
         if let Some(status) = entry.excluded().or_else(|| self.halted(halt)) {
             return ImageStep::Status(status, None);
         }
-        // Eigene Endpunkte: Die Einwilligung gilt je Ursprung (AI-018).
-        let key = prepared
-            .consent_key(provider, task)
-            .with_origin(self.provider.origin());
+        // Eigene Endpunkte und Ollamas Cloud: Die Einwilligung gilt je Ursprung (AI-018).
+        let key = prepared.consent_key(provider, task).with_origin(
+            crate::policy::guard::recipient_origin(self.provider, &self.plan.model),
+        );
         if !self.consent.check(&key).is_granted() {
             return ImageStep::Status(AiStatus::PendingConsent, None);
         }

@@ -6,7 +6,8 @@ use os_model::config::{AiAppSettings, CrawlConfig};
 
 use super::lists::candidates;
 use super::RunEnv;
-use crate::catalog::{ModelRef, TaskDefaults, TaskSettings, TaskType};
+use crate::adapters::ollama::{cloud::OllamaCloud, PROVIDER_ID as OLLAMA};
+use crate::catalog::{AvailableModel, ModelRef, TaskDefaults, TaskSettings, TaskType};
 use crate::decisions::format::QuestionDef;
 use crate::decisions::routing::{self, RoutingSetting};
 use crate::policy::{FieldSet, InputField, TaskDataFlow};
@@ -155,7 +156,10 @@ pub fn routed_question_flows(
 /// Speicherung nicht einheitlich fest (`api = None`, Anzeige `unknown`).
 pub fn add_flow(flows: &mut Vec<TaskDataFlow>, flow: TaskDataFlow) {
     let Some(row) = flows.iter_mut().find(|f| {
-        f.provider == flow.provider && f.task == flow.task && f.endpoint == flow.endpoint
+        f.provider == flow.provider
+            && f.task == flow.task
+            && (f.endpoint == flow.endpoint || f.origin().is_some())
+            && f.origin() == flow.origin()
     }) else {
         flows.push(flow);
         return;
@@ -221,10 +225,23 @@ pub fn env_flows(env: &RunEnv, app: &AiAppSettings, fields: &[TaskFields]) -> Ve
         .ok()
         .or_else(|| candidates(&env.defaults, settings, task).next().cloned())
     };
+
     fields
         .iter()
         .filter_map(|tf| Some(flow_of(tf, plan(tf.task)?, app)))
         .collect()
+}
+
+/// Vermerkt an einem Datenfluss über Ollama, dass sein Modell laut Modellliste (`models`) in der Cloud rechnet, und wo
+/// (AI-006, Nachtrag 28.12.2026). Was der Name schon zeigt, braucht keinen Vermerk.
+pub fn with_recipient(mut flow: TaskDataFlow, models: &[AvailableModel]) -> TaskDataFlow {
+    if flow.provider == OLLAMA {
+        let listed = models.iter().find(|m| m.model.id == flow.model);
+        if let Some(cloud) = listed.and_then(|m| OllamaCloud::of(&m.model)) {
+            flow.endpoint = cloud.mark(&flow.endpoint);
+        }
+    }
+    flow
 }
 
 /// Zeile einer Aufgabe über das Modell `model`.
