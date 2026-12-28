@@ -306,7 +306,7 @@ fn has_local_server(app: &App) -> bool {
 }
 
 /// Zuordnungen, die über OpenRouter oder Ollama laufen: Deren Modelle stehen nicht im Katalog. Preise von OpenRouter kennt
-/// nur die geladene Modellliste (AI-005), Ollama kostet nichts (AI-006).
+/// nur die geladene Modellliste (AI-005), lokale Ollama-Modelle kosten nichts (AI-006).
 fn uncatalogued_plans(env: &os_ai::run::RunEnv) -> BTreeMap<Element, ElementPlan> {
     let limits = ProviderLimitsFile::bundled().ok();
     let plan_of = |element: Element| {
@@ -323,7 +323,7 @@ fn uncatalogued_plans(env: &os_ai::run::RunEnv) -> BTreeMap<Element, ElementPlan
         .filter(|p| matches!(p.model.provider.as_str(), "openrouter" | OLLAMA))?;
         let provider = plan.model.provider.as_str();
         let (id, endpoint) = (&plan.model_ref.model, plan.model_ref.endpoint);
-        let rates = env.prices.rates(provider, id, endpoint.as_str())?;
+        let rates = env.rates(&plan.model)?;
         let overhead = limits
             .as_ref()
             .map_or(0, |l| l.schema_overhead(provider, endpoint, id));

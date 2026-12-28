@@ -179,3 +179,27 @@ describe("Bilder (M4-BILD)", () => {
     );
   });
 });
+
+describe("Ollama Cloud", () => {
+  // spec: AI-018
+  // spec: AI-006
+  it("nennt den wirklichen Empfänger in Übersicht und Dialog in der Sprache der Oberfläche", async () => {
+    await act(async () => {
+      await setLanguage("de");
+    });
+    const base = view(false);
+    const cloud = (origin: string | undefined, provider: string) => {
+      const r = row("embedding", "gemma4", "unknown", ["page_text"], "Page Text", "");
+      return { ...r, key: { ...r.key, provider: "ollama", ...(origin ? { origin } : {}) }, cells: r.cells.map((c, i) => (i === 1 ? provider : c)) };
+    };
+    const rows = [cloud(undefined, "ollama"), cloud("ollama-cloud", "Ollama Cloud (via localhost:11434)"), cloud("ollama-cloud:gpu.example.com", "Ollama Cloud (gpu.example.com via localhost:11434)")];
+    core.handlers.set("ai.consentStatus", () => ({ ...base, rows, requests: rows.map((r) => ({ row: r, previousFields: null, addedFields: ["page_text"], piiNotice: false })) }));
+    render(<ConsentDialog />);
+    void requestConsent();
+    const dialog = await screen.findByRole("dialog", { name: "Datenfluss bestätigen" });
+    const cells = [...dialog.querySelectorAll('tbody [data-col="Provider"]')].map((c) => c.textContent);
+    expect(cells).toEqual(["ollama", "Ollama Cloud (über localhost:11434)", "Ollama Cloud (gpu.example.com über localhost:11434)"]);
+    expect(within(dialog).getByText("embedding: erste Übertragung an Ollama Cloud (über localhost:11434)")).toBeVisible();
+    expect(within(dialog).getByText(/Kosten sind unbekannt und laufen über dein Ollama-Konto/)).toBeVisible();
+  });
+});

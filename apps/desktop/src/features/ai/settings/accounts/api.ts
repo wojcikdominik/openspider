@@ -160,6 +160,8 @@ export interface ModelView {
   structuredMode?: StructuredMode;
   price: PriceView | null;
   overridden: boolean;
+  /** Rechnet in Ollamas Cloud statt auf diesem Rechner (AI-006). */
+  cloud?: boolean;
 }
 
 export interface AccountsView {

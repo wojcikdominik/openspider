@@ -1815,6 +1815,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
   - [ ] Schlüssel werden gemäß INTEG-002 gespeichert.
 - **Hinweis (übernommen aus 08):** OpenRouter ist ab M4 als fünfter, nativer Anbieter verfügbar (AI-005; Schlüssel gemeinsam mit 08 nach AI-009, Eintrag in INTEG-001). Für die Paritäts-Prompts dieses Abschnitts bleibt OpenRouter zusätzlich als OpenAI-kompatibler Endpunkt über INTEG-161 nutzbar; beide Wege teilen sich denselben Schlüssel.
 - **Testfixture:** Mock-Endpunkte für Modelllisten aller vier Anbieter; Profil mit einem Prompt auf Modell `retired-model-1`, das in der Mock-Liste fehlt.
+- **Nachtrag 28.12.2026:** „lokal“ gilt nicht für Modelle, die Ollama in seiner Cloud rechnen lässt. Erkennung, Einwilligung, Preis und Richtlinien stehen in 08 AI-006 (Nachtrag 28.12.2026) und gelten auch für Prompts und Embeddings.
 
 ### INTEG-161 OpenAI-kompatible und eigene Endpunkte
 - **Priorität:** P1

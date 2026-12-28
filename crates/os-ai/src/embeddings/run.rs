@@ -408,9 +408,11 @@ fn price_missing(env: &RunEnv, provider: &str) -> AiStatus {
     missing.unwrap_or(AiStatus::SkippedPriceUnknown)
 }
 
-/// Schlüssel der Einwilligung (AI-018); bei eigenen Endpunkten gehört ihre Adresse dazu.
-fn consent_key(adapters: &AdapterSet, provider: &str, fields: FieldSet) -> ConsentKey {
-    ConsentKey::new(provider, TASK, fields).with_origin(origin_of(adapters, provider))
+/// Schlüssel der Einwilligung (AI-018); bei eigenen Endpunkten gehört ihre Adresse dazu, bei Ollama die Cloud.
+fn consent_key(adapters: &AdapterSet, model: &Model, fields: FieldSet) -> ConsentKey {
+    let origin = crate::adapters::ollama::cloud::origin_of(model)
+        .or_else(|| origin_of(adapters, &model.provider));
+    ConsentKey::new(&model.provider, TASK, fields).with_origin(origin)
 }
 
 /// Adresse eines eigenen Endpunkts; `None` bei festen Anbietern.
@@ -439,6 +441,9 @@ impl Price {
         provider: &dyn EmbeddingProvider,
         model: &Model,
     ) -> Option<Self> {
+        if model.provider == crate::adapters::ollama::PROVIDER_ID {
+            return Some(Self::Rates(crate::adapters::ollama::cloud::rates(model)));
+        }
         if let Some(rates) = provider.rates() {
             return Some(Self::Rates(rates));
         }
@@ -1223,7 +1228,7 @@ async fn run_owned(
         provider,
         origin: &origin,
         model,
-        consent: consent_key(&adapters, &model.provider, origin.fields()),
+        consent: consent_key(&adapters, model, origin.fields()),
         price: price.basis(),
         limiter: &limiter,
         redactor: &redactor,
@@ -1432,18 +1437,6 @@ pub async fn embed_query(
     let Ok(origin) = Source::find(config, &source.prompt_id) else {
         return status(AiStatus::SkippedNoCapableModel);
     };
-    let key = consent_key(&adapters, &source.provider, origin.fields());
-    if !env.switch.is_on() || !env.consent.check(&key).is_granted() {
-        return status(AiStatus::PendingConsent);
-    }
-    let Some(text) = prepare_text(query, &env.redactor()) else {
-        return status(AiStatus::SkippedEmptyInput);
-    };
-    let embedders = Embedders::new(env, &adapters);
-    let Some(embedder) = embedders.get(&source.provider, &source.model) else {
-        return status(AiStatus::MissingApiKey);
-    };
-    let provider = embedder.provider();
     // Ein Modell, das der Anbieter nicht mehr führt, scheitert dort mit seiner eigenen Meldung.
     let model = env
         .provider_states
@@ -1464,6 +1457,18 @@ pub async fn embed_query(
             },
             |m| m.model.clone(),
         );
+    let key = consent_key(&adapters, &model, origin.fields());
+    if !env.switch.is_on() || !env.consent.check(&key).is_granted() {
+        return status(AiStatus::PendingConsent);
+    }
+    let Some(text) = prepare_text(query, &env.redactor()) else {
+        return status(AiStatus::SkippedEmptyInput);
+    };
+    let embedders = Embedders::new(env, &adapters);
+    let Some(embedder) = embedders.get(&source.provider, &source.model) else {
+        return status(AiStatus::MissingApiKey);
+    };
+    let provider = embedder.provider();
     if !env.policy.allows(&model) {
         return status(AiStatus::SkippedPolicy);
     }
@@ -1779,7 +1784,7 @@ impl ExtraTexts<'_> {
             return all(AiStatus::SkippedPriceUnknown);
         };
         resume_unpriced(self.conn, self.adapters, run_id);
-        let key = consent_key(self.adapters, &self.source.provider, self.fields.clone());
+        let key = consent_key(self.adapters, &model, self.fields.clone());
         let context = self.context();
         let prepared = self.prepared(texts);
         let mut out: Vec<Result<Vec<f32>, AiStatus>> = self

@@ -88,6 +88,23 @@ const SPRACHE = { id: "sprache", name: "Sprache", provider: "openai", category: 
 
 describe("Konfigurationsseite", () => {
   // spec: INTEG-162
+  // spec: AI-011
+  // spec: AI-006
+  it("belegt nie ein Modell in Ollamas Cloud vor und nennt ein eingestelltes", async () => {
+    const local = { provider: "ollama", model: "lokal", endpoint: "chat-completions" };
+    const cloud = { ...local, model: "a-cloud", cloud: true };
+    core.handlers.set("ai.settingsGet", () => ({ tasks: [{ task: "suggest-title", effectiveModel: cloud, models: [cloud, local] }] }));
+    const p = page([{ ...SPRACHE, provider: "ollama", model: "a-cloud" }]);
+    const add = screen.getByRole("button", { name: "Add prompt" });
+    await waitFor(() => expect(add).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: /^Sprache/ }));
+    expect(await screen.findByText(/runs in Ollama’s cloud/)).toBeVisible();
+    fireEvent.click(add);
+    await waitFor(() => expect(p.prompts()).toHaveLength(2));
+    expect(p.prompts()[1].model).toBe("");
+  });
+
+  // spec: INTEG-162
   it("steht nur mit Schalter KI im Konfigurationsdialog", () => {
     expect(resolvePages(undefined, true).map((p) => p.id)).toContain("ai-prompts");
     expect(resolvePages(undefined, false).map((p) => p.id)).not.toContain("ai-prompts");

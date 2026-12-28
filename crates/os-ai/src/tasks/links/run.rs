@@ -267,7 +267,7 @@ impl Price {
             return Some(Self::OpenRouter(Box::new(m)));
         }
         if model.provider == "ollama" {
-            return Some(Self::Rates(crate::adapters::ollama::rates()));
+            return Some(Self::Rates(crate::adapters::ollama::cloud::rates(model)));
         }
         env.prices
             .rates(&model.provider, &model.id, &model.endpoint)
@@ -550,7 +550,7 @@ impl<'a> Session<'a> {
             return Some(status.clone());
         }
         let key = ConsentKey::new(&plan.model.provider, TASK.as_str(), self.fields.clone())
-            .with_origin(adapter.origin());
+            .with_origin(crate::policy::guard::recipient_origin(adapter, &plan.model));
         (!self.env.consent.check(&key).is_granted()).then_some(AiStatus::PendingConsent)
     }
 

@@ -20,6 +20,7 @@ use std::path::PathBuf;
 
 use futures_util::future::BoxFuture;
 use os_ai::run::JobError;
+use os_export::catalog::bulk_ai_request_log::OLLAMA_CLOUD;
 use os_model::Value as Cell;
 use os_store::ai::requests::{self, RequestFilter, RequestTotals};
 use serde_json::Value;
@@ -172,7 +173,10 @@ fn totals_dto(t: &RequestTotals) -> CostLogTotals {
     CostLogTotals {
         task: t.task.clone(),
         model: t.model.clone(),
-        provider: t.provider.clone(),
+        provider: match t.provider.as_str() {
+            "ollama" if t.price_unknown > 0 => OLLAMA_CLOUD.into(),
+            provider => provider.into(),
+        },
         price_unknown: t.price_unknown,
         requests: t.requests,
         input_tokens: t.input_tokens,

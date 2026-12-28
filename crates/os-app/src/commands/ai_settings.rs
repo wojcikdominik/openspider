@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
+use os_ai::adapters::ollama::cloud::OllamaCloud;
 use os_ai::catalog::reasoning::{choose_reasoning, output_limit, ReasoningWarning};
 use os_ai::catalog::{
     plan_task, validate_assignment, AnswerTokens, AvailableModel, Endpoint, ModelRef, PriceTable,
@@ -203,6 +204,9 @@ pub struct ModelOption {
     /// Verfügbare Stufen (ohne `model-default`).
     pub reasoning_levels: Vec<ReasoningLevel>,
     pub max_output_tokens: Option<u64>,
+    /// Rechnet in Ollamas Cloud statt auf diesem Rechner (AI-006).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cloud: bool,
 }
 
 /// Warnung der Spalte „Reasoning“ (AI-011, Nachtrag).
@@ -338,6 +342,7 @@ fn model_options(
                 missing: check.err().map(|e| e.missing).unwrap_or_default(),
                 reasoning_levels: m.model.reasoning_levels.clone(),
                 max_output_tokens: m.max_output_tokens,
+                cloud: OllamaCloud::of(&m.model).is_some(),
             });
         }
     }
@@ -352,16 +357,24 @@ fn model_options(
             .iter()
             .any(|o| o.provider == r.provider && o.model == r.model && o.endpoint == r.endpoint);
         if !known {
+            // Was einem Cloud-Modell fehlt, zeigt schon sein Name.
+            let cloud = OllamaCloud::named(&r.provider, &r.model).is_some();
+            let assumed = os_ai::run::lists::assumed_model(r).model;
+            let check = match cloud {
+                true => validate_assignment(task, &assumed),
+                false => Ok(()),
+            };
             out.push(ModelOption {
                 provider: r.provider.clone(),
                 model: r.model.clone(),
                 endpoint: r.endpoint,
                 source: ModelSource::Defaults,
                 capabilities_known: false,
-                assignable: true,
-                missing: Vec::new(),
+                assignable: check.is_ok(),
+                missing: check.err().map(|e| e.missing).unwrap_or_default(),
                 reasoning_levels: Vec::new(),
                 max_output_tokens: None,
+                cloud,
             });
         }
     }
@@ -492,6 +505,14 @@ pub fn task_row(
     }
 }
 
+/// Unter „Nur lokal“ und „EU-Verarbeitung erzwingen“ ist kein Modell in Ollamas Cloud wählbar (AI-019, Nachtrag 28.12.2026).
+fn forbid_cloud(row: &mut TaskRow) {
+    for m in row.models.iter_mut().filter(|m| m.cloud) {
+        m.assignable = false;
+        m.missing.push("policy");
+    }
+}
+
 /// Alle zwölf Aufgaben eines `ai`-Abschnitts (je Zeile [`TaskRow::offered`]); unbekannte Aufgabentypen oder Stufen im
 /// Profil sind ein Fehler.
 pub fn task_rows(
@@ -508,7 +529,11 @@ pub fn task_rows(
         .iter()
         .map(|t| {
             let s = settings.get(t).cloned().unwrap_or_default();
-            task_row(*t, &s, defaults, lists, &providers)
+            let mut row = task_row(*t, &s, defaults, lists, &providers);
+            if ai.policy != AiPolicy::Unrestricted {
+                forbid_cloud(&mut row);
+            }
+            row
         })
         .collect())
 }

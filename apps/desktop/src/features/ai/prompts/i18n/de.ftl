@@ -28,6 +28,7 @@ ai-prompts-category-embeddings-hint = Die KI wandelt den Inhalt in Zahlen um, mi
 ai-prompts-category-moderation = Inhalt prüfen (Moderation)
 ai-prompts-category-moderation-hint = Die KI meldet, ob der Inhalt anstößig oder gefährlich ist.
 ai-prompts-model = Modell
+ai-prompts-model-cloud = Dieses Modell rechnet in Ollamas Cloud, nicht auf diesem Rechner. Die Kosten sind unbekannt und laufen über dein Ollama-Konto.
 ai-prompts-input = Was die KI von der Seite bekommt
 ai-prompts-input-page-text = Text der Seite
 ai-prompts-input-html = HTML der Seite
