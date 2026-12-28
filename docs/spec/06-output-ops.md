@@ -3139,6 +3139,7 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - [ ] Schreibgeschützter Crawl-Ordner: `--delete-crawl` → Exit-Code 3, `reason = io_error`.
   - [ ] Bei geöffneter App erscheint die Änderung innerhalb von 2 s in der Crawl-Verwaltung (E2E-Test).
 - **Testfixture:** Crawl-Verwaltung mit 3 Projekten (eines gesperrt, eines leer) und 6 Crawls (einer gesperrt, einer laufend mit simuliertem Heartbeat, einer in einem gespeicherten Vergleich); schreibgeschützter Ordner.
+- **Klarstellung 29.12.2026 (Festlegung des Orchestrators):** In der App läuft „Projekt löschen“ wie das Löschen von Crawls als Hintergrundauftrag mit Fortschritt.
 
 ### OUT-288 Konfigurationsprofile auch als JSON
 - **Priorität:** P1
