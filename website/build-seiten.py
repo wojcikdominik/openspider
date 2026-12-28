@@ -19,7 +19,7 @@ SITE = ROOT / "site"
 DATA = json.loads((ROOT / "demo" / "openspider-de.json").read_text(encoding="utf-8"))
 MARK = re.compile(r"<!-- bau:([\w-]+) -->\n?.*?<!-- /bau:\1 -->", re.S)
 esc = lambda s: html.escape(str(s))
-number = lambda n: f"{n:,}".replace(",", ".")
+number = lambda n, lang="de": f"{n:,}" if lang == "en" else f"{n:,}".replace(",", ".")
 
 BILDER = json.loads((ROOT / "demo" / "app-bilder.json").read_text(encoding="utf-8"))
 # Einzige Quelle der Kontaktadresse auf /teams/ und /enterprise/; check-site.mjs liest dieselbe Datei.
@@ -28,6 +28,25 @@ MAILS = {
     "/teams/": ("OpenSpider Teams", ""),
     "/enterprise/": ("OpenSpider Enterprise", "Wie viele Websites betreut ihr, und wie viele Seiten hat die größte?\n\n\nWer soll welche Website sehen?\n\n\nWie weit wollt ihr zurückschauen, und wofür?\n\n\n"),
 }
+
+# Was die Bausteine selbst sagen, je Sprache.
+TEXT = {
+    "de": {
+        "zu_lang": "Description hat {} Zeichen, Grenze 155", "zu_kurz": "Title hat {} Zeichen, Minimum 30", "doppelt": "Title kommt zweimal vor",
+        "liste": "Die {} Adressen dieser Website, wie der Crawl sie gefunden hat", "rest": "und {} Dateien: Bilder, Stylesheet, Skript",
+        "waehlen": "Abfrage wählen", "abfrage": "SQL-Abfrage", "vorher": "Zeichen im Crawl vom 28. Dezember", "jetzt": "Zeichen auf dieser Seite",
+        "fragen": {},
+    },
+    "en": {
+        "zu_lang": "Its description has {} characters, the limit is 155", "zu_kurz": "Its title has {} characters, the minimum is 30", "doppelt": "Two pages share this title",
+        "liste": "The {} addresses of this website, as the crawl found them", "rest": "and {} files: images, stylesheet, script",
+        "waehlen": "Choose a query", "abfrage": "SQL query", "vorher": "characters in the crawl on 28 December", "jetzt": "characters on this page",
+        "fragen": {"Was ist unsere längste Seite?": "What is our longest page?", "Welcher Title ist am kürzesten?": "Which title is the shortest?", "Worauf haben wir gewartet?": "What kept us waiting?"},
+    },
+}
+# Die Description der alten englischen Startseite, wie sie im Crawl vom 28. Dezember steht (165 Zeichen).
+ALTE_DESCRIPTION = {"de": DATA["description_startseite"],
+                    "en": "Understand websites. Find technical SEO issues. Work with people and AI agents. OpenSpider brings crawling and analysis together with open data on your own computer."}
 
 # Anordnung des Netzes: Ring = Klicktiefe. Je Pfad Winkel in Grad (0 = rechts, im Uhrzeigersinn) und Seite der
 # waagerechten Beschriftung (r, l, o = darüber, u = darunter, q = darüber und rechtsbündig). 90 Grad bleibt frei, dort läuft der Faden in die Seite.
@@ -66,7 +85,8 @@ def tree():
     return out
 
 
-def netz():
+def netz(lang="de"):
+    text, bilder = TEXT[lang], BILDER[lang]["knoten"]
     entries = tree()
     by_path = {e["pfad"]: e for e in entries}
     lines, rings, nodes, rules = [], [], [], []
@@ -122,28 +142,30 @@ def netz():
             name = "openspider.de"
         facts = f' data-von="{esc(e["von"] or "")}" data-status="{e["status"]}"'
         if page:
-            facts += f' data-title="{esc(e["title"])}" data-woerter="{number(e["woerter"])}"'
+            facts += f' data-title="{esc(e["title"])}" data-woerter="{number(e["woerter"], lang)}"'
             hint = []
             if e["pfad"] in DATA["befunde"]["description_zu_lang"]:
-                hint.append(f'Description hat {e["description_laenge"]} Zeichen, Grenze 155')
+                hint.append(text["zu_lang"].format(e["description_laenge"]))
             if e["pfad"] in DATA["befunde"]["title_zu_kurz"]:
-                hint.append(f'Title hat {e["title_laenge"]} Zeichen, Minimum 30')
+                hint.append(text["zu_kurz"].format(e["title_laenge"]))
             if any(e["pfad"] in p for p in DATA["befunde"]["title_doppelt"]):
-                hint.append("Title kommt zweimal vor")
+                hint.append(text["doppelt"])
             if hint:
                 facts += f' data-befund="{esc(". ".join(hint))}."'
-        if e["pfad"] in BILDER["knoten"]:
-            facts += f' data-app="{esc(json.dumps(app_views(BILDER["knoten"][e["pfad"]]), ensure_ascii=False))}"'
+        if e["pfad"] in bilder:
+            facts += f' data-app="{esc(json.dumps(app_views(bilder[e["pfad"]]), ensure_ascii=False))}"'
         rule(".knoten li", nodes, f'--x:{x:.1f};--y:{y:.1f};--d:{e["tiefe"]};--hoch:{up};--t:{e["ab"]};--m:{e["dauer"]}')
+        # Dateien, die es seit dem Crawl nicht mehr gibt, führen zur Seite, auf der sie gefunden wurden.
+        gone = "title" not in e and not (SITE / e["pfad"].split("?")[0].lstrip("/")).exists()
         nodes.append(
             f'<li class="{cls}">'
-            f'<a href="{esc(e["pfad"])}" data-pfad="{esc(e["pfad"])}"{facts}><span class="pfad">{esc(name)}</span> <span class="ms">{e["dauer"]} ms</span></a></li>')
+            f'<a href="{esc(e["von"] if gone else e["pfad"])}" data-pfad="{esc(e["pfad"])}"{facts}><span class="pfad">{esc(name)}</span> <span class="ms">{e["dauer"]} ms</span></a></li>')
     files = sum("title" not in e for e in entries)
     return "/* Aus website/demo/openspider-de.json erzeugt (build-seiten.py), nicht von Hand ändern. */\n" + "\n".join(rules) + "\n", (
         '<svg class="faeden" viewBox="-600 -460 1200 920" aria-hidden="true" focusable="false">\n'
         f'<g class="ringe">{"".join(rings)}</g>\n<g class="wege">{"".join(lines)}</g></svg>\n'
-        f'<ul class="knoten" id="knoten" aria-label="Die {len(entries)} Adressen dieser Website, wie der Crawl sie gefunden hat">\n' + "\n".join(nodes)
-        + f'\n<li class="rest">und {files} Dateien: Bilder, Stylesheet, Skript</li>\n</ul>\n')
+        f'<ul class="knoten" id="knoten" aria-label="{text["liste"].format(len(entries))}">\n' + "\n".join(nodes)
+        + f'\n<li class="rest">{text["rest"].format(files)}</li>\n</ul>\n')
 
 
 def spinne():
@@ -157,25 +179,25 @@ def spinne():
     return f'<svg viewBox="0 0 96 96" aria-hidden="true" focusable="false">{inner.strip()}</svg>\n'
 
 
-def abfrage():
+def abfrage(lang="de"):
     """Drei Abfragen zur Wahl, umgeschaltet mit Radioknöpfen und CSS, also auch ohne JavaScript."""
     keywords = r"\b(SELECT|FROM|WHERE|ORDER BY|DESC|LIMIT|IS NOT NULL)\b"
-    choice, views = [], []
+    choice, views, text = [], [], TEXT[lang]
     for i, q in enumerate(DATA["abfragen"], 1):
         first, second = re.search(r"SELECT (.+)", q["sql"])[1].split(", ")
-        value = lambda n: f"{n:.3f}".replace(".", ",") if isinstance(n, float) else number(n)
+        value = lambda n: (f"{n:.3f}" if lang == "en" else f"{n:.3f}".replace(".", ",")) if isinstance(n, float) else number(n, lang)
         # Lange Pfade brechen nur nach einem Schrägstrich um.
         path = lambda p: "<wbr>".join(f"<span>{esc(t)}</span>" for t in re.findall(r"[^/]*/|[^/]+$", p)) if p.startswith("/") else esc(p)
         rows = "".join(f"<tr><td>{path(p)}</td><td>{value(n)}</td></tr>" for p, n in q["zeilen"])
-        choice.append(f'<label><input type="radio" name="abfrage"{" checked" if i == 1 else ""}><span>{esc(q["frage"])}</span></label>')
+        choice.append(f'<label><input type="radio" name="abfrage"{" checked" if i == 1 else ""}><span>{esc(text["fragen"].get(q["frage"], q["frage"]))}</span></label>')
         views.append(
-            f'<div class="ansicht"><pre class="sql" tabindex="0" aria-label="SQL-Abfrage"><code>{re.sub(keywords, r"<b>\1</b>", esc(q["sql"]))}</code></pre>'
+            f'<div class="ansicht"><pre class="sql" tabindex="0" aria-label="{text["abfrage"]}"><code>{re.sub(keywords, r"<b>\1</b>", esc(q["sql"]))}</code></pre>'
             f'<table class="ergebnis"><thead><tr><th scope="col">{first}</th><th scope="col">{second}</th></tr></thead><tbody>{rows}</tbody></table></div>')
-    return f'<fieldset class="wahl"><legend class="nur-vorlesen">Abfrage wählen</legend>{"".join(choice)}</fieldset>\n<div class="ansichten">{"".join(views)}</div>\n'
+    return f'<fieldset class="wahl"><legend class="nur-vorlesen">{text["waehlen"]}</legend>{"".join(choice)}</fieldset>\n<div class="ansichten">{"".join(views)}</div>\n'
 
 
-def description(cut=False):
-    text = DATA["description_startseite"]
+def description(lang, cut=False):
+    text = ALTE_DESCRIPTION[lang]
     return f"{esc(text[:155])}<del>{esc(text[155:])}</del>" if cut else esc(text)
 
 
@@ -200,10 +222,10 @@ def bogen(von, nach):
             f'<path class="breit" d="{path(a, b)}"/><path class="schmal" d="{path(c, d)}"/></svg>\n')
 
 
-def picture(name, sizes):
+def picture(lang, name):
     """Ein App-Bild aus app-bilder.json, auf Wunsch mit eigenem Hochkant-Ausschnitt fürs Telefon."""
-    b = BILDER["bilder"][name]
-    img = (f'<img src="/assets/app/{name}-{b["breiten"][-1]}.webp" srcset="{srcset(name, b["breiten"])}" sizes="{sizes}" '
+    b = BILDER[lang]["bilder"][name]
+    img = (f'<img src="/assets/app/{b["name"]}-{b["breiten"][-1]}.webp" srcset="{srcset(b["name"], b["breiten"])}" sizes="{b["sizes"]}" '
            f'width="{b["breiten"][-1]}" height="{b["hoehe"]}" alt="{esc(b["alt"])}" loading="lazy" decoding="async">')
     if "handy" not in b:
         return img
@@ -240,12 +262,12 @@ def fill(page, path):
 
     new = html.unescape(own_description(page))
     parts = {
-        "kopf": lambda: part("kopf"), "fuss": lambda: part("fuss"), "netz": lambda: netz()[1], "spinne": spinne, "abfrage": abfrage,
-        "kontakt": lambda: contact(url),
-        "description": lambda: f'<p class="fundstueck">{description(cut=True)}</p>\n',
+        "kopf": lambda: part("kopf"), "fuss": lambda: part("fuss"), "netz": lambda: netz(lang)[1], "spinne": spinne, "abfrage": lambda: abfrage(lang),
+        "kommandozeile": lambda: part("kommandozeile"), "kontakt": lambda: contact(url),
+        "description": lambda: f'<p class="fundstueck">{description(lang, cut=True)}</p>\n',
         "vergleich": lambda: (
-            f'<dl class="vergleich"><div><dt><b>{len(DATA["description_startseite"])}</b> Zeichen im Crawl vom 28. Dezember</dt><dd>{description(cut=True)}</dd></div>'
-            f'<div><dt><b>{len(new)}</b> Zeichen auf dieser Seite</dt><dd>{esc(new)}</dd></div></dl>\n'),
+            f'<dl class="vergleich"><div><dt><b>{len(ALTE_DESCRIPTION[lang])}</b> {TEXT[lang]["vorher"]}</dt><dd>{description(lang, cut=True)}</dd></div>'
+            f'<div><dt><b>{len(new)}</b> {TEXT[lang]["jetzt"]}</dt><dd>{esc(new)}</dd></div></dl>\n'),
     }
 
     def build(name):
@@ -253,7 +275,7 @@ def fill(page, path):
         if name.startswith("bogen-"):
             return bogen(*name.split("-")[1:])
         if name.startswith("bild-"):
-            return picture(name[5:], BILDER["bilder"][name[5:]]["sizes"]) + "\n"
+            return picture(lang, name[5:]) + "\n"
         return parts[name]()
 
     return MARK.sub(lambda m: f"<!-- bau:{m[1]} -->\n{build(m[1])}<!-- /bau:{m[1]} -->", page)

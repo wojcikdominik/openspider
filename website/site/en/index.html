@@ -3,17 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The crawler for the agentic era. | OpenSpider</title>
-<meta name="description" content="Understand websites and find technical SEO issues, for people and AI agents. OpenSpider crawls on your own computer and keeps the data open.">
+<title>OpenSpider: open-source crawler for technical SEO</title>
+<meta name="description" content="OpenSpider crawls your website, finds technical SEO issues and puts it all in one open file. Free, open source, for macOS and Windows.">
 <link rel="canonical" href="https://openspider.de/en/">
 <link rel="alternate" hreflang="de" href="https://openspider.de/">
 <link rel="alternate" hreflang="en" href="https://openspider.de/en/">
 <link rel="alternate" hreflang="x-default" href="https://openspider.de/">
-<link rel="stylesheet" href="/assets/site.css?v=20261228">
+<meta name="theme-color" content="#0b1220">
+<link rel="stylesheet" href="/assets/openspider.css?v=202612284">
+<link rel="stylesheet" href="/assets/netz.css?v=202612284">
+<script src="/assets/netz.js?v=202612284" defer></script>
+<script src="/assets/faden.js?v=202612284" defer></script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
-<meta property="og:title" content="The crawler for the agentic era. | OpenSpider">
-<meta property="og:description" content="Understand websites. Find technical SEO issues. Work with people and AI agents. OpenSpider brings crawling and analysis together with open data on your own computer.">
+<meta property="og:title" content="OpenSpider: open-source crawler for technical SEO">
+<meta property="og:description" content="OpenSpider crawls your website, finds technical SEO issues and puts it all in one open file. Free, open source, for macOS and Windows.">
 <meta property="og:url" content="https://openspider.de/en/">
 <meta property="og:locale" content="en_GB">
 <meta property="og:locale:alternate" content="de_DE">
@@ -22,27 +26,267 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="OpenSpider – The crawler for the agentic era.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="The crawler for the agentic era. | OpenSpider">
-<meta name="twitter:description" content="Understand websites. Find technical SEO issues. Work with people and AI agents. OpenSpider brings crawling and analysis together with open data on your own computer.">
+<meta name="twitter:title" content="OpenSpider: open-source crawler for technical SEO">
+<meta name="twitter:description" content="OpenSpider crawls your website, finds technical SEO issues and puts it all in one open file. Free, open source, for macOS and Windows.">
 <meta name="twitter:image" content="https://openspider.de/assets/og.png">
 <meta name="twitter:image:alt" content="OpenSpider logo">
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "OpenSpider", "url": "https://openspider.de/", "description": "Understand websites. Find technical SEO issues. Work with people and AI agents. OpenSpider brings crawling and analysis together with open data on your own computer.", "applicationCategory": "DeveloperApplication", "operatingSystem": "macOS 13+; Windows 10 1809+ / Windows 11 x64; Windows on ARM (x64 emulation); Linux x86_64 (core and CLI only)", "license": "https://github.com/wojcikdominik/openspider/blob/main/LICENSE", "isAccessibleForFree": true, "inLanguage": "en", "sameAs": "https://github.com/wojcikdominik/openspider"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "OpenSpider", "url": "https://openspider.de/", "description": "OpenSpider crawls your website, finds technical SEO issues and puts it all in one open file. Free, open source, for macOS and Windows.", "applicationCategory": "DeveloperApplication", "operatingSystem": "macOS 13+; Windows 10 1809+ / Windows 11 x64; Windows on ARM (x64 emulation); Linux x86_64 (core and CLI only)", "license": "https://github.com/wojcikdominik/openspider/blob/main/LICENSE", "isAccessibleForFree": true, "inLanguage": "en", "sameAs": "https://github.com/wojcikdominik/openspider"}</script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
-<div class="wrap">
-<header class="site-header">
-<a class="brand" href="/en/" aria-label="OpenSpider · Home"><img src="/assets/brand/openspider-mark.svg" width="40" height="40" alt="">OpenSpider</a>
-<nav aria-label="Main navigation"><a href="/en/features/">Features</a><a href="/en/download/">Download</a><a href="/en/faq/">FAQ</a><a class="language" href="/" lang="de" hreflang="de" aria-label="Auf Deutsch lesen">DE</a></nav>
+<a class="sprung" href="#main">Skip to content</a>
+<!-- bau:kopf -->
+<header class="kopf">
+<a class="marke" href="/en/" aria-label="OpenSpider, home"><img src="/assets/brand/openspider-mark.svg" width="36" height="36" alt="">OpenSpider</a>
+<nav aria-label="Main navigation"><a href="/en/features/">Features</a><a href="/en/manual/">Manual</a><a href="/en/faq/">FAQ</a><a href="/en/changelog/">What’s new</a></nav>
+<div class="kopf-rechts"><a href="/" lang="de" hreflang="de" aria-label="Auf Deutsch lesen">DE</a><a class="kopf-laden" href="/en/download/">Download</a></div>
 </header>
+<!-- /bau:kopf -->
 <main id="main" tabindex="-1">
-<section class="hero"><div><p class="eyebrow">Open source · Apache-2.0</p><h1>The crawler for the agentic era.</h1><p class="lead">Understand websites. Find technical SEO issues. Work with people and AI agents. OpenSpider brings crawling and analysis together with open data on your own computer.</p><div class="actions"><a class="button primary" href="/en/download/">Download</a><a class="button" href="https://github.com/wojcikdominik/openspider">GitHub ↗</a></div><p class="platform-note">macOS · Windows · Linux (CLI)</p></div><div class="hero-art"><img src="/assets/brand/openspider-mark.svg" width="256" height="256" alt="OpenSpider Logo"><span class="art-label">CRAWL · ANALYSE · CONNECT</span></div></section><section class="section shots" aria-labelledby="shots-title"><h2 id="shots-title">What OpenSpider looks like</h2><p class="section-intro">OpenSpider runs on macOS and Windows, with a command-line version for Linux. The screenshots show the macOS version after crawling caloone.de and follow your system’s light or dark mode.</p><div class="shots-grid"><figure><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/screenshots/dashboard-en-dark.webp"><img src="/assets/screenshots/dashboard-en-light.webp" width="1120" height="743" loading="lazy" decoding="async" alt="Overview after a crawl: totals, status distribution and top issues"></picture><figcaption><strong>Overview</strong> – totals, status codes and the most important issues at a glance</figcaption></figure><figure><picture><source media="(prefers-color-scheme: dark)" srcset="/assets/screenshots/urls-en-dark.webp"><img src="/assets/screenshots/urls-en-light.webp" width="1120" height="743" loading="lazy" decoding="async" alt="URL table filtered to HTML pages with the SERP snippet preview of the selected page"></picture><figcaption><strong>URL table and details</strong> – filters, columns and a SERP snippet preview per page</figcaption></figure></div></section>
-<ol class="workflow"><li><span class="eyebrow">01 / DISCOVER</span><p>Crawl a website</p></li><li><span class="eyebrow">02 / UNDERSTAND</span><p>Investigate issues</p></li><li><span class="eyebrow">03 / TAKE ACTION</span><p>Export or query through MCP</p></li></ol>
-<section class="section" aria-labelledby="features-title"><h2 id="features-title">One crawl. Many perspectives.</h2><p class="section-intro">From individual status codes to changes between crawls: findings for your next audit.</p><div class="grid"><article class="card"><h3>Crawl &amp; analyse</h3><p>Status codes, redirects, titles, meta descriptions, canonicals and hreflang: analysis tabs and filters help uncover technical issues.</p></article><article class="card"><h3>Take your results further</h3><p>CSV and XLSX exports, bulk exports and reports bring crawl results into your wider workflow.</p></article><article class="card"><h3>Discover changes</h3><p>Crawl comparison and Change Detection reveal new, missing and changed URLs, along with changes to page elements.</p></article><article class="card"><h3>Automate your workflow</h3><p>A headless CLI for crawls and exports. Scheduled tasks connect recurring crawls with selected outputs.</p></article><article class="card"><h3>Built for agents</h3><p>The MCP interface gives AI agents access to crawl results. Only read tools are enabled by default.</p></article><article class="card"><h3>Local &amp; open source</h3><p>Crawl data stored as SQLite files on your computer. Apache-2.0. Desktop for macOS and Windows; core and CLI also for Linux x86_64.</p></article><article class="card"><h3>AI with your own account</h3><p>Classify pages and get title and meta description suggestions: with your account at Anthropic, OpenAI or OpenRouter, or with a local Ollama server. Only after your consent and with a fixed budget.</p></article><article class="card"><h3>Add Google data</h3><p>See values from Search Console and Google Analytics 4 next to the crawled URLs. You need your Google account and your own OAuth client ID.</p></article><article class="card"><h3>Page speed &amp; link metrics</h3><p>Core Web Vitals and Lighthouse values through PageSpeed Insights, plus link metrics from external providers. Each with your own key.</p></article></div><p><a href="/en/features/">Explore features →</a></p></section><section class="agent panel" aria-labelledby="agent-title"><div><span class="eyebrow">MODEL CONTEXT PROTOCOL</span><h2 id="agent-title">For agents</h2><p>MCP (Model Context Protocol) connects AI agents to tools and data. With OpenSpider, an agent can list saved crawls, query issues and inspect individual URLs. You explicitly enable additional tool classes.</p><p><a href="/en/features/#mcp-in-2-minutes">Set up MCP in 2 minutes →</a></p></div><blockquote><p>For example: “Show the most important issues in the latest crawl, with relevant URLs.”</p><code>list_crawls · list_issues · url_details</code></blockquote></section><section class="beta panel" id="beta" aria-labelledby="beta-title"><div><span class="eyebrow">Current version <span data-release="version">1.1.3</span></span><h2 id="beta-title">Download OpenSpider</h2><p>Download OpenSpider for free for macOS or Windows and tell us what you notice. See <a href="/en/changelog/">What's new</a> for the changes; test tasks and the form are on the feedback page.</p></div><div class="actions"><a class="button primary" href="/en/download/">Go to download</a><a href="/en/beta/">Send feedback</a><a href="https://github.com/wojcikdominik/openspider/releases">View GitHub Releases ↗</a></div></section></main>
-<footer><div><strong>OpenSpider</strong><p>For people and AI agents.</p><small>Code: Apache-2.0</small></div><nav aria-label="More links"><a href="/en/manual/">User guide</a><a href="/en/changelog/">What's new</a><a href="/en/legal/">Legal notice</a><a href="/en/privacy/">Privacy</a><a href="https://github.com/wojcikdominik/openspider">GitHub ↗</a></nav></footer>
+
+<section class="auftakt" aria-labelledby="titel">
+<div class="auftakt-text">
+<h1 id="titel">Your website is a&nbsp;web.</h1>
+<p class="gross">OpenSpider walks it and shows you where it snags. Here it is on openspider.de.</p>
+<p class="taten"><a class="knopf" href="/en/download/">Download for free</a><a class="textlink" href="https://github.com/wojcikdominik/openspider"><span><span class="lang">Code on </span>GitHub</span></a></p>
 </div>
+<div class="szene">
+<p class="aufhaenger">Our web, on one thread.<span class="nur-js"> Tap an address. The square ones open in the app.</span></p>
+<div class="netz" id="netz">
+<!-- bau:netz -->
+<svg class="faeden" viewBox="-600 -460 1200 920" aria-hidden="true" focusable="false">
+<g class="ringe"><path pathLength="1" d="M-158.0 -0.0Q-152.4 -13.3 -155.6 -27.4"/><path pathLength="1" d="M-155.6 -27.4Q-131.2 -55.7 -127.8 -92.9"/><path pathLength="1" d="M-127.8 -92.9Q-96.3 -107.0 -79.0 -136.8"/><path pathLength="1" d="M-79.0 -136.8Q-57.4 -138.6 -40.9 -152.6"/><path pathLength="1" d="M-40.9 -152.6Q-16.8 -147.8 5.5 -157.9"/><path pathLength="1" d="M5.5 -157.9Q22.4 -149.6 40.9 -152.6"/><path pathLength="1" d="M40.9 -152.6Q64.6 -129.5 97.3 -124.5"/><path pathLength="1" d="M97.3 -124.5Q109.7 -95.4 136.8 -79.0"/><path pathLength="1" d="M136.8 -79.0Q138.7 -64.7 148.5 -54.0"/><path pathLength="1" d="M148.5 -54.0Q146.1 -31.1 157.6 -11.0"/><path pathLength="1" d="M157.6 -11.0Q145.1 16.5 151.1 46.2"/><path pathLength="1" d="M151.1 46.2Q136.5 62.2 134.0 83.7"/><path pathLength="1" d="M134.0 83.7Q115.8 95.4 107.8 115.6"/><path pathLength="1" d="M107.8 115.6Q90.0 121.6 79.0 136.8"/><path pathLength="1" d="M79.0 136.8Q64.7 138.7 54.0 148.5"/><path pathLength="1" d="M54.0 148.5Q25.5 144.5 0.0 158.0"/><path pathLength="1" d="M0.0 158.0Q-24.3 145.4 -51.4 149.4"/><path pathLength="1" d="M-51.4 149.4Q-63.2 138.7 -79.0 136.8"/><path pathLength="1" d="M-79.0 136.8Q-90.7 120.3 -109.8 113.7"/><path pathLength="1" d="M-109.8 113.7Q-117.7 92.0 -136.8 79.0"/><path pathLength="1" d="M-136.8 79.0Q-138.7 60.3 -151.1 46.2"/><path pathLength="1" d="M-151.1 46.2Q-147.1 22.0 -158.0 0.0"/><path pathLength="1" d="M-268.0 -0.0Q-252.3 -33.2 -258.9 -69.4"/><path pathLength="1" d="M-258.9 -69.4Q-235.1 -97.4 -232.1 -134.0"/><path pathLength="1" d="M-232.1 -134.0Q-201.9 -154.9 -189.5 -189.5"/><path pathLength="1" d="M-189.5 -189.5Q-159.7 -200.8 -142.0 -227.3"/><path pathLength="1" d="M-142.0 -227.3Q-110.4 -231.6 -87.3 -253.4"/><path pathLength="1" d="M-87.3 -253.4Q-55.5 -250.5 -28.0 -266.5"/><path pathLength="1" d="M-28.0 -266.5Q2.2 -256.5 32.7 -266.0"/><path pathLength="1" d="M32.7 -266.0Q59.9 -249.5 91.7 -251.8"/><path pathLength="1" d="M91.7 -251.8Q112.9 -231.5 142.0 -227.3"/><path pathLength="1" d="M142.0 -227.3Q159.7 -200.8 189.5 -189.5"/><path pathLength="1" d="M189.5 -189.5Q200.8 -159.7 227.3 -142.0"/><path pathLength="1" d="M227.3 -142.0Q231.4 -100.6 258.9 -69.4"/><path pathLength="1" d="M258.9 -69.4Q252.3 -33.2 268.0 0.0"/><path pathLength="1" d="M268.0 0.0Q240.8 51.2 244.8 109.0"/><path pathLength="1" d="M244.8 109.0Q190.5 151.6 161.3 214.0"/><path pathLength="1" d="M161.3 214.0Q125.3 221.5 100.4 248.5"/><path pathLength="1" d="M100.4 248.5Q73.4 247.9 51.1 263.1"/><path pathLength="1" d="M51.1 263.1Q24.8 257.3 0.0 268.0"/><path pathLength="1" d="M0.0 268.0Q-33.2 252.3 -69.4 258.9"/><path pathLength="1" d="M-69.4 258.9Q-97.4 235.1 -134.0 232.1"/><path pathLength="1" d="M-134.0 232.1Q-154.9 201.9 -189.5 189.5"/><path pathLength="1" d="M-189.5 189.5Q-201.9 154.9 -232.1 134.0"/><path pathLength="1" d="M-232.1 134.0Q-235.1 97.4 -258.9 69.4"/><path pathLength="1" d="M-258.9 69.4Q-252.3 33.2 -268.0 0.0"/><path pathLength="1" d="M-350.0 -0.0Q-329.5 -43.4 -338.1 -90.6"/><path pathLength="1" d="M-338.1 -90.6Q-307.0 -127.2 -303.1 -175.0"/><path pathLength="1" d="M-303.1 -175.0Q-263.7 -202.3 -247.5 -247.5"/><path pathLength="1" d="M-247.5 -247.5Q-202.3 -263.7 -175.0 -303.1"/><path pathLength="1" d="M-175.0 -303.1Q-127.2 -307.0 -90.6 -338.1"/><path pathLength="1" d="M-90.6 -338.1Q-43.4 -329.5 0.0 -350.0"/><path pathLength="1" d="M0.0 -350.0Q43.4 -329.5 90.6 -338.1"/><path pathLength="1" d="M90.6 -338.1Q127.2 -307.0 175.0 -303.1"/><path pathLength="1" d="M175.0 -303.1Q202.3 -263.7 247.5 -247.5"/><path pathLength="1" d="M247.5 -247.5Q263.7 -202.3 303.1 -175.0"/><path pathLength="1" d="M303.1 -175.0Q307.0 -127.2 338.1 -90.6"/><path pathLength="1" d="M338.1 -90.6Q329.5 -43.4 350.0 0.0"/><path pathLength="1" d="M350.0 0.0Q329.5 43.4 338.1 90.6"/><path pathLength="1" d="M338.1 90.6Q307.0 127.2 303.1 175.0"/><path pathLength="1" d="M303.1 175.0Q263.7 202.3 247.5 247.5"/><path pathLength="1" d="M247.5 247.5Q202.3 263.7 175.0 303.1"/><path pathLength="1" d="M175.0 303.1Q127.2 307.0 90.6 338.1"/><path pathLength="1" d="M90.6 338.1Q43.4 329.5 0.0 350.0"/><path pathLength="1" d="M0.0 350.0Q-43.4 329.5 -90.6 338.1"/><path pathLength="1" d="M-90.6 338.1Q-127.2 307.0 -175.0 303.1"/><path pathLength="1" d="M-175.0 303.1Q-202.3 263.7 -247.5 247.5"/><path pathLength="1" d="M-247.5 247.5Q-263.7 202.3 -303.1 175.0"/><path pathLength="1" d="M-303.1 175.0Q-307.0 127.2 -338.1 90.6"/><path pathLength="1" d="M-338.1 90.6Q-329.5 43.4 -350.0 0.0"/></g>
+<g class="wege"><path pathLength="1" d="M0.0 0.0L-51.4 149.4"/><path pathLength="1" d="M0.0 0.0L134.0 83.7"/><path pathLength="1" d="M0.0 0.0L148.5 -54.0"/><path pathLength="1" d="M148.5 -54.0L227.3 -142.0"/><path pathLength="1" d="M227.3 -142.0L303.1 -175.0"/><path pathLength="1" d="M148.5 -54.0L189.5 -189.5"/><path pathLength="1" d="M0.0 0.0L151.1 46.2"/><path pathLength="1" d="M151.1 46.2L244.8 109.0"/><path pathLength="1" d="M0.0 0.0L107.8 115.6"/><path pathLength="1" d="M107.8 115.6L161.3 214.0"/><path pathLength="1" d="M0.0 0.0L5.5 -157.9"/><path pathLength="1" d="M5.5 -157.9L91.7 -251.8"/><path pathLength="1" d="M5.5 -157.9L142.0 -227.3"/><path pathLength="1" d="M5.5 -157.9L-142.0 -227.3"/><path pathLength="1" d="M5.5 -157.9L-87.3 -253.4"/><path pathLength="1" d="M5.5 -157.9L32.7 -266.0"/><path pathLength="1" d="M5.5 -157.9L-28.0 -266.5"/><path pathLength="1" d="M0.0 0.0L97.3 -124.5"/><path pathLength="1" d="M0.0 0.0L157.6 -11.0"/><path pathLength="1" d="M0.0 0.0L54.0 148.5"/><path pathLength="1" d="M54.0 148.5L51.1 263.1"/><path pathLength="1" d="M54.0 148.5L100.4 248.5"/><path pathLength="1" d="M0.0 0.0L-151.1 46.2"/><path pathLength="1" d="M0.0 0.0L-109.8 113.7"/><path pathLength="1" d="M0.0 0.0L-127.8 -92.9"/><path pathLength="1" d="M0.0 0.0L-155.6 -27.4"/><path class="fort" pathLength="1" d="M0.0 0.0L-249.2 -307.7"/><path class="fort" pathLength="1" d="M0.0 0.0L-204.0 -339.4"/><path class="fort" pathLength="1" d="M151.1 46.2L387.3 82.3"/><path class="fort" pathLength="1" d="M54.0 148.5L209.8 335.8"/><path class="fort" pathLength="1" d="M-109.8 113.7L-148.3 367.2"/><path class="fort" pathLength="1" d="M-109.8 113.7L-175.7 354.9"/><path class="fort" pathLength="1" d="M-109.8 113.7L-202.0 340.6"/><path class="fort" pathLength="1" d="M-109.8 113.7L-227.1 324.4"/><path class="fort" pathLength="1" d="M-109.8 113.7L-251.0 306.3"/><path class="fort" pathLength="1" d="M-109.8 113.7L-273.4 286.5"/><path class="fort" pathLength="1" d="M-109.8 113.7L-294.3 265.0"/><path class="fort" pathLength="1" d="M-109.8 113.7L-313.5 242.0"/><path class="fort" pathLength="1" d="M-109.8 113.7L-330.9 217.6"/><path class="fort" pathLength="1" d="M-109.8 113.7L-346.3 192.0"/><path class="fort" pathLength="1" d="M-109.8 113.7L-359.9 165.3"/><path class="fort" pathLength="1" d="M-109.8 113.7L-371.3 137.6"/><path class="fort" pathLength="1" d="M-109.8 113.7L-380.7 109.2"/></g></svg>
+<ul class="knoten" id="knoten" aria-label="The 27 addresses of this website, as the crawl found them">
+<li class="seite s-o wurzel"><a href="/" data-pfad="/" data-von="" data-status="200" data-title="Der Crawler für die Agentic Ära. | OpenSpider" data-woerter="344" data-befund="Its description has 177 characters, the limit is 155." data-app="{&quot;serp&quot;: {&quot;srcset&quot;: &quot;/assets/app/detail-start-serp-en-696.webp 696w, /assets/app/detail-start-serp-en-1392.webp 1392w&quot;, &quot;width&quot;: 1392, &quot;height&quot;: 878, &quot;alt&quot;: &quot;Search result preview of the home page / on openspider.de with title (45 characters) and description (177 characters)&quot;}, &quot;hoch&quot;: {&quot;srcset&quot;: &quot;/assets/app/handy-serp-en-780.webp 780w&quot;, &quot;width&quot;: 780, &quot;height&quot;: 804, &quot;alt&quot;: &quot;Search result preview in OpenSpider, the home page description is cut off&quot;}, &quot;url&quot;: {&quot;srcset&quot;: &quot;/assets/app/detail-start-url-en-720.webp 720w, /assets/app/detail-start-url-en-1440.webp 1440w&quot;, &quot;width&quot;: 1440, &quot;height&quot;: 922, &quot;alt&quot;: &quot;URL details of the home page / on openspider.de in OpenSpider: status code 200, 12 inlinks&quot;}}"><span class="pfad">openspider.de</span> <span class="ms">25 ms</span></a></li>
+<li class="datei s-u"><a href="/" data-pfad="/assets/site.css?v=20261104" data-von="/" data-status="200"><span class="pfad">site.css</span> <span class="ms">22 ms</span></a></li>
+<li class="datei s-r"><a href="/assets/brand/openspider-mark.svg" data-pfad="/assets/brand/openspider-mark.svg" data-von="/" data-status="200"><span class="pfad">openspider-mark.svg</span> <span class="ms">75 ms</span></a></li>
+<li class="seite s-r nah"><a href="/funktionen/" data-pfad="/funktionen/" data-von="/" data-status="200" data-title="Funktionen für technische SEO | OpenSpider" data-woerter="903"><span class="pfad">/funktionen/</span> <span class="ms">28 ms</span></a></li>
+<li class="seite s-r"><a href="/en/features/" data-pfad="/en/features/" data-von="/funktionen/" data-status="200" data-title="Features for technical SEO | OpenSpider" data-woerter="985"><span class="pfad">/en/features/</span> <span class="ms">28 ms</span></a></li>
+<li class="seite s-q"><a href="/en/manual/ki/" data-pfad="/en/manual/ki/" data-von="/en/features/" data-status="200" data-title="AI user guide | OpenSpider" data-woerter="4,582" data-befund="Its description has 160 characters, the limit is 155. Its title has 26 characters, the minimum is 30."><span class="pfad">/en/manual/ki/</span> <span class="ms">44 ms</span></a></li>
+<li class="seite s-r"><a href="/handbuch/ki/" data-pfad="/handbuch/ki/" data-von="/funktionen/" data-status="200" data-title="Handbuch KI | OpenSpider" data-woerter="4,134" data-befund="Its description has 182 characters, the limit is 155. Its title has 24 characters, the minimum is 30."><span class="pfad">/handbuch/ki/</span> <span class="ms">24 ms</span></a></li>
+<li class="seite s-r nah"><a href="/download/" data-pfad="/download/" data-von="/" data-status="200" data-title="Download &amp; Installation | OpenSpider" data-woerter="682" data-befund="Two pages share this title." data-app="{&quot;serp&quot;: {&quot;srcset&quot;: &quot;/assets/app/detail-download-serp-en-696.webp 696w, /assets/app/detail-download-serp-en-1392.webp 1392w&quot;, &quot;width&quot;: 1392, &quot;height&quot;: 878, &quot;alt&quot;: &quot;Search result preview of the page /download/ on openspider.de with title (36 characters) and description (137 characters)&quot;}, &quot;url&quot;: {&quot;srcset&quot;: &quot;/assets/app/detail-download-url-en-720.webp 720w, /assets/app/detail-download-url-en-1440.webp 1440w&quot;, &quot;width&quot;: 1440, &quot;height&quot;: 922, &quot;alt&quot;: &quot;URL details of the page /download/ on openspider.de in OpenSpider: status code 200, 18 inlinks&quot;}}"><span class="pfad">/download/</span> <span class="ms">28 ms</span></a></li>
+<li class="seite s-u"><a href="/en/download/" data-pfad="/en/download/" data-von="/download/" data-status="200" data-title="Download &amp; installation | OpenSpider" data-woerter="755" data-befund="Two pages share this title."><span class="pfad">/en/download/</span> <span class="ms">24 ms</span></a></li>
+<li class="seite s-r nah"><a href="/faq/" data-pfad="/faq/" data-von="/" data-status="200" data-title="Häufige Fragen | OpenSpider" data-woerter="640" data-befund="Its title has 27 characters, the minimum is 30."><span class="pfad">/faq/</span> <span class="ms">27 ms</span></a></li>
+<li class="seite s-r"><a href="/en/faq/" data-pfad="/en/faq/" data-von="/faq/" data-status="200" data-title="Frequently asked questions | OpenSpider" data-woerter="707"><span class="pfad">/en/faq/</span> <span class="ms">25 ms</span></a></li>
+<li class="seite s-r nah"><a href="/en/" data-pfad="/en/" data-von="/" data-status="200" data-title="The crawler for the agentic era. | OpenSpider" data-woerter="382" data-befund="Its description has 165 characters, the limit is 155." data-app="{&quot;serp&quot;: {&quot;srcset&quot;: &quot;/assets/app/detail-en-serp-en-696.webp 696w, /assets/app/detail-en-serp-en-1392.webp 1392w&quot;, &quot;width&quot;: 1392, &quot;height&quot;: 878, &quot;alt&quot;: &quot;Search result preview of the page /en/ on openspider.de with title (45 characters) and description (165 characters)&quot;}, &quot;url&quot;: {&quot;srcset&quot;: &quot;/assets/app/detail-en-url-en-720.webp 720w, /assets/app/detail-en-url-en-1440.webp 1440w&quot;, &quot;width&quot;: 1440, &quot;height&quot;: 922, &quot;alt&quot;: &quot;URL details of the page /en/ on openspider.de in OpenSpider: status code 200, 12 inlinks&quot;}}"><span class="pfad">/en/</span> <span class="ms">50 ms</span></a></li>
+<li class="datei s-o"><a href="/en/" data-pfad="/assets/screenshots/dashboard-en-light.webp" data-von="/en/" data-status="200"><span class="pfad">dashboard-en-light.webp</span> <span class="ms">28 ms</span></a></li>
+<li class="datei s-r"><a href="/en/" data-pfad="/assets/screenshots/urls-en-light.webp" data-von="/en/" data-status="200"><span class="pfad">urls-en-light.webp</span> <span class="ms">29 ms</span></a></li>
+<li class="seite s-l"><a href="/en/manual/" data-pfad="/en/manual/" data-von="/en/" data-status="200" data-title="User guide | OpenSpider" data-woerter="3,619" data-befund="Its title has 23 characters, the minimum is 30."><span class="pfad">/en/manual/</span> <span class="ms">25 ms</span></a></li>
+<li class="seite s-o"><a href="/en/changelog/" data-pfad="/en/changelog/" data-von="/en/" data-status="200" data-title="What&#x27;s new and changelog | OpenSpider" data-woerter="6,195"><span class="pfad">/en/changelog/</span> <span class="ms">25 ms</span></a></li>
+<li class="seite s-o"><a href="/en/legal/" data-pfad="/en/legal/" data-von="/en/" data-status="200" data-title="Legal notice | OpenSpider" data-woerter="204" data-befund="Its title has 25 characters, the minimum is 30."><span class="pfad">/en/legal/</span> <span class="ms">22 ms</span></a></li>
+<li class="seite s-o"><a href="/en/privacy/" data-pfad="/en/privacy/" data-von="/en/" data-status="200" data-title="Privacy | OpenSpider" data-woerter="1,318" data-befund="Its title has 20 characters, the minimum is 30."><span class="pfad">/en/privacy/</span> <span class="ms">24 ms</span></a></li>
+<li class="datei s-r"><a href="/" data-pfad="/assets/screenshots/dashboard-de-light.webp" data-von="/" data-status="200"><span class="pfad">dashboard-de-light.webp</span> <span class="ms">50 ms</span></a></li>
+<li class="datei s-r"><a href="/" data-pfad="/assets/screenshots/urls-de-light.webp" data-von="/" data-status="200"><span class="pfad">urls-de-light.webp</span> <span class="ms">136 ms</span></a></li>
+<li class="seite s-r nah"><a href="/beta/" data-pfad="/beta/" data-von="/" data-status="200" data-title="Testen und Rückmeldung | OpenSpider" data-woerter="962"><span class="pfad">/beta/</span> <span class="ms">28 ms</span></a></li>
+<li class="datei s-u"><a href="/assets/beta-feedback.js" data-pfad="/assets/beta-feedback.js" data-von="/beta/" data-status="200"><span class="pfad">beta-feedback.js</span> <span class="ms">25 ms</span></a></li>
+<li class="seite s-r"><a href="/en/beta/" data-pfad="/en/beta/" data-von="/beta/" data-status="200" data-title="Try it and send feedback | OpenSpider" data-woerter="1,064"><span class="pfad">/en/beta/</span> <span class="ms">26 ms</span></a></li>
+<li class="seite s-l nah"><a href="/handbuch/" data-pfad="/handbuch/" data-von="/" data-status="200" data-title="Benutzerhandbuch | OpenSpider" data-woerter="3,411" data-befund="Its title has 29 characters, the minimum is 30." data-app="{&quot;serp&quot;: {&quot;srcset&quot;: &quot;/assets/app/detail-handbuch-serp-en-696.webp 696w, /assets/app/detail-handbuch-serp-en-1392.webp 1392w&quot;, &quot;width&quot;: 1392, &quot;height&quot;: 878, &quot;alt&quot;: &quot;Search result preview of the page /handbuch/ on openspider.de with title (29 characters) and description (137 characters)&quot;}, &quot;url&quot;: {&quot;srcset&quot;: &quot;/assets/app/detail-handbuch-url-en-720.webp 720w, /assets/app/detail-handbuch-url-en-1440.webp 1440w&quot;, &quot;width&quot;: 1440, &quot;height&quot;: 922, &quot;alt&quot;: &quot;URL details of the page /handbuch/ on openspider.de in OpenSpider: status code 200, 55 inlinks&quot;}}"><span class="pfad">/handbuch/</span> <span class="ms">27 ms</span></a></li>
+<li class="seite s-l nah"><a href="/neuigkeiten/" data-pfad="/neuigkeiten/" data-von="/" data-status="200" data-title="Neuigkeiten und Changelog | OpenSpider" data-woerter="5,633"><span class="pfad">/neuigkeiten/</span> <span class="ms">26 ms</span></a></li>
+<li class="seite s-l nah"><a href="/impressum/" data-pfad="/impressum/" data-von="/" data-status="200" data-title="Impressum | OpenSpider" data-woerter="255" data-befund="Its title has 22 characters, the minimum is 30."><span class="pfad">/impressum/</span> <span class="ms">22 ms</span></a></li>
+<li class="seite s-l nah"><a href="/datenschutz/" data-pfad="/datenschutz/" data-von="/" data-status="200" data-title="Datenschutz | OpenSpider" data-woerter="1,281" data-befund="Its title has 24 characters, the minimum is 30."><span class="pfad">/datenschutz/</span> <span class="ms">29 ms</span></a></li>
+<li class="rest">and 7 files: images, stylesheet, script</li>
+</ul>
+<!-- /bau:netz -->
+<div class="spinne">
+<!-- bau:spinne -->
+<svg viewBox="0 0 96 96" aria-hidden="true" focusable="false"><g stroke-linecap="round" stroke-linejoin="round">
+<g fill="none" stroke="#3184F5" stroke-width="7">
+<path class="bein-l" d="M30 37 Q18 15 12 33 L8 47 M26 46 Q9 33 7 50 L5 62 M25 56 Q9 49 10 68 L13 77 M31 65 Q18 63 23 80 L29 89"/>
+<path class="bein-r" d="M66 37 Q78 15 84 33 L88 47 M70 46 Q87 33 89 50 L91 62 M71 56 Q87 49 86 68 L83 77 M65 65 Q78 63 73 80 L67 89"/>
+</g>
+<ellipse cx="48" cy="34" rx="26" ry="26" fill="#30394E" stroke="#77AEFF" stroke-width="2"/>
+<path d="M28 23 Q34 12 45 13" fill="none" stroke="#596781" stroke-width="3"/>
+<path d="M22 46 Q23 35 35 33 L39 27 L44 32 L49 25 L52 32 L60 29 L62 35 Q76 39 76 56 Q76 79 48 80 Q20 79 20 57Z" fill="#404A61" stroke="#86B6FF" stroke-width="1.6"/>
+<ellipse cx="35" cy="52" rx="12" ry="15" fill="#F8FBFF" transform="rotate(-10 35 52)"/>
+<ellipse cx="61" cy="52" rx="12" ry="15" fill="#F8FBFF" transform="rotate(10 61 52)"/>
+<g class="pupillen"><ellipse cx="38" cy="54" rx="8.4" ry="11.3" fill="#287CF0"/>
+<ellipse cx="58" cy="54" rx="8.4" ry="11.3" fill="#287CF0"/>
+<ellipse cx="38" cy="52" rx="6.5" ry="8.6" fill="#10182C"/>
+<ellipse cx="58" cy="52" rx="6.5" ry="8.6" fill="#10182C"/>
+<circle cx="40" cy="47" r="3.5" fill="white"/><circle cx="60" cy="47" r="3.5" fill="white"/></g>
+<path d="M40 68 Q48 73 56 68 Q54 78 48 77 Q42 77 40 68Z" fill="#111A2D"/>
+<path d="M44 75 Q48 71 52 75 Q48 78 44 75Z" fill="#FA819D"/>
+</g></svg>
+<!-- /bau:spinne -->
+</div>
+</div>
+<div class="halter">
+<div class="akte" id="akte">
+<div class="akte-inhalt" aria-live="polite">
+<p class="akte-titel"><span id="uhr">2.94</span> seconds, <span id="zahl">44</span> addresses</p>
+<p>27 are ours. 17 lead to GitHub, those are the loose threads. Pick an address. <span class="nur-js">The square ones open in the app.</span></p>
+</div>
+<p class="akte-taten" hidden><button type="button" id="nochmal">Again</button><button type="button" id="zeitlupe">Slow motion</button><a id="oeffnen" href="/en/" hidden>Open page</a><button type="button" id="inapp" hidden>In the app</button></p>
+<dialog class="fenster" id="fenster" aria-label="The same address in OpenSpider"><img alt=""><p><span>Crawl on 9 December</span><button type="button" id="wechsel">URL details</button><button type="button" id="zu">Close</button></p></dialog>
+</div>
+</div>
+</div>
+</section>
+
+<section class="teil befund" aria-labelledby="befund-titel">
+<!-- bau:bogen-n-l -->
+<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M72 0C72 45 2.3 30 2.3 75V100"/><path class="schmal" d="M11 0C11 45 3.6 30 3.6 75V100"/></svg>
+<!-- /bau:bogen-n-l -->
+<div class="am-faden">
+<h2 id="befund-titel">It got us too.</h2>
+<!-- bau:description -->
+<p class="fundstueck">Understand websites. Find technical SEO issues. Work with people and AI agents. OpenSpider brings crawling and analysis together with open data on your own<del> computer.</del></p>
+<!-- /bau:description -->
+<p class="randnotiz">The meta description of our old English home page: 165 characters. OpenSpider flags anything over 155.</p>
+</div>
+<!-- bau:bogen-l-z -->
+<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M2.3 0C2.3 45 94.3 30 94.3 75V100"/><path class="schmal" d="M3.6 0V100"/></svg>
+<!-- /bau:bogen-l-z -->
+<figure class="app">
+<div class="zelle beide">
+<!-- bau:bild-befund-tabelle -->
+<img src="/assets/app/befund-tabelle-en-2096.webp" srcset="/assets/app/befund-tabelle-en-1320.webp 1320w, /assets/app/befund-tabelle-en-2096.webp 2096w" sizes="91vw" width="2096" height="238" alt="OpenSpider with the English home page in the “Over 155 Characters” filter and its search result preview" loading="lazy" decoding="async">
+<!-- /bau:bild-befund-tabelle -->
+</div>
+<div class="app-unten">
+<!-- bau:bild-befund-vorschau -->
+<img src="/assets/app/befund-vorschau-en-1392.webp" srcset="/assets/app/befund-vorschau-en-760.webp 760w, /assets/app/befund-vorschau-en-1392.webp 1392w" sizes="(max-width: 899px) 91vw, 53vw" width="1392" height="578" alt="Search result preview of the page /en/ on openspider.de with title (45 characters) and description (165 characters)" loading="lazy" decoding="async">
+<!-- /bau:bild-befund-vorschau -->
+<figcaption>The same finding in OpenSpider, from our crawl on 9 December. Both home pages ran too long, the German one even more than the English one. By 28 December it was four pages. The preview shows where the text stops in a search result.</figcaption>
+</div>
+</figure>
+<!-- bau:bogen-z-r -->
+<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M94.3 0C94.3 45 97.7 30 97.7 75V100"/><path class="schmal" d="M3.6 0V100"/></svg>
+<!-- /bau:bogen-z-r -->
+<div class="sonst am-faden rechts">
+<h2>What else the crawl found</h2>
+<dl>
+<div><dt>9 titles under 30 characters. “Privacy | OpenSpider” has 20.</dt><dd>It stays. A privacy page may be called Privacy.</dd></div>
+<div><dt>The download page has the same title in German and English.</dt><dd>True. “Download &amp; Installation” happens to work in both.</dd></div>
+<div><dt>27 responses without a Content-Security-Policy.</dt><dd>No excuse. That one is on us.</dd></div>
+</dl>
+</div>
+</section>
+
+<section class="teil datei" aria-labelledby="datei-titel">
+<!-- bau:bogen-r-l -->
+<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M97.7 0C97.7 45 2.3 30 2.3 75V100"/><path class="schmal" d="M3.6 0V100"/></svg>
+<!-- /bau:bogen-r-l -->
+<div class="am-faden">
+<div>
+<h2 id="datei-titel">Every crawl is a file you can question.</h2>
+<p class="gross">A SQLite database on your computer, to be precise. Python, DuckDB, Excel or your BI tool read it directly. OpenSpider does not even have to be running.</p>
+</div>
+<div class="konsole">
+<!-- bau:abfrage -->
+<fieldset class="wahl"><legend class="nur-vorlesen">Choose a query</legend><label><input type="radio" name="abfrage" checked><span>What is our longest page?</span></label><label><input type="radio" name="abfrage"><span>Which title is the shortest?</span></label><label><input type="radio" name="abfrage"><span>What kept us waiting?</span></label></fieldset>
+<div class="ansichten"><div class="ansicht"><pre class="sql" tabindex="0" aria-label="SQL query"><code><b>SELECT</b> address, word_count
+<b>FROM</b> q_urls
+<b>WHERE</b> is_internal = 1
+<b>ORDER BY</b> word_count <b>DESC</b>
+<b>LIMIT</b> 5;</code></pre><table class="ergebnis"><thead><tr><th scope="col">address</th><th scope="col">word_count</th></tr></thead><tbody><tr><td><span>/</span><wbr><span>en/</span><wbr><span>changelog/</span></td><td>6,195</td></tr><tr><td><span>/</span><wbr><span>neuigkeiten/</span></td><td>5,633</td></tr><tr><td><span>/</span><wbr><span>en/</span><wbr><span>manual/</span><wbr><span>ki/</span></td><td>4,582</td></tr><tr><td><span>/</span><wbr><span>handbuch/</span><wbr><span>ki/</span></td><td>4,134</td></tr><tr><td><span>/</span><wbr><span>en/</span><wbr><span>manual/</span></td><td>3,619</td></tr></tbody></table></div><div class="ansicht"><pre class="sql" tabindex="0" aria-label="SQL query"><code><b>SELECT</b> title_1, length(title_1)
+<b>FROM</b> q_urls
+<b>WHERE</b> title_1 <b>IS NOT NULL</b>
+<b>ORDER BY</b> length(title_1)
+<b>LIMIT</b> 5;</code></pre><table class="ergebnis"><thead><tr><th scope="col">title_1</th><th scope="col">length(title_1)</th></tr></thead><tbody><tr><td>Privacy | OpenSpider</td><td>20</td></tr><tr><td>Impressum | OpenSpider</td><td>22</td></tr><tr><td>User guide | OpenSpider</td><td>23</td></tr><tr><td>Datenschutz | OpenSpider</td><td>24</td></tr><tr><td>Handbuch KI | OpenSpider</td><td>24</td></tr></tbody></table></div><div class="ansicht"><pre class="sql" tabindex="0" aria-label="SQL query"><code><b>SELECT</b> address, response_time
+<b>FROM</b> q_urls
+<b>WHERE</b> is_internal = 1
+<b>ORDER BY</b> response_time <b>DESC</b>
+<b>LIMIT</b> 5;</code></pre><table class="ergebnis"><thead><tr><th scope="col">address</th><th scope="col">response_time</th></tr></thead><tbody><tr><td><span>/</span><wbr><span>assets/</span><wbr><span>screenshots/</span><wbr><span>urls-de-light.webp</span></td><td>0.136</td></tr><tr><td><span>/</span><wbr><span>assets/</span><wbr><span>brand/</span><wbr><span>openspider-mark.svg</span></td><td>0.075</td></tr><tr><td><span>/</span><wbr><span>en/</span></td><td>0.050</td></tr><tr><td><span>/</span><wbr><span>assets/</span><wbr><span>screenshots/</span><wbr><span>dashboard-de-light.webp</span></td><td>0.050</td></tr><tr><td><span>/</span><wbr><span>en/</span><wbr><span>manual/</span><wbr><span>ki/</span></td><td>0.044</td></tr></tbody></table></div></div>
+<!-- /bau:abfrage -->
+<p class="randnotiz">Real queries against the file from 28 December, with their real results.</p>
+</div>
+</div>
+</section>
+
+<div class="uebergang"><!-- bau:bogen-l-r -->
+<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M2.3 0C2.3 45 97.7 30 97.7 75V100"/><path class="schmal" d="M3.6 0V100"/></svg>
+<!-- /bau:bogen-l-r --></div>
+<div class="flaeche mit-faden">
+<section class="halb" aria-labelledby="agent-titel">
+<div>
+<h2 id="agent-titel">Or have someone ask.</h2>
+<p class="gross">OpenSpider comes with an MCP server. You connect Claude, Codex and Cursor from the “MCP” menu. From then on they may read. Whether they may crawl is your call when you connect them. Writing files and spending money stay off until you allow it.</p>
+<p><a class="textlink" href="/en/manual/#mcp">Set up MCP</a></p>
+</div>
+<div class="aufruf">
+<pre class="sql" tabindex="0" aria-label="The agent’s call"><code><b>query_urls</b>
+tab:    "Meta Description"
+filter: "Over 155 Characters"</code></pre>
+<table class="ergebnis"><thead><tr><th scope="col">Address</th><th scope="col">Meta Description 1 Length</th></tr></thead><tbody><tr><td>/handbuch/ki/</td><td>182</td></tr><tr><td>/</td><td>177</td></tr><tr><td>/en/</td><td>165</td></tr><tr><td>/en/manual/ki/</td><td>160</td></tr></tbody></table>
+<p class="randnotiz">An agent asking for overlong descriptions, here in our crawl on 28 December.</p>
+</div>
+</section>
+<section class="ki" aria-labelledby="ki-titel">
+<p class="schwarz">“Write to <code>[EMAIL]</code> or call <code>[PHONE]</code>.”</p>
+<p class="randnotiz">What the model receives when a sentence contains contact details and you have not changed the settings.</p>
+<div class="halb">
+<h2 id="ki-titel">The AI is on your bill.</h2>
+<div>
+<p class="gross">You connect your own account at Anthropic, OpenAI or OpenRouter, or a model on your computer through Ollama. We earn nothing from it. Every crawl has a budget, and a request that no longer fits is not sent. If you want no AI at all, one switch turns it off.</p>
+<p><a class="textlink" href="/en/manual/ki/">What the AI can do and what it sees</a></p>
+</div>
+</div>
+</section>
+</div>
+
+<section class="teil nochmal" aria-labelledby="nochmal-titel">
+<!-- bau:bogen-r-l -->
+<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M97.7 0C97.7 45 2.3 30 2.3 75V100"/><path class="schmal" d="M3.6 0V100"/></svg>
+<!-- /bau:bogen-r-l -->
+<div class="am-faden">
+<h2 class="einzeiler" id="nochmal-titel">It is not fixed until the next crawl says so.</h2>
+<!-- bau:vergleich -->
+<dl class="vergleich"><div><dt><b>165</b> characters in the crawl on 28 December</dt><dd>Understand websites. Find technical SEO issues. Work with people and AI agents. OpenSpider brings crawling and analysis together with open data on your own<del> computer.</del></dd></div><div><dt><b>134</b> characters on this page</dt><dd>OpenSpider crawls your website, finds technical SEO issues and puts it all in one open file. Free, open source, for macOS and Windows.</dd></div></dl>
+<!-- /bau:vergleich -->
+<div class="spalten"><div>
+<p class="gross">OpenSpider puts two crawls side by side and shows what is new, what is missing and what changed. Schedule recurring crawls in the app or start them from the command line.</p>
+<p><a class="textlink" href="/en/manual/#deployment">Compare crawls</a></p>
+</div></div>
+</div>
+</section>
+
+<section class="teil schluss" aria-labelledby="schluss-titel">
+<!-- bau:bogen-l-e -->
+<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M2.3 0C2.3 45 86 30 86 75V100"/><path class="schmal" d="M3.6 0C3.6 45 86 30 86 75V100"/></svg>
+<!-- /bau:bogen-l-e -->
+<div class="abseilen" aria-hidden="true">
+<!-- bau:spinne -->
+<svg viewBox="0 0 96 96" aria-hidden="true" focusable="false"><g stroke-linecap="round" stroke-linejoin="round">
+<g fill="none" stroke="#3184F5" stroke-width="7">
+<path class="bein-l" d="M30 37 Q18 15 12 33 L8 47 M26 46 Q9 33 7 50 L5 62 M25 56 Q9 49 10 68 L13 77 M31 65 Q18 63 23 80 L29 89"/>
+<path class="bein-r" d="M66 37 Q78 15 84 33 L88 47 M70 46 Q87 33 89 50 L91 62 M71 56 Q87 49 86 68 L83 77 M65 65 Q78 63 73 80 L67 89"/>
+</g>
+<ellipse cx="48" cy="34" rx="26" ry="26" fill="#30394E" stroke="#77AEFF" stroke-width="2"/>
+<path d="M28 23 Q34 12 45 13" fill="none" stroke="#596781" stroke-width="3"/>
+<path d="M22 46 Q23 35 35 33 L39 27 L44 32 L49 25 L52 32 L60 29 L62 35 Q76 39 76 56 Q76 79 48 80 Q20 79 20 57Z" fill="#404A61" stroke="#86B6FF" stroke-width="1.6"/>
+<ellipse cx="35" cy="52" rx="12" ry="15" fill="#F8FBFF" transform="rotate(-10 35 52)"/>
+<ellipse cx="61" cy="52" rx="12" ry="15" fill="#F8FBFF" transform="rotate(10 61 52)"/>
+<g class="pupillen"><ellipse cx="38" cy="54" rx="8.4" ry="11.3" fill="#287CF0"/>
+<ellipse cx="58" cy="54" rx="8.4" ry="11.3" fill="#287CF0"/>
+<ellipse cx="38" cy="52" rx="6.5" ry="8.6" fill="#10182C"/>
+<ellipse cx="58" cy="52" rx="6.5" ry="8.6" fill="#10182C"/>
+<circle cx="40" cy="47" r="3.5" fill="white"/><circle cx="60" cy="47" r="3.5" fill="white"/></g>
+<path d="M40 68 Q48 73 56 68 Q54 78 48 77 Q42 77 40 68Z" fill="#111A2D"/>
+<path d="M44 75 Q48 71 52 75 Q48 78 44 75Z" fill="#FA819D"/>
+</g></svg>
+<!-- /bau:spinne -->
+</div>
+<div class="schluss-text" id="beta">
+<h2 id="schluss-titel">Costs nothing. <br>Yours to keep.</h2>
+<p class="gross">OpenSpider runs without an account or a licence key, and your crawls stay on your computer. You can read, check and build the code yourself.</p>
+<div class="taten"><div class="mitnehmen"><a class="knopf" id="mitnehmen" href="/en/download/">Send the link to your computer</a></div><a class="knopf fuer-rechner" href="https://github.com/wojcikdominik/openspider/releases/latest/download/OpenSpider-macOS.dmg">Download for macOS</a><a class="knopf fuer-rechner" href="https://github.com/wojcikdominik/openspider/releases/latest/download/OpenSpider-Windows-Setup.exe">Download for Windows</a></div>
+<p class="randnotiz">Version <span data-release="version">1.1.3</span>, released on <time data-release="date" datetime="2026-12-25">25 December 2026</time>. macOS 13 or later, Windows 10 or later. On Linux you get the command line. <a href="/en/download/">All files and checksums</a></p>
+</div>
+</section>
+</main>
+<!-- bau:fuss -->
+<footer class="fuss">
+<p>OpenSpider<br>Open source, Apache-2.0</p>
+<nav aria-label="More links">
+<ul><li><a href="/en/features/">Features</a></li><li><a href="/en/download/">Download</a></li><li><a href="/en/changelog/">What’s new</a></li></ul>
+<ul><li><a href="/en/manual/">Manual</a></li><li><a href="/en/faq/">FAQ</a></li><li><a href="/en/beta/">Feedback</a></li></ul>
+<ul><li><a href="https://github.com/wojcikdominik/openspider">GitHub</a></li><li><a href="/en/legal/">Legal notice</a></li><li><a href="/en/privacy/">Privacy</a></li></ul>
+</nav>
+</footer>
+<!-- /bau:fuss -->
 </body>
 </html>

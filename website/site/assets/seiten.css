@@ -237,3 +237,4 @@ html:has(.inhalt){scroll-padding-top:64px}
 .versionen .alt>p a{display:inline-flex;align-items:center;min-height:44px;color:var(--akzent);text-underline-offset:.25em;text-decoration-thickness:1px}
 @media(max-width:1023px){.versionen .alt{padding-left:0}}
 @media(max-width:479px){.versionen summary{gap:16px}.versionen .aeltere h2{min-width:0}}
+.recht .lese-kopf p{margin-top:1.1rem}

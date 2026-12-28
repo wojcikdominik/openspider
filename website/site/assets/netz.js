@@ -9,13 +9,22 @@
   const svg = netz.querySelector('.faeden'), wege = [...netz.querySelectorAll('.wege path')];
   const ruhig = matchMedia('(prefers-reduced-motion: reduce)'), schmal = matchMedia('(max-width: 899px)');
   const DAUER = 2939;
+  const EN = document.documentElement.lang === 'en';
+  const sekunden = (ms) => (ms / 1000).toFixed(2).replace('.', EN ? '.' : ',');
+  const T = EN ? {
+    hilfe: 'Use the arrow keys to move through the web and Enter to choose an address.', url: 'URL details', serp: 'Search result',
+    fakten: (k) => `Status ${k.status} in ${k.zeit} ms${k.woerter ? `, ${k.woerter} words` : ''}. ${k.von ? `Found on ${k.von === '/' ? 'the German home page' : k.von}.` : 'This is where the crawl started.'}`,
+  } : {
+    hilfe: 'Mit den Pfeiltasten wanderst du durch das Netz, mit Enter wählst du eine Adresse.', url: 'URL-Details', serp: 'Suchergebnis',
+    fakten: (k) => `Status ${k.status} in ${k.zeit} ms${k.woerter ? `, ${k.woerter} Wörter` : ''}. ${k.von ? `Gefunden auf ${k.von === '/' ? 'der Startseite' : k.von}.` : 'Hier fing der Crawl an.'}`,
+  };
   const oeffnen = document.getElementById('oeffnen'), inapp = document.getElementById('inapp'), stil = (e, n) => +getComputedStyle(e).getPropertyValue(n);
   const fenster = document.getElementById('fenster'), bild = fenster.querySelector('img');
   const knoten = new Map();
   let wahl = null, lauf = 0, uhrLauf = 0;
   auftakt.classList.add('zaehlt');
   // Sofort auf null: Bis zum ersten Bild der Uhr stünde sonst kurz der Endstand da.
-  if (!ruhig.matches) { document.getElementById('uhr').textContent = '0,00'; document.getElementById('zahl').textContent = '0'; }
+  if (!ruhig.matches) { document.getElementById('uhr').textContent = sekunden(0); document.getElementById('zahl').textContent = '0'; }
 
   // Aus den Links werden Schalter: Auswählen zeigt die Akte, der Link zur Seite steht darin.
   // Das ganze Netz ist ein Tab-Stopp, darin wandern die Pfeiltasten.
@@ -44,7 +53,7 @@
   stopp(alle[0]);
   const hilfe = document.createElement('p');
   hilfe.id = 'netz-hilfe'; hilfe.className = 'nur-vorlesen';
-  hilfe.textContent = 'Mit den Pfeiltasten wanderst du durch das Netz, mit Enter wählst du eine Adresse.';
+  hilfe.textContent = T.hilfe;
   netz.append(hilfe);
   alle[0].knopf.setAttribute('aria-describedby', hilfe.id);
 
@@ -80,7 +89,7 @@
   });
 
   // Das Fenster steht über der Textspalte und hängt an einem Faden, der vom gewählten Knoten kommt. Das Netz bleibt frei.
-  const NAME = { url: 'URL-Details', serp: 'Suchergebnis' }, wechsel = document.getElementById('wechsel');
+  const wechsel = document.getElementById('wechsel');
   const leine = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   leine.setAttribute('class', 'leine');
   leine.setAttribute('aria-hidden', 'true');
@@ -92,7 +101,7 @@
     const v = (schmal.matches && k.app.hoch) || k.app[art];
     Object.assign(bild, { width: v.width, height: v.height, alt: v.alt, sizes: schmal.matches ? '100vw' : '620px', srcset: v.srcset });
     wechsel.hidden = !k.app.url || schmal.matches;
-    wechsel.textContent = NAME[art === 'url' ? 'serp' : 'url'];
+    wechsel.textContent = T[art === 'url' ? 'serp' : 'url'];
   }
   // Das Fenster steht über der Akte. Schnitte seine Kante eine Textzeile durch, rückt es hoch, bis sie zwischen zwei Zeilen liegt.
   function rueckeHoch() {
@@ -208,7 +217,7 @@
     k.knopf.setAttribute('aria-pressed', 'true');
     for (const a of ahnen(k)) a.faden?.classList.add('an');
     const teile = [zeile(k.title ?? k.pfad.split('?')[0], 'akte-titel')];
-    teile.push(zeile(`Status ${k.status} in ${k.zeit} ms${k.woerter ? `, ${k.woerter} Wörter` : ''}. ${k.von ? `Gefunden auf ${k.von === '/' ? 'der Startseite' : k.von}.` : 'Hier fing der Crawl an.'}`));
+    teile.push(zeile(T.fakten(k)));
     if (k.befund) teile.push(zeile(k.befund, 'befundzeile'));
     oeffnen.hidden = !k.title || k === wurzel;
     oeffnen.href = k.href;
@@ -224,7 +233,7 @@
     cancelAnimationFrame(uhrLauf);
     auftakt.classList.add('steht');
     const uhr = document.getElementById('uhr');
-    if (uhr) { uhr.textContent = (DAUER / 1000).toFixed(2).replace('.', ','); document.getElementById('zahl').textContent = antworten.length; }
+    if (uhr) { uhr.textContent = sekunden(DAUER); document.getElementById('zahl').textContent = antworten.length; }
   }
   function crawle(faktor) {
     cancelAnimationFrame(uhrLauf); cancelAnimationFrame(lauf);
@@ -246,7 +255,7 @@
     const tick = (t) => {
       const ms = Math.max(0, t - t0) / faktor;
       if (ms >= DAUER) { fertig(); inhalt.setAttribute('aria-live', 'polite'); return; }
-      uhr.textContent = (ms / 1000).toFixed(2).replace('.', ',');
+      uhr.textContent = sekunden(ms);
       zahl.textContent = antworten.filter((a) => a <= ms).length;
       uhrLauf = requestAnimationFrame(tick);
     };
@@ -273,7 +282,7 @@
     try {
       if (navigator.share) { await navigator.share({ title: 'OpenSpider', url }); return; }
       await navigator.clipboard.writeText(url);
-      knopf.textContent = 'Link kopiert';
+      knopf.textContent = document.documentElement.lang === 'en' ? 'Link copied' : 'Link kopiert';
     } catch (fehler) {
       if (fehler.name !== 'AbortError') location.href = url;
     }

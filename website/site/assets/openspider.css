@@ -1,4 +1,4 @@
-/* Neue Gestaltung (ab 28.12.2026). Seiten mit site.css bleiben davon unberührt. */
+/* Gestaltung aller Seiten (ab 28.12.2026). */
 :root{
 color-scheme:dark;
 --grund:#0b1220;--flaeche:#13233f;--linie:#26374f;--faden:#4c678e;--ring:#2b405e;
@@ -158,6 +158,7 @@ del{color:#8499b8;text-decoration-color:var(--akzent);text-decoration-thickness:
 .zelle{position:relative}
 .zelle::before{content:"";position:absolute;left:98.75%;top:0;height:56%;width:1.5px;margin-left:-.75px;background:var(--akzent)}
 .zelle::after{content:"";position:absolute;left:96.6%;right:-7px;top:56%;height:19%;border:1.5px solid var(--akzent);border-radius:4px}
+.zelle.beide::after{height:41%}
 .app-unten{position:relative;display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr);gap:clamp(24px,4vw,64px);align-items:end;padding-top:clamp(20px,2.4vw,36px)}
 .app-unten::before{content:"";position:absolute;left:calc(94.3vw - var(--rand) - .75px);top:0;height:100%;width:1.5px;background:var(--faden)}
 .app-unten figcaption{padding-right:clamp(24px,5vw,80px)}

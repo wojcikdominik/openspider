@@ -9,8 +9,8 @@
 <link rel="alternate" hreflang="de" href="https://openspider.de/funktionen/">
 <link rel="alternate" hreflang="en" href="https://openspider.de/en/features/">
 <link rel="alternate" hreflang="x-default" href="https://openspider.de/funktionen/">
-<link rel="stylesheet" href="/assets/openspider.css?v=202612283">
-<link rel="stylesheet" href="/assets/seiten.css?v=202612283">
+<link rel="stylesheet" href="/assets/openspider.css?v=202612284">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612284">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="Funktionen für technische SEO | OpenSpider">
@@ -31,7 +31,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "OpenSpider", "url": "https://openspider.de/", "description": "Websites verstehen. Technische SEO-Probleme finden. Mit Menschen und KI-Agenten zusammenarbeiten. OpenSpider verbindet Crawling und Analyse mit offenen Daten auf deinem Rechner.", "applicationCategory": "DeveloperApplication", "operatingSystem": "macOS 13+; Windows 10 1809+ / Windows 11 x64; Windows on ARM (x64 emulation); Linux x86_64 (core and CLI only)", "license": "https://github.com/wojcikdominik/openspider/blob/main/LICENSE", "isAccessibleForFree": true, "inLanguage": "de", "sameAs": "https://github.com/wojcikdominik/openspider"}</script>
-<script src="/assets/faden.js?v=202612283" defer></script>
+<script src="/assets/faden.js?v=202612284" defer></script>
 </head>
 <body>
 <a class="sprung" href="#main">Zum Inhalt</a>
@@ -135,6 +135,7 @@
 <p class="gross">Über die Kommandozeile crawlst, exportierst und vergleichst du aus cron oder einer CI-Pipeline. In der App planst du wiederkehrende Crawls, der Rechner muss dafür an sein.</p>
 </div>
 <div>
+<!-- bau:kommandozeile -->
 <pre tabindex="0"><code>openspider --crawl https://openspider.de \
   --headless --output-folder ./out \
   --export-tabs "Internal:All" --save-crawl
@@ -144,6 +145,7 @@ Crawl gespeichert: ./out/crawl.ospider
 openspider: Fertig: 48 URLs gecrawlt, 2 Exportdateien,
 0 Warnungen (Exit-Code 0)</code></pre>
 <p class="randnotiz">Unser Lauf vom 28. Dezember, zweieinhalb Sekunden. Die Protokollzeilen dazwischen haben wir weggelassen.</p>
+<!-- /bau:kommandozeile -->
 </div>
 </div>
 </section>

@@ -49,8 +49,8 @@ der nächsten Version kommen, stehen dort noch nicht.
 
 ## Gestaltung, gemeinsame Teile und Crawl-Szene
 
-Die deutschen Seiten nutzen `assets/openspider.css`, alle außer Startseite, Teams und Enterprise dazu `assets/seiten.css`; die englischen vorerst noch `assets/site.css`. Kopf und Fuß der neuen
-Seiten stehen nur in `website/teile/`. Die Szene auf der Startseite zeigt einen echten Crawl von openspider.de aus
+Alle Seiten nutzen `assets/openspider.css`, alle außer den Startseiten, Teams und Enterprise dazu `assets/seiten.css`. Teams, Enterprise und Blog gibt es
+vorerst nur auf Deutsch. `teile/kommandozeile.ersatz.de.html` ist eine Ersatzfassung und wird nicht eingesetzt. Kopf und Fuß der Seiten stehen nur in `website/teile/`. Die Szene auf der Startseite zeigt einen echten Crawl von openspider.de aus
 `website/demo/openspider-de.json`.
 
 ```sh

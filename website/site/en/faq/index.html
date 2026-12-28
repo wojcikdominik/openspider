@@ -9,7 +9,9 @@
 <link rel="alternate" hreflang="de" href="https://openspider.de/faq/">
 <link rel="alternate" hreflang="en" href="https://openspider.de/en/faq/">
 <link rel="alternate" hreflang="x-default" href="https://openspider.de/faq/">
-<link rel="stylesheet" href="/assets/site.css?v=20261228">
+<link rel="stylesheet" href="/assets/openspider.css?v=202612284">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612284">
+<script src="/assets/inhalt.js?v=202612284" defer></script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="Frequently asked questions | OpenSpider">
@@ -31,15 +33,69 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
-<div class="wrap">
-<header class="site-header">
-<a class="brand" href="/en/" aria-label="OpenSpider · Home"><img src="/assets/brand/openspider-mark.svg" width="40" height="40" alt="">OpenSpider</a>
-<nav aria-label="Main navigation"><a href="/en/features/">Features</a><a href="/en/download/">Download</a><a href="/en/faq/" aria-current="page">FAQ</a><a class="language" href="/faq/" lang="de" hreflang="de" aria-label="Auf Deutsch lesen">DE</a></nav>
+<a class="sprung" href="#main">Skip to content</a>
+<!-- bau:kopf -->
+<header class="kopf">
+<a class="marke" href="/en/" aria-label="OpenSpider, home"><img src="/assets/brand/openspider-mark.svg" width="36" height="36" alt="">OpenSpider</a>
+<nav aria-label="Main navigation"><a href="/en/features/">Features</a><a href="/en/manual/">Manual</a><a href="/en/faq/" aria-current="page">FAQ</a><a href="/en/changelog/">What’s new</a></nav>
+<div class="kopf-rechts"><a href="/faq/" lang="de" hreflang="de" aria-label="Auf Deutsch lesen">DE</a><a class="kopf-laden" href="/en/download/">Download</a></div>
 </header>
-<main id="main" tabindex="-1">
-<section class="page-intro"><p class="eyebrow">OpenSpider</p><h1>Frequently asked questions</h1></section><div class="faq"><section><h2>Is OpenSpider open source?</h2><p>Yes. The source code is published under Apache-2.0 and is available on GitHub. The name and logo are excluded from this licence.</p></section><section><h2>Where is my crawl data stored?</h2><p>OpenSpider runs locally. Each crawl is saved as a SQLite file on your computer. Crawling contacts the websites you choose. Optional external integrations connect to their respective providers. This includes the AI features: they only send data once you have connected an account and given your consent.</p></section><section><h2>Do I need an account?</h2><p>No, not for crawling, analysing and exporting. For optional external services you use your own credentials: AI providers, Google Search Console, Google Analytics 4, PageSpeed Insights and link metrics. <a href="/en/features/#integrations">Requirements per service</a>.</p></section><section id="ai"><h2>Which AI features are there?</h2><p>OpenSpider classifies pages with AI questions and suggests titles and meta descriptions. You need your own account with Anthropic, OpenAI or OpenRouter, or a local Ollama server; your provider bills the cost, and a budget per crawl limits it. You can switch AI off completely under Settings → General. <a href="/en/manual/ki/">AI user guide</a>.</p></section><section id="url-limit"><h2>Is there a limit on the number of URLs?</h2><p>None through a licence. The default is at most 5 million URLs per crawl; you change the value under Configuration → Spider → Limits. Memory use and file size grow with the crawl.</p></section><section><h2>Which platforms are supported?</h2><p>The desktop app targets macOS and Windows. Linux x86_64 is supported for the core and CLI; a Linux desktop app is deliberately out of scope. See the <a href="/en/manual/#cli">user guide</a> for CLI guidance and the <a href="https://github.com/wojcikdominik/openspider#build-the-cli-from-source">README for building from source</a>.</p></section><section><h2>What does MCP mean?</h2><p>The Model Context Protocol connects an AI agent to OpenSpider. For example, it can query issues and URL details from saved crawls. The “MCP” menu connects Claude Desktop, Claude Code, Codex or Cursor in one click. Only read tools are enabled by default. With the option “Agent may start crawls” the agent can also start, pause, resume and stop crawls. A stopped crawl stays ended. <a href="/en/manual/#mcp">Set up MCP</a>.</p></section><section><h2>Where can I download OpenSpider?</h2><p>It is free of charge for macOS and Windows. The <a href="/en/download/">download page</a> always serves the current stable version and explains which file you need and what to expect at first launch.</p></section><section><h2>Does this website use cookies or trackers?</h2><p>This static website uses no cookies, trackers, external fonts or embedded services. Information about server-side processing is available in the <a href="/en/privacy/">privacy notice</a>.</p></section><section id="installation"><h2>Where are installation instructions?</h2><p><a href="/en/manual/">The user guide</a> covers Gatekeeper, SmartScreen, silent MSI/NSIS setup and removing user data. It also lists the <a href="/en/manual/#package-managers">commands for Homebrew</a>; winget is planned and not available yet.</p></section><section id="updates"><h2>Does OpenSpider send telemetry?</h2><p>The update check is not telemetry: it sends only version, OS and architecture. GitHub sees the connection’s IP address. Disable checks in Settings → Updates or with <code>OPENSPIDER_DISABLE_UPDATE_CHECK=1</code>. OpenSpider downloads Chromium only when you ask for it. <a href="/en/manual/#updates">Update privacy</a>.</p></section><section id="chromium"><h2>Do I need to install Chrome or Chromium?</h2><p>Only for JavaScript rendering. Chromium is not part of the installer. On request OpenSpider downloads a verified version (Configuration → Spider → Rendering, about 200 MB, SHA-256 check); an already installed Chrome works too. Without JavaScript rendering no browser is needed. <a href="/en/manual/#chromium">Chromium in the user guide</a>.</p></section><section id="warnings"><h2>Why does macOS or Windows warn me at first launch?</h2><p>On macOS, Gatekeeper asks once whether you want to open an app downloaded from the internet. On Windows, SmartScreen may warn about a new certificate despite a valid signature; check the publisher under “More info”. For “damaged”, an unknown publisher or an invalid signature, do not open the file and do not switch off protection. Steps in the <a href="/en/manual/#macos">user guide</a>.</p></section><section id="checksum"><h2>How do I verify my download?</h2><p>Every release contains the file <code>SHA256SUMS</code> with the checksums of all files. The <a href="/en/download/#sha256">download page</a> shows the commands for macOS, Windows and Linux.</p></section><section id="package-managers"><h2>Is OpenSpider available through Homebrew, winget or Docker?</h2><p>Homebrew: yes, on macOS through the tap <code>wojcikdominik/homebrew-openspider</code> with the cask <code>openspider</code>; the three commands (add the tap, trust it, install) are in the <a href="/en/manual/#package-managers">user guide</a>. winget: planned, not available yet. Docker: there is a Dockerfile to build yourself for Linux servers (CLI, exports, MCP, no web interface), but no public image. <a href="/en/manual/#docker">Docker in the user guide</a>.</p></section><section id="languages"><h2>Which interface languages are available?</h2><p>German and English.</p></section><section id="whats-new"><h2>Does OpenSpider show what is new after an update?</h2><p>Yes. After an update the app shows a “New in OpenSpider” dialog with the release notes once, without network access. Help → “What’s new” opens it at any time. <a href="/en/manual/#updates">Details</a>.</p></section><section id="version-1"><h2>Which version is current?</h2><p>The current stable version is <span data-release="version">1.1.3</span>, released on <time data-release="date" datetime="2026-12-25">25 December 2026</time>. What changed in each version is listed under <a href="/en/changelog/">What's new</a>. The first stable version, 1.0, was released on 20 November 2026.</p></section><section id="beta-program"><h2>Who can send feedback?</h2><p>Everyone, without registration: SEO freelancers, in-house teams and agencies. Test tasks and the feedback form are on the <a href="/en/beta/">feedback page</a>.</p></section></div></main>
-<footer><div><strong>OpenSpider</strong><p>For people and AI agents.</p><small>Code: Apache-2.0</small></div><nav aria-label="More links"><a href="/en/manual/">User guide</a><a href="/en/changelog/">What's new</a><a href="/en/legal/">Legal notice</a><a href="/en/privacy/">Privacy</a><a href="https://github.com/wojcikdominik/openspider">GitHub ↗</a></nav></footer>
+<!-- /bau:kopf -->
+<main id="main" tabindex="-1" class="lese">
+<div class="lese-kopf">
+<h1>Frequently asked questions</h1>
 </div>
+<div class="nachschlagen">
+<nav class="inhalt" aria-label="Topics"><ul>
+<li><a href="#program">The program</a></li>
+<li><a href="#data">Your data</a></li>
+<li><a href="#setup">Installation</a></li>
+<li><a href="#agents">AI and agents</a></li>
+<li><a href="#contribute">Taking part</a></li>
+</ul></nav>
+<div class="prosa">
+<section id="program"><h2>The program</h2>
+<h3>Is OpenSpider open source?</h3><p>Yes. The source code is published under Apache-2.0 and is available on GitHub. The name and logo are excluded from this licence.</p>
+<h3 id="version-1">Which version is current?</h3><p>The current stable version is <span data-release="version">1.1.3</span>, released on <time data-release="date" datetime="2026-12-25">25 December 2026</time>. What changed in each version is listed under <a href="/en/changelog/">What’s new</a>. The first stable version, 1.0, was released on 20 November 2026.</p>
+<h3>Which platforms are supported?</h3><p>The desktop app targets macOS and Windows. Linux x86_64 is supported for the core and CLI; a Linux desktop app is deliberately out of scope. See the <a href="/en/manual/#cli">manual</a> for CLI guidance and the <a href="https://github.com/wojcikdominik/openspider#build-the-cli-from-source">README for building from source</a>.</p>
+<h3 id="languages">Which interface languages are available?</h3><p>German and English.</p>
+<h3 id="url-limit">Is there a limit on the number of URLs?</h3><p>None through a licence. The default is at most 5 million URLs per crawl; you change the value under Configuration → Spider → Limits. Memory use and file size grow with the crawl.</p>
+<h3 id="planned">What comes next?</h3><p>Rankings, backlinks and citations in AI overviews per URL. Planned, no date yet.</p>
+<h3>Where can I download OpenSpider?</h3><p>It is free of charge for macOS and Windows. The <a href="/en/download/">download page</a> always serves the current stable version and explains which file you need and what to expect at first launch.</p>
+</section>
+<section id="data"><h2>Your data</h2>
+<h3>Where is my crawl data stored?</h3><p>OpenSpider runs locally. Each crawl is saved as a SQLite file on your computer. Crawling contacts the websites you choose. Optional external integrations connect to their respective providers. This includes the AI features: they only send data once you have connected an account and given your consent.</p>
+<h3>Do I need an account?</h3><p>No, not for crawling, analysing and exporting. For optional external services you use your own credentials: AI providers, Google Search Console, Google Analytics 4, PageSpeed Insights and link metrics. <a href="/en/manual/#integrations">Requirements per service</a>.</p>
+<h3 id="updates">Does OpenSpider send telemetry?</h3><p>The update check is not telemetry: it sends only version, OS and architecture. GitHub sees the connection’s IP address. Disable checks in Settings → Updates or with <code>OPENSPIDER_DISABLE_UPDATE_CHECK=1</code>. OpenSpider downloads Chromium only when you ask for it. <a href="/en/manual/#updates">Update privacy</a>.</p>
+<h3>Does this website use cookies or trackers?</h3><p>This static website uses no cookies, trackers, external fonts or embedded services. Information about server-side processing is available in the <a href="/en/privacy/">privacy notice</a>.</p>
+</section>
+<section id="setup"><h2>Installation</h2>
+<h3 id="installation">Where are installation instructions?</h3><p><a href="/en/manual/">The manual</a> covers Gatekeeper, SmartScreen, silent MSI/NSIS setup and removing user data. It also lists the <a href="/en/manual/#package-managers">commands for Homebrew</a>; winget is planned and not available yet.</p>
+<h3 id="warnings">Why does macOS or Windows warn me at first launch?</h3><p>On macOS, Gatekeeper asks once whether you want to open an app downloaded from the internet. On Windows, SmartScreen may warn about a new certificate despite a valid signature; check the publisher under “More info”. For “damaged”, an unknown publisher or an invalid signature, do not open the file and do not switch off protection. Steps in the <a href="/en/manual/#macos">manual</a>.</p>
+<h3 id="checksum">How do I verify my download?</h3><p>Every release contains the file <code>SHA256SUMS</code> with the checksums of all files. The <a href="/en/download/#sha256">download page</a> shows the commands for macOS, Windows and Linux.</p>
+<h3 id="package-managers">Is OpenSpider available through Homebrew, winget or Docker?</h3><p>Homebrew: yes, on macOS through the tap <code>wojcikdominik/homebrew-openspider</code> with the cask <code>openspider</code>; the three commands (add the tap, trust it, install) are in the <a href="/en/manual/#package-managers">manual</a>. winget: planned, not available yet. Docker: there is a Dockerfile to build yourself for Linux servers (CLI, exports, MCP, no web interface), but no public image. <a href="/en/manual/#docker">Docker in the manual</a>.</p>
+<h3 id="chromium">Do I need to install Chrome or Chromium?</h3><p>Only for JavaScript rendering. Chromium is not part of the installer. On request OpenSpider downloads a verified version (Configuration → Spider → Rendering, about 200 MB, SHA-256 check); an already installed Chrome works too. Without JavaScript rendering no browser is needed. <a href="/en/manual/#chromium">Chromium in the manual</a>.</p>
+<h3 id="whats-new">Does OpenSpider show what is new after an update?</h3><p>Yes. After an update the app shows a “New in OpenSpider” dialog with the release notes once, without network access. Help → “What’s new” opens it at any time. <a href="/en/manual/#updates">Details</a>.</p>
+</section>
+<section id="agents"><h2>AI and agents</h2>
+<h3 id="ai">Which AI features are there?</h3><p>OpenSpider classifies pages with AI questions and suggests titles and meta descriptions. You need your own account with Anthropic, OpenAI or OpenRouter, or a local Ollama server; your provider bills the cost, and a budget per crawl limits it. You can switch AI off completely under Settings → General. <a href="/en/manual/ki/">AI manual</a>.</p>
+<h3>What does MCP mean?</h3><p>The Model Context Protocol connects an AI agent to OpenSpider. For example, it can query issues and URL details from saved crawls. The “MCP” menu connects Claude Desktop, Claude Code, Codex or Cursor in one click. Only read tools are enabled by default. With the option “Agent may start crawls” the agent can also start, pause, resume and stop crawls. A stopped crawl stays ended. <a href="/en/manual/#mcp">Set up MCP</a>.</p>
+</section>
+<section id="contribute"><h2>Taking part</h2>
+<h3 id="beta-program">Who can send feedback?</h3><p>Everyone, without signing up. Test tasks and the feedback form are on the <a href="/en/beta/">feedback page</a>.</p>
+</section>
+</div>
+</div>
+</main>
+<!-- bau:fuss -->
+<footer class="fuss">
+<p>OpenSpider<br>Open source, Apache-2.0</p>
+<nav aria-label="More links">
+<ul><li><a href="/en/features/">Features</a></li><li><a href="/en/download/">Download</a></li><li><a href="/en/changelog/">What’s new</a></li></ul>
+<ul><li><a href="/en/manual/">Manual</a></li><li><a href="/en/faq/" aria-current="page">FAQ</a></li><li><a href="/en/beta/">Feedback</a></li></ul>
+<ul><li><a href="https://github.com/wojcikdominik/openspider">GitHub</a></li><li><a href="/en/legal/">Legal notice</a></li><li><a href="/en/privacy/">Privacy</a></li></ul>
+</nav>
+</footer>
+<!-- /bau:fuss -->
 </body>
 </html>

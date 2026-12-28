@@ -116,8 +116,8 @@ def page(path, title, description, main, kind="article"):
 <link rel="alternate" hreflang="de" href="{url}">
 <link rel="alternate" hreflang="x-default" href="{url}">
 <link rel="alternate" type="application/rss+xml" title="OpenSpider Blog" href="/blog/feed.xml">
-<link rel="stylesheet" href="/assets/openspider.css?v=202612283">
-<link rel="stylesheet" href="/assets/seiten.css?v=202612283">
+<link rel="stylesheet" href="/assets/openspider.css?v=202612284">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612284">
 <meta property="og:type" content="{kind}">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="{t}">
@@ -136,7 +136,7 @@ def page(path, title, description, main, kind="article"):
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-<script src="/assets/inhalt.js?v=202612283" defer></script>
+<script src="/assets/inhalt.js?v=202612284" defer></script>
 </head>
 <body>
 <a class="sprung" href="#main">Zum Inhalt</a>

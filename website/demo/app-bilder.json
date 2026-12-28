@@ -1,143 +1,284 @@
 {
- "bilder": {
-  "befund-tabelle": {
-   "name": "befund-tabelle",
-   "breiten": [
-    1320,
-    2086
-   ],
-   "hoehe": 238,
-   "alt": "OpenSpider zeigt zwei Seiten mit einer Meta-Beschreibung über 155 Zeichen; darunter die Suchergebnis-Vorschau der Startseite mit gekürztem Text",
-   "sizes": "91vw"
-  },
-  "befund-vorschau": {
-   "name": "befund-vorschau",
-   "breiten": [
-    760,
-    1392
-   ],
-   "hoehe": 578,
-   "alt": "Suchergebnis-Vorschau der Startseite / von openspider.de mit Titel (45 Zeichen) und Beschreibung (177 Zeichen)",
-   "sizes": "(max-width: 899px) 91vw, 53vw",
-   "handy": {
-    "name": "handy-serp-de-780",
-    "breite": 780,
-    "hoehe": 804
+ "de": {
+  "bilder": {
+   "befund-tabelle": {
+    "name": "befund-tabelle",
+    "breiten": [
+     1320,
+     2086
+    ],
+    "hoehe": 238,
+    "alt": "OpenSpider zeigt zwei Seiten mit einer Meta-Beschreibung über 155 Zeichen; darunter die Suchergebnis-Vorschau der Startseite mit gekürztem Text",
+    "sizes": "91vw"
+   },
+   "befund-vorschau": {
+    "name": "befund-vorschau",
+    "breiten": [
+     760,
+     1392
+    ],
+    "hoehe": 578,
+    "alt": "Suchergebnis-Vorschau der Startseite / von openspider.de mit Titel (45 Zeichen) und Beschreibung (177 Zeichen)",
+    "sizes": "(max-width: 899px) 91vw, 53vw",
+    "handy": {
+     "name": "handy-serp-de-780",
+     "breite": 780,
+     "hoehe": 804
+    }
+   },
+   "uebersicht": {
+    "name": "uebersicht",
+    "breiten": [
+     1320,
+     2620
+    ],
+    "hoehe": 1064,
+    "alt": "OpenSpider nach dem Crawl von openspider.de: 44 gefundene und 36 gecrawlte URLs, Statusverteilung und Top-Probleme",
+    "sizes": "91vw",
+    "handy": {
+     "name": "handy-uebersicht-de-780",
+     "breite": 780,
+     "hoehe": 1015
+    }
+   },
+   "erklaerung": {
+    "name": "erklaerung",
+    "breiten": [
+     531,
+     1062
+    ],
+    "hoehe": 820,
+    "alt": "Befundliste in OpenSpider mit der Erklärung, was eine zu lange Meta-Beschreibung bedeutet, warum sie wichtig ist und wie man sie behebt",
+    "sizes": "(max-width: 899px) 86vw, 38vw"
    }
   },
-  "uebersicht": {
-   "name": "uebersicht",
-   "breiten": [
-    1320,
-    2620
-   ],
-   "hoehe": 1064,
-   "alt": "OpenSpider nach dem Crawl von openspider.de: 44 gefundene und 36 gecrawlte URLs, Statusverteilung und Top-Probleme",
-   "sizes": "91vw",
-   "handy": {
-    "name": "handy-uebersicht-de-780",
-    "breite": 780,
-    "hoehe": 1015
+  "knoten": {
+   "/": {
+    "serp": {
+     "name": "detail-start-serp-de",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Suchergebnis-Vorschau der Startseite / von openspider.de mit Titel (45 Zeichen) und Beschreibung (177 Zeichen)"
+    },
+    "hoch": {
+     "name": "handy-serp-de",
+     "breiten": [
+      780
+     ],
+     "hoehe": 804,
+     "alt": "Suchergebnis-Vorschau in OpenSpider, die Beschreibung der Startseite wird abgeschnitten"
+    },
+    "url": {
+     "name": "detail-start-url-de",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "URL-Details der Startseite / von openspider.de in OpenSpider: Statuscode 200, 12 eingehende Links"
+    }
+   },
+   "/handbuch/": {
+    "serp": {
+     "name": "detail-handbuch-serp-de",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Suchergebnis-Vorschau der Seite /handbuch/ von openspider.de mit Titel (29 Zeichen) und Beschreibung (137 Zeichen)"
+    },
+    "url": {
+     "name": "detail-handbuch-url-de",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "URL-Details der Seite /handbuch/ von openspider.de in OpenSpider: Statuscode 200, 55 eingehende Links"
+    }
+   },
+   "/download/": {
+    "serp": {
+     "name": "detail-download-serp-de",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Suchergebnis-Vorschau der Seite /download/ von openspider.de mit Titel (36 Zeichen) und Beschreibung (137 Zeichen)"
+    },
+    "url": {
+     "name": "detail-download-url-de",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "URL-Details der Seite /download/ von openspider.de in OpenSpider: Statuscode 200, 18 eingehende Links"
+    }
+   },
+   "/en/": {
+    "serp": {
+     "name": "detail-en-serp-de",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Suchergebnis-Vorschau der Seite /en/ von openspider.de mit Titel (45 Zeichen) und Beschreibung (165 Zeichen)"
+    },
+    "url": {
+     "name": "detail-en-url-de",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "URL-Details der Seite /en/ von openspider.de in OpenSpider: Statuscode 200, 12 eingehende Links"
+    }
    }
-  },
-  "erklaerung": {
-   "name": "erklaerung",
-   "breiten": [
-    531,
-    1062
-   ],
-   "hoehe": 820,
-   "alt": "Befundliste in OpenSpider mit der Erklärung, was eine zu lange Meta-Beschreibung bedeutet, warum sie wichtig ist und wie man sie behebt",
-   "sizes": "(max-width: 899px) 86vw, 38vw"
   }
  },
- "knoten": {
-  "/": {
-   "serp": {
-    "name": "detail-start-serp-de",
+ "en": {
+  "bilder": {
+   "befund-tabelle": {
+    "name": "befund-tabelle-en",
     "breiten": [
-     696,
+     1320,
+     2096
+    ],
+    "hoehe": 238,
+    "alt": "OpenSpider with the English home page in the “Over 155 Characters” filter and its search result preview",
+    "sizes": "91vw"
+   },
+   "befund-vorschau": {
+    "name": "befund-vorschau-en",
+    "breiten": [
+     760,
      1392
     ],
-    "hoehe": 878,
-    "alt": "Suchergebnis-Vorschau der Startseite / von openspider.de mit Titel (45 Zeichen) und Beschreibung (177 Zeichen)"
+    "hoehe": 578,
+    "alt": "Search result preview of the page /en/ on openspider.de with title (45 characters) and description (165 characters)",
+    "sizes": "(max-width: 899px) 91vw, 53vw"
    },
-   "hoch": {
-    "name": "handy-serp-de",
+   "uebersicht": {
+    "name": "uebersicht-en",
     "breiten": [
-     780
+     1320,
+     2620
     ],
-    "hoehe": 804,
-    "alt": "Suchergebnis-Vorschau in OpenSpider, die Beschreibung der Startseite wird abgeschnitten"
+    "hoehe": 1064,
+    "alt": "OpenSpider after crawling openspider.de: 44 URLs encountered, 36 crawled, status distribution and top issues",
+    "sizes": "91vw",
+    "handy": {
+     "name": "handy-uebersicht-en-780",
+     "breite": 780,
+     "hoehe": 1071
+    }
    },
-   "url": {
-    "name": "detail-start-url-de",
+   "erklaerung": {
+    "name": "erklaerung-en",
     "breiten": [
-     720,
-     1440
+     531,
+     1059
     ],
-    "hoehe": 922,
-    "alt": "URL-Details der Startseite / von openspider.de in OpenSpider: Statuscode 200, 12 eingehende Links"
+    "hoehe": 790,
+    "alt": "Issues list in OpenSpider explaining what an overlong meta description means, why it matters and how to fix it",
+    "sizes": "(max-width: 899px) 86vw, 38vw"
    }
   },
-  "/handbuch/": {
-   "serp": {
-    "name": "detail-handbuch-serp-de",
-    "breiten": [
-     696,
-     1392
-    ],
-    "hoehe": 878,
-    "alt": "Suchergebnis-Vorschau der Seite /handbuch/ von openspider.de mit Titel (29 Zeichen) und Beschreibung (137 Zeichen)"
+  "knoten": {
+   "/": {
+    "serp": {
+     "name": "detail-start-serp-en",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Search result preview of the home page / on openspider.de with title (45 characters) and description (177 characters)"
+    },
+    "hoch": {
+     "name": "handy-serp-en",
+     "breiten": [
+      780
+     ],
+     "hoehe": 804,
+     "alt": "Search result preview in OpenSpider, the home page description is cut off"
+    },
+    "url": {
+     "name": "detail-start-url-en",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "URL details of the home page / on openspider.de in OpenSpider: status code 200, 12 inlinks"
+    }
    },
-   "url": {
-    "name": "detail-handbuch-url-de",
-    "breiten": [
-     720,
-     1440
-    ],
-    "hoehe": 922,
-    "alt": "URL-Details der Seite /handbuch/ von openspider.de in OpenSpider: Statuscode 200, 55 eingehende Links"
-   }
-  },
-  "/download/": {
-   "serp": {
-    "name": "detail-download-serp-de",
-    "breiten": [
-     696,
-     1392
-    ],
-    "hoehe": 878,
-    "alt": "Suchergebnis-Vorschau der Seite /download/ von openspider.de mit Titel (36 Zeichen) und Beschreibung (137 Zeichen)"
+   "/handbuch/": {
+    "serp": {
+     "name": "detail-handbuch-serp-en",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Search result preview of the page /handbuch/ on openspider.de with title (29 characters) and description (137 characters)"
+    },
+    "url": {
+     "name": "detail-handbuch-url-en",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "URL details of the page /handbuch/ on openspider.de in OpenSpider: status code 200, 55 inlinks"
+    }
    },
-   "url": {
-    "name": "detail-download-url-de",
-    "breiten": [
-     720,
-     1440
-    ],
-    "hoehe": 922,
-    "alt": "URL-Details der Seite /download/ von openspider.de in OpenSpider: Statuscode 200, 18 eingehende Links"
-   }
-  },
-  "/en/": {
-   "serp": {
-    "name": "detail-en-serp-de",
-    "breiten": [
-     696,
-     1392
-    ],
-    "hoehe": 878,
-    "alt": "Suchergebnis-Vorschau der Seite /en/ von openspider.de mit Titel (45 Zeichen) und Beschreibung (165 Zeichen)"
+   "/download/": {
+    "serp": {
+     "name": "detail-download-serp-en",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Search result preview of the page /download/ on openspider.de with title (36 characters) and description (137 characters)"
+    },
+    "url": {
+     "name": "detail-download-url-en",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "URL details of the page /download/ on openspider.de in OpenSpider: status code 200, 18 inlinks"
+    }
    },
-   "url": {
-    "name": "detail-en-url-de",
-    "breiten": [
-     720,
-     1440
-    ],
-    "hoehe": 922,
-    "alt": "URL-Details der Seite /en/ von openspider.de in OpenSpider: Statuscode 200, 12 eingehende Links"
+   "/en/": {
+    "serp": {
+     "name": "detail-en-serp-en",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Search result preview of the page /en/ on openspider.de with title (45 characters) and description (165 characters)"
+    },
+    "url": {
+     "name": "detail-en-url-en",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "URL details of the page /en/ on openspider.de in OpenSpider: status code 200, 12 inlinks"
+    }
    }
   }
  }
