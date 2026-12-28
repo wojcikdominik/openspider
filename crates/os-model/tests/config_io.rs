@@ -671,6 +671,15 @@ fn random_config(
         },
         issues: IssuesConfig {
             ignore_non_indexable: b!(),
+            overrides: list!()
+                .into_iter()
+                .map(|id| IssueOverride {
+                    id,
+                    enabled: opt!(b!()),
+                    issue_type: opt!(pick!(IssueType::Issue, IssueType::Opportunity)),
+                    priority: opt!(pick!(IssuePriority::High, IssuePriority::Low)),
+                })
+                .collect(),
         },
         pdf: PdfConfig {
             store: b!(),

@@ -1,0 +1,15 @@
+schema_version = 2
+generator = "fx-ui-basic"
+
+[[issues.overrides]]
+id = "page-titles-duplicate"
+enabled = false
+
+[[issues.overrides]]
+id = "images-missing-alt-text"
+type = "Issue"
+priority = "High"
+
+[[issues.overrides]]
+id = "not-a-known-issue"
+enabled = false
