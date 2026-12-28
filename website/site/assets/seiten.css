@@ -130,7 +130,7 @@ article .prosa{font-size:1.1875rem}
 .choices{display:flex;flex-wrap:wrap;gap:0 28px}
 .feedback-form .choice{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding-block:10px;font-weight:400}
 .feedback-form :is(input[type=text],input[type=email],select,textarea){width:100%;min-height:50px;padding:12px 14px;border:1px solid #7288a8;border-radius:8px;background:var(--grund);color:var(--text);font:inherit}
-.feedback-form select{appearance:none;padding-right:44px;background:linear-gradient(45deg,transparent 50%,var(--leise) 50%) right 21px center/7px 7px no-repeat,linear-gradient(-45deg,transparent 50%,var(--leise) 50%) right 14px center/7px 7px no-repeat,var(--grund)}
+.feedback-form select[id]{appearance:none;padding-right:44px;background:linear-gradient(45deg,transparent 50%,var(--leise) 50%) right 21px center/7px 7px no-repeat,linear-gradient(-45deg,transparent 50%,var(--leise) 50%) right 14px center/7px 7px no-repeat,var(--grund)}
 .feedback-form textarea{resize:vertical}
 .feedback-form :is(input[type=radio],input[type=checkbox]){flex:none;width:20px;height:20px;margin:3px 0 0;accent-color:var(--akzent)}
 .feedback-form :is(input,select,textarea):focus-visible{outline:2px solid var(--akzent);outline-offset:2px}
@@ -184,3 +184,4 @@ article .prosa{font-size:1.1875rem}
 }
 @media(max-width:479px){.inhalt ul{columns:1}.prosa pre{font-size:.8438rem;padding:14px 16px}}
 @media(forced-colors:active){.form-error,.holen em{border:1px solid CanvasText}}
+.am-faden>h2+pre{margin-top:clamp(28px,3vw,44px)}
