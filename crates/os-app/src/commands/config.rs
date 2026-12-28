@@ -217,6 +217,14 @@ fn check_state(state: CrawlState, paths: &[String]) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// `link_positions` ohne „Nicht verfolgen“: Diese Regeln ändern keine gespeicherten Daten (INTEG-085).
+fn stored_positions(cfg: &CrawlConfig) -> os_model::LinkPositionsConfig {
+    os_model::LinkPositionsConfig {
+        exclude: Vec::new(),
+        ..cfg.link_positions.clone()
+    }
+}
+
 fn invalidated(old: &CrawlConfig, new: &CrawlConfig) -> Vec<AnalysisStep> {
     AnalysisStep::ALL
         .iter()
@@ -225,7 +233,7 @@ fn invalidated(old: &CrawlConfig, new: &CrawlConfig) -> Vec<AnalysisStep> {
             os_analyze::state::step_config_hash(*s, old)
                 != os_analyze::state::step_config_hash(*s, new)
                 || old.analysis.step_enabled(*s) != new.analysis.step_enabled(*s)
-                || (*s == AnalysisStep::Links && old.link_positions != new.link_positions)
+                || (*s == AnalysisStep::Links && stored_positions(old) != stored_positions(new))
         })
         .collect()
 }
@@ -578,6 +586,33 @@ fn test_rules<'a>(_: &'a App, _: CallCtx, args: Value) -> BoxFuture<'a, CmdResul
     })
 }
 
+/// INTEG-085: Trefferzahl der Regeln „Nicht verfolgen“ im geöffneten Crawl, mit dem Entwurf des Dialogs gerechnet.
+fn position_rule_preview<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
+    Box::pin(async move {
+        let cfg = decode(parse_args(args)?)?;
+        let Some(session) = app.sessions().current(&ctx.window) else {
+            return to_json(&PositionRulePreview { links: None });
+        };
+        let links = app
+            .read_pool()
+            .run_cached(
+                session.key.clone(),
+                "position-rule-preview",
+                ctx.cancel.clone(),
+                move |file, cancel| Ok(os_engine::position_rules::preview(file, &cfg, cancel)),
+            )
+            .await?
+            .map_err(|e| match e {
+                os_engine::EngineError::Cancelled => {
+                    CmdError::new(ErrorCode::Cancelled, "err-cancelled")
+                }
+                os_engine::EngineError::Store(e) => store_error(&e),
+                _ => CmdError::invalid_input("err-rule-pattern", "link_positions.exclude"),
+            })?;
+        to_json(&PositionRulePreview { links })
+    })
+}
+
 /// Unveränderter IPC-Katalog.
 pub fn register(r: &mut Registry) {
     for (name, args, ret, handler) in [
@@ -597,6 +632,12 @@ pub fn register(r: &mut Registry) {
         ("config.schema", "void", "JsonValue", schema),
         ("config.diff", "ConfigDiffArgs", "DiffRow[]", diff),
         ("config.testRules", "TestRulesArgs", "RuleTrace", test_rules),
+        (
+            "config.positionRulePreview",
+            "CrawlConfigDto",
+            "PositionRulePreview",
+            position_rule_preview,
+        ),
     ] {
         r.register(
             CommandMeta {

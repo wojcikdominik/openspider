@@ -504,6 +504,12 @@
     "longRunning": false
   },
   {
+    "name": "config.positionRulePreview",
+    "args": "CrawlConfigDto",
+    "ret": "PositionRulePreview",
+    "longRunning": false
+  },
+  {
     "name": "config.testRobots",
     "args": "RobotsTestArgs",
     "ret": "RobotsTestResult",

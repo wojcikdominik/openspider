@@ -544,6 +544,7 @@ fn crawl_status(crawl: &OpenCrawl, facts: &UrlFacts) -> CrawlStatus {
         Some("trap_guard") => "trap_guard",
         Some("external_budget") => "external_budget",
         Some("resource_limit") => "resource_limit",
+        Some("position_rule") => "position_rule",
         _ => {
             // Kein ausdrücklicher Grund: Die URL wartete noch in der Warteschlange.
             if crawl.meta.end_reason == Some(EndReason::LimitReached) {
@@ -586,6 +587,7 @@ pub fn reason_text(reason: &str) -> &'static str {
         "trap_guard" => "Der Fallenwächter hat das Muster dieser URL als mögliche Crawler-Falle gebremst; sie wurde nicht aufgenommen.",
         "external_budget" => "Das Budget für externe Prüfungen (je Crawl oder je Host) war erschöpft; die externe URL wurde nicht geprüft.",
         "resource_limit" => "Die Höchstzahl abgerufener Ressourcen dieses Typs (Bilder, CSS, JavaScript oder Medien) war erreicht; die Ressource wurde nicht abgerufen.",
+        "position_rule" => "Nur über Links erreichbar, die eine Positionsregel der Konfiguration nicht verfolgt (link_positions.exclude).",
         "queued" => "Noch nicht abgerufen: Die URL wartet in der Warteschlange, der Crawl ist nicht zu Ende gelaufen.",
         "robots_txt" => "Durch die robots.txt gesperrt und deshalb nicht abgerufen.",
         _ => "Die URL wurde nicht abgerufen; der Crawl nennt keinen Grund.",
@@ -1069,6 +1071,15 @@ mod tests {
         let texts: std::collections::BTreeSet<&str> =
             reasons.iter().map(|r| reason_text(r)).collect();
         assert_eq!(texts.len(), reasons.len());
+    }
+
+    // spec: INTEG-085, AGENT-012
+    #[test]
+    fn the_position_rule_has_its_own_reason_text() {
+        let text = reason_text(os_model::NotCrawledReason::PositionRule.as_str());
+        assert!(text.contains("link_positions.exclude"), "{text}");
+        assert_ne!(text, reason_text("nofollow"));
+        assert_ne!(text, reason_text("unbekannt"));
     }
 
     // spec: AGENT-012
