@@ -9,8 +9,8 @@
 <link rel="alternate" hreflang="de" href="https://openspider.de/faq/">
 <link rel="alternate" hreflang="en" href="https://openspider.de/en/faq/">
 <link rel="alternate" hreflang="x-default" href="https://openspider.de/faq/">
-<link rel="stylesheet" href="/assets/openspider.css?v=202612282">
-<link rel="stylesheet" href="/assets/seiten.css?v=202612282">
+<link rel="stylesheet" href="/assets/openspider.css?v=202612283">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612283">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="Häufige Fragen | OpenSpider">
@@ -30,14 +30,14 @@
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-<script src="/assets/inhalt.js?v=202612282" defer></script>
+<script src="/assets/inhalt.js?v=202612283" defer></script>
 </head>
 <body>
 <a class="sprung" href="#main">Zum Inhalt</a>
 <!-- bau:kopf -->
 <header class="kopf">
 <a class="marke" href="/" aria-label="OpenSpider, Startseite"><img src="/assets/brand/openspider-mark.svg" width="36" height="36" alt="">OpenSpider</a>
-<nav aria-label="Hauptnavigation"><a href="/funktionen/">Funktionen</a><a href="/teams/">Teams</a><a href="/enterprise/">Enterprise</a><a href="/handbuch/">Handbuch</a></nav>
+<nav aria-label="Hauptnavigation"><a href="/funktionen/">Funktionen</a><a href="/handbuch/">Handbuch</a><a href="/blog/">Blog</a><a href="/teams/">Teams</a><a href="/enterprise/">Enterprise</a></nav>
 <div class="kopf-rechts"><a href="/en/faq/" lang="en" hreflang="en" aria-label="Read in English">EN</a><a class="kopf-laden" href="/download/">Herunterladen</a></div>
 </header>
 <!-- /bau:kopf -->
@@ -60,11 +60,12 @@
 <h3>Welche Plattformen werden unterstützt?</h3><p>Die Desktop-App zielt auf macOS und Windows. Linux x86_64 wird für Kern und CLI unterstützt; eine Linux-Desktop-App ist bewusst nicht vorgesehen. Hinweise zur CLI findest du im <a href="/handbuch/#cli">Handbuch</a>. Das <a href="https://github.com/wojcikdominik/openspider#build-the-cli-from-source">README erklärt das Bauen aus dem Quellcode</a>.</p>
 <h3 id="sprachen">Welche Sprachen hat die Oberfläche?</h3><p>Deutsch und Englisch.</p>
 <h3 id="url-grenze">Gibt es eine Grenze für die Zahl der URLs?</h3><p>Keine durch eine Lizenz. Voreingestellt sind höchstens 5 Millionen URLs je Crawl; den Wert änderst du unter Konfiguration → Spider → Grenzen. Speicherbedarf und Dateigröße wachsen mit dem Crawl.</p>
+<h3 id="geplant">Was kommt als Nächstes?</h3><p>Rankings, Backlinks und Zitate in KI-Übersichten je URL. Geplant, noch ohne Termin.</p>
 <h3>Wo kann ich OpenSpider herunterladen?</h3><p>OpenSpider gibt es kostenlos für macOS und Windows. Die <a href="/download/">Download-Seite</a> lädt immer die aktuelle stabile Version und erklärt, welche Datei du brauchst und was beim ersten Start zu beachten ist.</p>
 </section>
 <section id="daten"><h2>Deine Daten</h2>
 <h3>Wo liegen meine Crawl-Daten?</h3><p>OpenSpider läuft lokal. Jeder Crawl wird als SQLite-Datei auf deinem Rechner gespeichert. Beim Crawlen werden die von dir gewählten Websites kontaktiert. Optionale externe Integrationen stellen Verbindungen zum jeweiligen Anbieter her. Dazu gehören auch die KI-Funktionen: Sie senden erst Daten, wenn du ein Konto verbunden und eingewilligt hast.</p>
-<h3>Brauche ich ein Konto?</h3><p>Nein, zum Crawlen, Auswerten und Exportieren nicht. Für optionale externe Dienste verwendest du eigene Zugangsdaten: KI-Anbieter, Google Search Console, Google Analytics 4, PageSpeed Insights und Linkmetriken. <a href="/funktionen/#integrationen">Voraussetzungen je Dienst</a>.</p>
+<h3>Brauche ich ein Konto?</h3><p>Nein, zum Crawlen, Auswerten und Exportieren nicht. Für optionale externe Dienste verwendest du eigene Zugangsdaten: KI-Anbieter, Google Search Console, Google Analytics 4, PageSpeed Insights und Linkmetriken. <a href="/handbuch/#integrationen">Voraussetzungen je Dienst</a>.</p>
 <h3 id="updates">Sendet OpenSpider Telemetrie?</h3><p>Die Update-Prüfung ist keine Telemetrie: Sie sendet nur Version, Betriebssystem und Architektur. GitHub sieht die IP-Adresse der Verbindung. Unter Einstellungen → Updates oder mit <code>OPENSPIDER_DISABLE_UPDATE_CHECK=1</code> abschaltbar. Chromium lädt OpenSpider nur, wenn du es anforderst. <a href="/handbuch/#updates">Datenschutz der Updates</a>.</p>
 <h3>Setzt diese Website Cookies oder Tracker ein?</h3><p>Diese statische Website verwendet keine Cookies, Tracker, externen Schriftarten oder eingebetteten Dienste. Hinweise zur serverseitigen Verarbeitung stehen in der <a href="/datenschutz/">Datenschutzerklärung</a>.</p>
 </section>
@@ -81,7 +82,7 @@
 <h3>Was bedeutet MCP?</h3><p>Das Model Context Protocol verbindet einen KI-Agenten mit OpenSpider. Er kann damit beispielsweise Issues und URL-Details aus gespeicherten Crawls abfragen. Über das Menü „MCP“ verbindest du Claude Desktop, Claude Code, Codex oder Cursor mit einem Klick. Standardmäßig sind nur lesende Werkzeuge freigegeben. Mit der Option „Agent darf Crawls starten“ kann der Agent Crawls auch starten, pausieren, fortsetzen und stoppen. Ein gestoppter Crawl bleibt beendet. <a href="/handbuch/#mcp">MCP einrichten</a>.</p>
 </section>
 <section id="mitmachen"><h2>Mitmachen</h2>
-<h3 id="beta-programm">Wer kann Rückmeldung geben?</h3><p>Alle, ohne Anmeldung: SEO-Freelancer, Inhouse-Teams und Agenturen. Testaufgaben und das Formular für deine Rückmeldung stehen auf der Seite <a href="/beta/">„Rückmeldung“</a>.</p>
+<h3 id="beta-programm">Wer kann Rückmeldung geben?</h3><p>Alle, ohne Anmeldung. Testaufgaben und das Formular für deine Rückmeldung stehen auf der Seite <a href="/beta/">„Rückmeldung“</a>.</p>
 </section>
 
 </div>

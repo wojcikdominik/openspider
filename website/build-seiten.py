@@ -224,13 +224,19 @@ def own_description(page):
 def fill(page, path):
     lang = re.search(r'<html lang="(de|en)"', page)[1]
     url = "/" + path.relative_to(SITE).as_posix().removesuffix("index.html")
-    other = re.search(r'<link rel="alternate" hreflang="en" href="https://openspider\.de([^"]*)"', page)
+    other = re.search(rf'<link rel="alternate" hreflang="{"en" if lang == "de" else "de"}" href="https://openspider\.de([^"]*)"', page)
 
     def part(name):
         text = (ROOT / "teile" / f"{name}.{lang}.html").read_text(encoding="utf-8")
         # Solange es keine englische Fassung gibt, führt EN auf die englische Startseite und sagt das auch.
         text = text.replace("{{en}}", other[1] if other else "/en/").replace("{{en_label}}", "Read in English" if other else "English home page")
-        return re.sub(rf'(<a (?:class="kopf-laden" )?href="{re.escape(url)}")', r'\1 aria-current="page"', text)
+        text = text.replace("{{de}}", other[1] if other else "/")
+        text = re.sub(rf'(<a (?:class="kopf-laden" )?href="{re.escape(url)}")', r'\1 aria-current="page"', text)
+        # Unterseiten (Artikel, KI-Handbuch) markieren in der Hauptnavigation ihren Bereich.
+        for area in ("/blog/", "/handbuch/", "/en/manual/"):
+            if name == "kopf" and url != area and url.startswith(area):
+                text = text.replace(f'<a href="{area}"', f'<a href="{area}" aria-current="true"')
+        return text
 
     new = html.unescape(own_description(page))
     parts = {

@@ -31,7 +31,7 @@
     1320,
     2620
    ],
-   "hoehe": 1589,
+   "hoehe": 1064,
    "alt": "OpenSpider nach dem Crawl von openspider.de: 44 gefundene und 36 gecrawlte URLs, Statusverteilung und Top-Probleme",
    "sizes": "91vw",
    "handy": {
@@ -46,7 +46,7 @@
     531,
     1062
    ],
-   "hoehe": 1569,
+   "hoehe": 820,
    "alt": "Befundliste in OpenSpider mit der Erklärung, was eine zu lange Meta-Beschreibung bedeutet, warum sie wichtig ist und wie man sie behebt",
    "sizes": "(max-width: 899px) 86vw, 38vw"
   }
