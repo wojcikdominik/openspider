@@ -17,11 +17,13 @@ const URL = "https://shop.example/a";
 const PROMPT: PromptDraft = { id: "a", name: "Zusammenfassung", provider: "openai", category: "chat", model: "gpt-6-luna", prompt: "Titel: {{title}}" };
 const INPUT = ["Titel: Zelte – \"Größe\"  2", "Zeile 1\n  Zeile 2"];
 const RESULT: PromptTestResult = {
-  url: URL, status: "Success", input: INPUT, system: "Antworte kurz.", truncated: true, answer: "Ein Zelt.",
+  url: URL, status: "Success", input: INPUT, empty: null, system: "Antworte kurz.", truncated: true, answer: "Ein Zelt.",
   exchanges: [{ body: { model: "gpt-6-luna" }, reply: "{\"ok\":true}" }], sent: true, cacheHit: false,
   inputTokens: 1200, outputTokens: 8, durationMs: 345, costMicroUsd: 42, priceUnknown: false,
 };
 const BUDGET = { limitMicroUsd: DEFAULT_BUDGET, spentMicroUsd: 42, exhausted: false };
+
+const PROVIDERS = { openai: { send_empty_input: true } };
 
 let core: MockCore;
 let calls: Json[];
@@ -46,7 +48,7 @@ async function finish(end: Json) {
 const run = () => screen.getByRole("button", { name: "Test" });
 
 async function open() {
-  render(<PromptTestButton prompt={PROMPT} name="Zusammenfassung" />);
+  render(<PromptTestButton prompt={PROMPT} name="Zusammenfassung" providers={PROVIDERS} />);
   fireEvent.click(screen.getByRole("button", { name: "Test Zusammenfassung" }));
   await waitFor(() => expect(calls).toEqual([{}]));
   await finish({ state: "done", result: { result: null, budget: BUDGET } });
@@ -60,7 +62,7 @@ describe("Prompt-Tester", () => {
     await open();
     fireEvent.click(run());
     await waitFor(() => expect(calls).toHaveLength(3));
-    expect(calls.slice(1)).toEqual([{ prompt: PROMPT, url: URL, prepare: true }, { prompt: PROMPT, url: URL, prepare: false }]);
+    expect(calls.slice(1)).toEqual([{ prompt: PROMPT, url: URL, providers: PROVIDERS, prepare: true }, { prompt: PROMPT, url: URL, providers: PROVIDERS, prepare: false }]);
     await finish({ state: "done", result: { result: RESULT, budget: BUDGET } });
     const region = screen.getByRole("region", { name: "Test result" });
     expect([...region.querySelectorAll("[data-input]")].map((e) => e.textContent)).toEqual(INPUT);
@@ -83,6 +85,24 @@ describe("Prompt-Tester", () => {
     await waitFor(() => expect(calls).toHaveLength(5));
     await finish({ state: "failed", error: { ...localError("InvalidInput", "err-ai-tester-url"), detail: URL } });
     expect(screen.getByRole("alert")).toHaveTextContent(`This URL is not part of the crawl: ${URL}`);
+  });
+
+  // spec: INTEG-190
+  it("sagt bei leerer Eingabe, ob der Prompt hinausgeht und welche Einstellung das bestimmt", async () => {
+    await open();
+    let started = 1;
+    for (const [sends, byPrompt, text] of [
+      [true, true, /sent anyway because the prompt/],
+      [true, false, /sent anyway because the provider/],
+      [false, true, /not sent because the prompt/],
+      [false, false, /not switched on for the provider/],
+    ] as const) {
+      fireEvent.click(run());
+      started += 2;
+      await waitFor(() => expect(calls).toHaveLength(started));
+      await finish({ state: "done", result: { result: { ...RESULT, empty: { sends, byPrompt } }, budget: BUDGET } });
+      expect(screen.getByText(text)).toBeVisible();
+    }
   });
 
   // spec: INTEG-170

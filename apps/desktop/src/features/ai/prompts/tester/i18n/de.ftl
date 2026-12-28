@@ -24,3 +24,7 @@ ai-prompt-test-cached = Die Antwort stammt aus dem Cache. Es wurde nichts gesend
 ai-prompt-test-consent = Für diesen Anbieter fehlt die Einwilligung. Es wurde nichts gesendet.
 ai-prompt-test-err-url = Diese URL gehört nicht zum Crawl: { $url }
 op-ai-prompts-test = Prompt wird getestet
+ai-prompt-test-empty-sent-prompt = Die Eingabe ist leer. Der Prompt geht trotzdem hinaus, weil es an ihm so eingestellt ist.
+ai-prompt-test-empty-sent-provider = Die Eingabe ist leer. Der Prompt geht trotzdem hinaus, weil es für den Anbieter so eingestellt ist.
+ai-prompt-test-empty-skipped-prompt = Die Eingabe ist leer. Der Prompt wird nicht gesendet, weil es an ihm so eingestellt ist.
+ai-prompt-test-empty-skipped-provider = Die Eingabe ist leer. Der Prompt wird nicht gesendet, weil es für den Anbieter nicht eingeschaltet ist.

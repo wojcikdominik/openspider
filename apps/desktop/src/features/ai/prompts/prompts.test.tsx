@@ -234,6 +234,90 @@ describe("Konfigurationsseite", () => {
   });
 });
 
+describe("Erweiterte Angaben", () => {
+  const openMore = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: /^Sprache/ }));
+    if (!screen.queryByRole("button", { name: "Add parameter" })) fireEvent.click(screen.getByText("Advanced"));
+  };
+  const choose = async (label: string | RegExp, option: string) => {
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    fireEvent.click(await screen.findByRole("option", { name: option }));
+  };
+
+  // spec: INTEG-190
+  // spec: INTEG-164
+  it("stellt leere Eingaben je Prompt und je Anbieter ein", async () => {
+    const p = page([SPRACHE, { ...SPRACHE, id: "g", provider: "gemini" }]);
+    await openMore();
+    expect(screen.getByRole("button", { name: /When the input is empty/ })).toHaveTextContent("Same as provider");
+    await choose(/When the input is empty/, "Do not send");
+    expect(p.prompts()[0]).toEqual({ ...SPRACHE, sendEmptyInput: "skip" });
+    const group = screen.getByRole("group", { name: "Send prompts even when the input is empty" });
+    const boxes = within(group).getAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    for (const box of boxes) expect(box).not.toBeChecked();
+    fireEvent.click(boxes[1]!);
+    expect(p.value("ai.prompt_providers")).toEqual({ openai: { send_empty_input: true } });
+  });
+
+  // spec: INTEG-165
+  it("beschränkt einen Prompt auf ein Segment des Profils", async () => {
+    const p = page([SPRACHE], { "segments.list": [{ name: "Bilder ohne Alt-Text" }] });
+    await openMore();
+    expect(screen.getByRole("button", { name: /Segment/ })).toHaveTextContent("All pages");
+    await choose(/Segment/, "Bilder ohne Alt-Text");
+    expect(p.prompts()[0]).toEqual({ ...SPRACHE, segment: "Bilder ohne Alt-Text" });
+    expect(screen.getByText(/runs only after the crawl/)).toBeInTheDocument();
+    await choose(/Segment/, "All pages");
+    expect(p.prompts()[0]).toEqual(SPRACHE);
+  });
+
+  // spec: INTEG-175
+  it("speichert Parameter mit Name, Typ und Wert", async () => {
+    const p = page([SPRACHE]);
+    await openMore();
+    fireEvent.click(screen.getByRole("button", { name: "Add parameter" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Parameter name" }), { target: { value: "temperature" } });
+    await choose(/^Type|Type$/, "Number");
+    const value = () => screen.getByRole("textbox", { name: "Value" });
+    const saved = () => (p.prompts()[0]!.parameters as Json[])[0];
+    fireEvent.change(value(), { target: { value: "0." } });
+    expect(value()).toHaveValue("0.");
+    expect(saved()).toEqual({ name: "temperature", value: null });
+    fireEvent.change(value(), { target: { value: "0.2" } });
+    expect(saved()).toEqual({ name: "temperature", value: 0.2 });
+    await choose(/^Type|Type$/, "JSON");
+    fireEvent.change(value(), { target: { value: '{"effort": "low"}' } });
+    expect(saved()).toEqual({ name: "temperature", value: { effort: "low" } });
+    await choose(/^Type|Type$/, "Boolean");
+    expect(saved()).toEqual({ name: "temperature", value: true });
+    fireEvent.click(screen.getByRole("button", { name: "Remove temperature" }));
+    expect(p.prompts()[0]!.parameters).toEqual([]);
+  });
+
+  // spec: INTEG-169
+  // spec: INTEG-190
+  it("übernimmt Anbieter-Einstellungen aus einer Bibliotheksdatei und gibt sie beim Export mit", async () => {
+    core.handlers.set("ai.promptsLibrary", (args) => {
+      const { op } = args as Json;
+      if (op === "import") return { added: 1, known: 0, providers: { openai: { providerSendEmptyInput: true } } };
+      if (op === "export") return { text: "{}", path: null, prompts: 1 };
+      return { system: [], user: [SPRACHE] };
+    });
+    const p = page([SPRACHE]);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add prompt" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Add from library…" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "User" }));
+    fireEvent.click(screen.getByText("Import and export"));
+    fireEvent.change(screen.getByRole("textbox", { name: /Or paste/ }), { target: { value: "{}" } });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Apply settings" }));
+    expect(p.value("ai.prompt_providers")).toEqual({ openai: { send_empty_input: true } });
+    fireEvent.click(screen.getByRole("button", { name: "Export…" }));
+    await waitFor(() => expect(sent("ai.promptsLibrary").at(-1)).toMatchObject({ op: "export", providers: { openai: { providerSendEmptyInput: true } } }));
+  });
+});
+
 describe("Bereich am Tab AI", () => {
   // spec: INTEG-174
   it("zeigt den Stand je Prompt und springt in dessen Filter", async () => {

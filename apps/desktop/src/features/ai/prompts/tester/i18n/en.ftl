@@ -24,3 +24,7 @@ ai-prompt-test-cached = The answer comes from the cache. Nothing was sent.
 ai-prompt-test-consent = Consent is missing for this provider. Nothing was sent.
 ai-prompt-test-err-url = This URL is not part of the crawl: { $url }
 op-ai-prompts-test = Testing prompt
+ai-prompt-test-empty-sent-prompt = The input is empty. The prompt is sent anyway because the prompt is set to.
+ai-prompt-test-empty-sent-provider = The input is empty. The prompt is sent anyway because the provider is set to.
+ai-prompt-test-empty-skipped-prompt = The input is empty. The prompt is not sent because the prompt is set not to.
+ai-prompt-test-empty-skipped-provider = The input is empty. The prompt is not sent because this is not switched on for the provider.

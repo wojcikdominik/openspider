@@ -11,7 +11,7 @@ import { microToUsd } from "../../decisions/run/model";
 import { PENDING_CONSENT, useTestBudget } from "../../tester/api";
 import "../../tester/tester.css";
 import { libraryMessage } from "../library/LibraryDialog";
-import type { PromptDraft } from "../model";
+import type { PromptDraft, PromptProviders } from "../model";
 import { readTestBudget, testPrompt, type PromptTestOutcome, type PromptTestResult } from "./api";
 
 const answerText = (answer: unknown): string => (typeof answer === "string" ? answer : JSON.stringify(answer, null, 2));
@@ -41,6 +41,7 @@ function Result({ result }: { result: PromptTestResult }) {
           <pre data-system tabIndex={0}>{result.system}</pre>
         </>
       )}
+      {result.empty && <p className="os-hint" data-empty-input>{t(`ai-prompt-test-empty-${result.empty.sends ? "sent" : "skipped"}-${result.empty.byPrompt ? "prompt" : "provider"}`)}</p>}
       {result.input.length > 0 && <h5>{t("ai-prompt-test-input")}</h5>}
       {result.input.map((part, i) => <pre key={i} data-input tabIndex={0}>{part}</pre>)}
       {result.truncated && <p className="os-hint">{t("ai-prompt-test-truncated")}</p>}
@@ -55,7 +56,7 @@ function Result({ result }: { result: PromptTestResult }) {
   );
 }
 
-function PromptTester({ prompt }: { prompt: PromptDraft }) {
+function PromptTester({ prompt, providers }: { prompt: PromptDraft; providers: PromptProviders }) {
   const t = useT();
   const lang = useLanguageStore((s) => s.lang);
   const budget = useTestBudget();
@@ -94,14 +95,14 @@ function PromptTester({ prompt }: { prompt: PromptDraft }) {
     setStarting(true);
     try {
       // Der Dialog fragt nach den Feldern des Entwurfs, solange er im Kern vorgemerkt ist; der Test hebt das wieder auf.
-      await testPrompt(prompt, url.trim(), true);
+      await testPrompt(prompt, url.trim(), providers, true);
       let granted = false;
       try {
         granted = await requestConsent();
       } finally {
         if (!granted) await readTestBudget();
       }
-      if (granted) setOpId((await testPrompt(prompt, url.trim())).opId);
+      if (granted) setOpId((await testPrompt(prompt, url.trim(), providers)).opId);
     } catch (e) {
       setError(message(toCmdError(e)));
     } finally {
@@ -123,7 +124,7 @@ function PromptTester({ prompt }: { prompt: PromptDraft }) {
 }
 
 /** ▶ an einem Prompt: öffnet den Tester. */
-export function PromptTestButton({ prompt, name }: { prompt: PromptDraft; name: string }) {
+export function PromptTestButton({ prompt, name, providers }: { prompt: PromptDraft; name: string; providers: PromptProviders }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   return (
@@ -131,7 +132,7 @@ export function PromptTestButton({ prompt, name }: { prompt: PromptDraft; name: 
       <IconButton label={t("ai-prompt-test-open", { name })} icon={<Play size={16} aria-hidden />} onPress={() => setOpen(true)} />
       <Dialog title={t("ai-prompt-test-title", { name })} isOpen={open} onOpenChange={setOpen} size="large" isDismissable={false}
         footer={(close) => <Button onPress={() => { close(); setOpen(false); }}>{t("ai-prompt-test-close")}</Button>}>
-        <PromptTester prompt={prompt} />
+        <PromptTester prompt={prompt} providers={providers} />
       </Dialog>
     </>
   );
