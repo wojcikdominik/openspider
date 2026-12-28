@@ -8,7 +8,7 @@
 //! * **Fenster:** Die Leser bleiben höchstens [`WINDOW_LINKS`] Zeilen vor dem Aufbau, damit das Betriebssystem auf einem
 //!   Rechner mit wenig Speicher die Seiten nicht wieder verwirft, bevor der Aufbau sie braucht. Den Stand des Aufbaus
 //!   liefert der Fortschritts-Aufruf von SQLite (`sqlite3_progress_handler`) auf der schreibenden Verbindung.
-//! * **Speicher:** je Leser ein Seitencache von 1 MiB; der Dateicache gehört nicht zum Prozess.
+//! * **Speicher:** je Leser ein Seitencache von 256 KiB; der Dateicache gehört nicht zum Prozess.
 //! * **WAL:** Die Leser enden vor dem `COMMIT`, damit sie weder den Checkpoint noch das Zurücksetzen des WAL aufhalten.
 
 use std::os::raw::{c_int, c_void};
@@ -33,6 +33,8 @@ const WINDOW_LINKS: i64 = 2_000_000;
 const OPS_PER_LINK: i64 = 6;
 /// Anweisungen zwischen zwei Fortschritts-Aufrufen (alle 10 000 Zeilen).
 const PROGRESS_OPS: c_int = 60_000;
+/// Seitencache eines Lesers in KiB: Er braucht jede Seite nur einmal, die Blätter sollen im Dateicache liegen.
+const READER_CACHE_KIB: i64 = 256;
 /// Pause eines Lesers am Ende des Fensters.
 const WAIT: Duration = Duration::from_millis(2);
 
@@ -145,7 +147,8 @@ fn open_reader(path: &Path) -> Option<Connection> {
     )
     .ok()?;
     conn.busy_timeout(Duration::from_secs(5)).ok()?;
-    conn.pragma_update(None, "cache_size", -1024).ok()?;
+    conn.pragma_update(None, "cache_size", -READER_CACHE_KIB)
+        .ok()?;
     Some(conn)
 }
 
