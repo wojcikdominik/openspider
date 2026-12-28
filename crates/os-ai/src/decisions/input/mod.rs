@@ -410,8 +410,8 @@ fn build(
             InputField::Alt => non_empty(data.alt.as_deref()),
             InputField::ImageContext => non_empty(data.image_context.as_deref())
                 .map(|t| truncate_chars(&t, IMAGE_CONTEXT_MAX_CHARS).to_string()),
-            // Kein Eingabefeld (nur Feld der Einwilligung, AI-018); das Fragenformat weist es ab.
-            InputField::ExternalImage => continue,
+            // Keine Eingabefelder von Fragen (AI-018, AI-106); das Fragenformat weist sie ab.
+            InputField::ExternalImage | InputField::CrawlFacts => continue,
             InputField::Image if image_later => {
                 any = true;
                 continue;

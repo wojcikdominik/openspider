@@ -5267,6 +5267,7 @@ dependencies = [
  "os-integrations",
  "os-mcp",
  "os-model",
+ "os-parse",
  "os-render",
  "os-sched",
  "os-store",

@@ -35,8 +35,8 @@ fn task_ids(view: &Value) -> (Vec<String>, usize) {
 // spec: AI-011
 // spec: AI-013
 // Nachtrag K4-106, drittes Kriterium: Mit dem Profil aus der Fixture (Werte für `embedding`, `suggest-h1`,
-// `audit-summary`) als Standardprofil markieren `ai.settingsGet` und `ai.settingsSet { ai }` genau die sieben Aufgaben mit
-// Funktion (seit 1.2 auch Bildfragen, H1, Alt-Text und Embeddings) als angeboten (`offered`; nur sie zeigen Modellwahl und Teilbudgets); das Profil wird unverändert
+// `audit-summary`) als Standardprofil markieren `ai.settingsGet` und `ai.settingsSet { ai }` genau die elf Aufgaben mit
+// Funktion (seit 1.2 auch Bildfragen, H1, Alt-Text, Redirect-Mapping, Linkvorschläge, „Frag den Crawl“, Maßnahmenplan und Embeddings) als angeboten (`offered`; nur sie zeigen Modellwahl und Teilbudgets); das Profil wird unverändert
 // gelesen und geschrieben.
 #[tokio::test]
 async fn model_choice_and_task_budgets_show_only_built_tasks_and_keep_other_values() {
@@ -68,6 +68,10 @@ async fn model_choice_and_task_budgets_show_only_built_tasks_and_keep_other_valu
         "suggest-meta",
         "suggest-h1",
         "suggest-alt",
+        "redirect-confirm",
+        "link-anchor",
+        "ask-sql",
+        "audit-summary",
         "embedding",
     ];
     let view = call(&app, "ai.settingsGet", Value::Null).await;

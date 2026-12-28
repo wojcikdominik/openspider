@@ -340,6 +340,41 @@ impl ConfigProfiles {
         if path.exists() && !overwrite {
             return Err(StoreError::AlreadyExists(path));
         }
+        // Die Abfragen (AI-105) gehören dem Profil: Eine früher geladene Konfiguration kennt später gespeicherte oder
+        // gelöschte nicht und darf sie nicht zurücksetzen.
+        let mut config = config.clone();
+        if let Ok(present) = self.load(name) {
+            config.ai.queries = present.config.ai.queries;
+        }
+        self.write(name, &config)
+    }
+
+    /// Ändert die im Profil gespeicherten Abfragen (AI-105); alles andere bleibt.
+    pub fn update_queries(
+        &self,
+        name: &str,
+        change: impl FnOnce(&mut Vec<os_model::config::SavedQuery>),
+    ) -> Result<(), StoreError> {
+        let mut config = self.load(name)?.config;
+        change(&mut config.ai.queries);
+        self.write(name, &config)
+    }
+
+    /// Die Abfragen aller lesbaren Profile, je mit dem Namen des Profils.
+    pub fn queries(&self) -> Result<Vec<(String, os_model::config::SavedQuery)>, StoreError> {
+        let mut all = Vec::new();
+        for name in self.names()? {
+            // Ein beschädigtes Profil verdeckt die anderen nicht; die Profilverwaltung meldet es beim Laden.
+            if let Ok(loaded) = self.load(&name) {
+                let queries = loaded.config.ai.queries.into_iter();
+                all.extend(queries.map(|q| (name.clone(), q)));
+            }
+        }
+        Ok(all)
+    }
+
+    fn write(&self, name: &str, config: &os_model::CrawlConfig) -> Result<(), StoreError> {
+        let path = self.path(name)?;
         let report = config.validate();
         if !report.is_ok() {
             return Err(StoreError::InvalidInput(report.errors[0].to_string()));

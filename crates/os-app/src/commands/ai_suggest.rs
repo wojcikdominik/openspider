@@ -32,9 +32,14 @@ use os_ai::catalog::{
 };
 use os_ai::cost::{Calibration, NoCache, PriceBasis, Rates, RequestTaskEstimate};
 use os_ai::provider::{CapabilitySource, Model};
+pub use os_ai::tasks::suggest::scope::{
+    context_with, options_from, PageSource, Scope, SiteContext, H1_FILTERS, META_FILTERS,
+    TEXT_EXCERPT_CHARS, TITLE_FILTERS,
+};
+use os_ai::tasks::suggest::scope::{image_scope_ids, SegmentFn as Segments};
 use os_ai::tasks::suggest::{
     self as sg, estimate::SuggestEstimate, Checker, Element, ElementLimits, NoStyleRules,
-    PageInput, RuleSet, SiteIndex, SuggestOptions,
+    PageInput, SiteIndex,
 };
 use os_analyze::views::FilterMembers;
 use os_model::budget::MicroUsd;
@@ -50,9 +55,6 @@ use crate::dto::{CmdError, ErrorCode};
 use crate::registry::{CmdResult, CommandMeta, Registry};
 use crate::runtime::error::{internal, parse_args, store_error};
 use crate::{App, CallCtx};
-
-/// Höchstlänge des Seitentext-Auszugs im Kontext (Zeichen, Kürzung an Zeichengrenzen wie INTEG-172).
-pub const TEXT_EXCERPT_CHARS: usize = 2_000;
 
 /// Pixelbreite nach UI-038 (einzige Berechnung, `os-parse`).
 pub fn ui038(text: &str, size_px: f64) -> u32 {
@@ -94,19 +96,6 @@ pub fn html_lang(html: &str) -> Option<String> {
     (!value.is_empty()).then_some(value)
 }
 
-fn excerpt(text: &str) -> String {
-    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    collapsed.chars().take(TEXT_EXCERPT_CHARS).collect()
-}
-
-fn answer_text(v: &Value) -> Option<String> {
-    v.get("choice")
-        .or_else(|| v.get("value"))
-        .and_then(Value::as_str)
-        .or_else(|| v.as_str())
-        .map(str::to_string)
-}
-
 /// Standardwert von `true_at` einer `predicate`-Frage (08 AI-037; AI-030, Nachtrag K4-45: fehlt `thresholds`).
 pub const DEFAULT_TRUE_AT: f64 = 0.5;
 
@@ -116,63 +105,6 @@ pub const DEFAULT_TRUE_AT: f64 = 0.5;
 /// Nicht aus der Kopie in `ai_questions`: Schwellwertänderungen erhöhen die Version nicht (AI-031).
 pub fn mismatch_true_at(cfg: &CrawlConfig, question_id: &str) -> f64 {
     os_ai::decisions::results::true_at(cfg, question_id)
-}
-
-/// Antwort ist nach AI-037 `false`: Prädikat-Antwort der Engine `{"type": "predicate", "probability": p}`
-/// (`decisions::exec::answer_value`) mit `p < true_at` (08 AI-070, Nachtrag 29.11.2026, K4-61); dazu weiter die Formen
-/// `false`, `{"value": false}` und `{"answer": false}`.
-fn answer_false(v: &Value, true_at: f64) -> bool {
-    *v == Value::Bool(false)
-        || v.get("value") == Some(&Value::Bool(false))
-        || v.get("answer") == Some(&Value::Bool(false))
-        || (v.get("type").and_then(Value::as_str) == Some("predicate")
-            && v.get("probability")
-                .and_then(Value::as_f64)
-                .is_some_and(|p| p < true_at))
-}
-
-/// Seiten, Eingaben und Index eines Crawls (lesend).
-pub struct SiteContext {
-    pub rows: Vec<store::PageRow>,
-    pub inputs: BTreeMap<i64, PageInput>,
-    pub index: SiteIndex,
-    /// Antworten der Kontextfragen (`store::CONTEXT_QUESTIONS`).
-    pub answers: BTreeMap<String, Vec<(i64, Value)>>,
-}
-
-impl SiteContext {
-    /// Seitensprachen je URL (für die Sprachregel, AI-075 (5)).
-    pub fn languages(&self) -> BTreeMap<i64, Option<String>> {
-        self.inputs
-            .iter()
-            .map(|(id, p)| (*id, p.language.clone()))
-            .collect()
-    }
-
-    /// „H1 darf Title gleichen“ ist aus (AI-074): aktueller und übernommener Title jeder Seite sind für ihre H1 gesperrt.
-    fn forbid_h1_like_title(&mut self, titles: &[store::ElementRecord]) {
-        for row in &self.rows {
-            let accepted = titles
-                .iter()
-                .find(|r| r.url_id == row.url_id)
-                .and_then(|r| r.accepted.as_ref())
-                .map(|a| a.value.clone());
-            let titles: Vec<String> = row.title.clone().into_iter().chain(accepted).collect();
-            if !titles.is_empty() {
-                self.index.forbid_titles(row.url_id, titles);
-            }
-        }
-    }
-}
-
-/// Seitensprache (`html_lang`) und Text des Inhaltsbereichs einer Seite nach der Quellenreihenfolge aus 08 AI-032
-/// (Nachtrag „Quelle der Eingabefelder“, berichtigt K4-26): (1) gespeicherte KI-Eingaben (`page_ai_inputs`), (2) aus dem
-/// gespeicherten HTML abgeleitet; fehlt beides, gibt es keins von beiden (08 AI-070, Nachtrag K4-53 „Quelle“).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PageSource {
-    pub html_lang: Option<String>,
-    /// Text des Inhaltsbereichs (ONPAGE-140), ungekürzt bzw. wie gespeichert.
-    pub text: Option<String>,
 }
 
 /// [`PageSource`] aus gespeichertem HTML (`charset` = Zeichensatz der Spalte `encoding`): `<html lang>` (wie ONPAGE-153)
@@ -255,111 +187,11 @@ pub fn context_from(data: store::SiteData) -> SiteContext {
     context_with(data, &sources)
 }
 
-/// Baut Seiten, Seitentext-Auszug (Text des Inhaltsbereichs, höchstens [`TEXT_EXCERPT_CHARS`] Zeichen), Seitensprache
-/// (`html_lang`, sonst lokale Erkennung über Auszug bzw. Title, H1 und Meta Description mit Konfidenz ≥ 0,95; AI-070,
-/// Nachtrag K4-53), Seitentyp und Suchintention (AI-050/051, sofern vorhanden) und Fokus-Begriffe.
-pub fn context_with(data: store::SiteData, sources: &BTreeMap<i64, PageSource>) -> SiteContext {
-    let by_question = |q: &str| -> BTreeMap<i64, String> {
-        data.answers
-            .get(q)
-            .into_iter()
-            .flatten()
-            .filter_map(|(id, v)| answer_text(v).map(|t| (*id, t)))
-            .collect()
-    };
-    let page_types = by_question("page-type");
-    let intents = by_question("search-intent");
-    let mut inputs = BTreeMap::new();
-    for row in &data.pages {
-        let source = sources.get(&row.url_id).cloned().unwrap_or_default();
-        let text = source
-            .text
-            .as_deref()
-            .map(excerpt)
-            .filter(|t| !t.is_empty());
-        let sample = [
-            text.as_deref(),
-            row.title.as_deref(),
-            row.h1.as_deref(),
-            row.meta_description.as_deref(),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" ");
-        let language = os_ai::prompt_text::page_language(source.html_lang.as_deref(), &sample);
-        inputs.insert(
-            row.url_id,
-            PageInput {
-                url_id: row.url_id,
-                address: row.address.clone(),
-                title: row.title.clone(),
-                meta_description: row.meta_description.clone(),
-                h1: row.h1.clone(),
-                text,
-                language,
-                page_type: page_types.get(&row.url_id).cloned(),
-                search_intent: intents.get(&row.url_id).cloned(),
-                focus: data.focus.get(&row.url_id).cloned(),
-            },
-        );
-    }
-    SiteContext {
-        index: SiteIndex::from_pages(&data.pages),
-        rows: data.pages,
-        inputs,
-        answers: data.answers,
-    }
-}
-
-/// Geltungsbereich (AI-070): Problemfilter (Standard), Segment, markierte URLs, alle indexierbaren.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Default)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum Scope {
-    #[default]
-    Default,
-    All,
-    #[serde(rename_all = "camelCase")]
-    Selected {
-        url_ids: Vec<i64>,
-    },
-    #[serde(rename_all = "camelCase")]
-    Segment {
-        segment_id: i64,
-    },
-}
-
-pub const TITLE_FILTERS: [&str; 7] = [
-    "Missing",
-    "Duplicate",
-    "Over {title.max_chars} Characters",
-    "Below {title.min_chars} Characters",
-    "Over {title.max_px} Pixels",
-    "Below {title.min_px} Pixels",
-    "Same as H1",
-];
-pub const META_FILTERS: [&str; 6] = [
-    "Missing",
-    "Duplicate",
-    "Over {meta_description.max_chars} Characters",
-    "Below {meta_description.min_chars} Characters",
-    "Over {meta_description.max_px} Pixels",
-    "Below {meta_description.min_px} Pixels",
-];
-
-/// Problemfilter der H1 (AI-074: ONPAGE-121 bis 124).
-pub const H1_FILTERS: [&str; 4] = [
-    "Missing",
-    "Duplicate",
-    "Over {h1.max_chars} Characters",
-    "Multiple",
-];
-
 /// Mitgliedschaften der Filter eines Tabs unter den URL-IDs (im Pool: `os_analyze::views::filter_members_in`).
 pub type MembersFn<'a> =
     &'a dyn Fn(os_analyze::defs::TabDef, &[i64]) -> Result<Vec<FilterMembers>, CmdError>;
 /// URLs eines Segments (im Pool: `store::segment_url_ids`).
-pub type SegmentFn<'a> = &'a dyn Fn(i64) -> Result<Vec<i64>, CmdError>;
+pub type SegmentFn<'a> = Segments<'a, CmdError>;
 
 /// URL-IDs des Geltungsbereichs, jede höchstens einmal, aufsteigend; immer innerhalb des Standard-Geltungsbereichs S
 /// (interne HTML-200-URLs, indexierbar; 08 Konventionen). KI-Filter mit [`DEFAULT_TRUE_AT`]; die Commands rechnen über
@@ -384,72 +216,21 @@ pub fn scope_ids_at(
     segment: SegmentFn<'_>,
     true_at: f64,
 ) -> Result<Vec<i64>, CmdError> {
-    let s: Vec<i64> = ctx
-        .rows
-        .iter()
-        .filter(|r| r.in_standard_scope)
-        .map(|r| r.url_id)
-        .collect();
-    let set: BTreeSet<i64> = match scope {
-        Scope::All => s.iter().copied().collect(),
-        Scope::Selected { url_ids } => url_ids
-            .iter()
-            .copied()
-            .filter(|id| s.contains(id))
-            .collect(),
-        Scope::Segment { segment_id } => segment(*segment_id)?
-            .into_iter()
-            .filter(|id| s.contains(id))
-            .collect(),
-        Scope::Default => {
-            let (tab, wanted): (_, &[&str]) = match element {
-                Element::Title => (os_analyze::tabs::page_titles::tab(), &TITLE_FILTERS),
-                Element::MetaDescription => {
-                    (os_analyze::tabs::meta_description::tab(), &META_FILTERS)
-                }
-                Element::H1 => (os_analyze::tabs::h1::tab(), &H1_FILTERS),
-                // Bilder haben ihren eigenen Geltungsbereich ([`images::scope_ids`]).
-                Element::Alt => return Ok(Vec::new()),
-            };
-            let mut set: BTreeSet<i64> = members(tab, &s)?
-                .into_iter()
-                .filter(|m| wanted.contains(&m.filter.as_str()))
-                .flat_map(|m| m.ids)
-                .collect();
-            // `Title Not Matching Content (AI)` bzw. `Meta Description Not Matching Content (AI)` (AI-054/AI-055): Antworten
-            // mit Status `Success`/`Success (cached)` (`store::answers`), nach AI-037 `false` (K4-61).
-            for (id, v) in ctx
-                .answers
-                .get(element.mismatch_question())
-                .into_iter()
-                .flatten()
-            {
-                if answer_false(v, true_at) && s.contains(id) {
-                    set.insert(*id);
-                }
-            }
-            set
-        }
+    let (tab, wanted) = match element {
+        Element::Title => (os_analyze::tabs::page_titles::tab(), &TITLE_FILTERS[..]),
+        Element::MetaDescription => (os_analyze::tabs::meta_description::tab(), &META_FILTERS[..]),
+        Element::H1 => (os_analyze::tabs::h1::tab(), &H1_FILTERS[..]),
+        // Bilder haben ihren eigenen Geltungsbereich ([`sg::scope::image_scope_ids`]).
+        Element::Alt => return Ok(Vec::new()),
     };
-    Ok(set.into_iter().collect())
-}
-
-/// Optionen der Vorschläge aus dem Profil (08 AI-070, Nachtrag K4-35: `ai.suggestions.candidates`, `repair_rounds`,
-/// `rules`); keine Überschreibung je Lauf. Regel (2) ist im Prüfer nicht abschaltbar und hat dort keinen Schalter.
-pub fn options_from(cfg: &CrawlConfig) -> SuggestOptions {
-    let s = &cfg.ai.suggestions;
-    SuggestOptions {
-        candidates: s.candidates,
-        repair_rounds: s.repair_rounds,
-        rules: RuleSet {
-            length: s.rules.length.get(),
-            duplicates: s.rules.duplicates.get(),
-            format: s.rules.format.get(),
-            language: s.rules.language.get(),
-            style: s.rules.style.get(),
-        },
-        ..SuggestOptions::default()
-    }
+    let problems = |s: &[i64]| -> Result<Vec<i64>, CmdError> {
+        Ok(members(tab, s)?
+            .into_iter()
+            .filter(|m| wanted.contains(&m.filter.as_str()))
+            .flat_map(|m| m.ids)
+            .collect())
+    };
+    sg::scope::scope_ids(ctx, element, scope, problems, segment, true_at)
 }
 
 /// Prüfer mit den aktuellen Grenzwerten der Konfiguration (Preferences) und der Funktion aus UI-038.
@@ -510,12 +291,74 @@ pub fn catalog_plan(element: Element, cfg: &CrawlConfig) -> Option<(TaskPlan, Ra
     Some((plan, rates, overhead))
 }
 
-/// Wie [`catalog_plan`], dazu Modelle eigener Endpunkte (INTEG-161) mit ihrer Preiswahl; Preis `None` = unbekannt.
+/// Modell, Preis (`None` = unbekannt) und Schema-Zuschlag einer Aufgabe im Voranschlag.
+type ElementPlan = (TaskPlan, Option<Rates>, u64);
+
+const OLLAMA: &str = os_ai::adapters::ollama::PROVIDER_ID;
+
+/// Ist ein Ollama-Server eingerichtet? Einen Schlüssel braucht er nicht (AI-006).
+fn has_local_server(app: &App) -> bool {
+    let settings = app.settings_snapshot().ai_app;
+    let endpoint = settings.provider_endpoints.get(OLLAMA);
+    endpoint
+        .and_then(|e| e.base_url.as_deref())
+        .is_some_and(|url| !url.trim().is_empty())
+}
+
+/// Zuordnungen, die über OpenRouter oder Ollama laufen: Deren Modelle stehen nicht im Katalog. Preise von OpenRouter kennt
+/// nur die geladene Modellliste (AI-005), Ollama kostet nichts (AI-006).
+fn uncatalogued_plans(env: &os_ai::run::RunEnv) -> BTreeMap<Element, ElementPlan> {
+    let limits = ProviderLimitsFile::bundled().ok();
+    let plan_of = |element: Element| {
+        let task = element.task();
+        let settings = env.task_settings.get(&task).cloned().unwrap_or_default();
+        let plan = os_ai::decisions::routing::plan_with_policy(
+            task,
+            &settings,
+            &env.defaults,
+            &env.provider_states,
+            env.policy,
+        )
+        .ok()
+        .filter(|p| matches!(p.model.provider.as_str(), "openrouter" | OLLAMA))?;
+        let provider = plan.model.provider.as_str();
+        let (id, endpoint) = (&plan.model_ref.model, plan.model_ref.endpoint);
+        let rates = env.prices.rates(provider, id, endpoint.as_str())?;
+        let overhead = limits
+            .as_ref()
+            .map_or(0, |l| l.schema_overhead(provider, endpoint, id));
+        Some((element, (plan, Some(rates), overhead)))
+    };
+    Element::EVERY.into_iter().filter_map(plan_of).collect()
+}
+
+/// [`uncatalogued_plans`] für den Voranschlag eines Fensters; sendet nichts.
+fn known_plans(app: &App, cfg: &CrawlConfig) -> BTreeMap<Element, ElementPlan> {
+    let live = super::ai_settings::live_models(app);
+    if !live.all().contains_key("openrouter") && !has_local_server(app) {
+        return BTreeMap::new();
+    }
+    let needs = |env: &os_ai::run::RunEnv| {
+        let tasks = Element::EVERY.into_iter().map(Element::task);
+        tasks
+            .map(|t| os_ai::run::lists::task_need(env, t))
+            .collect()
+    };
+    super::ai_models::estimate_env(app, cfg, needs)
+        .map(|env| uncatalogued_plans(&env))
+        .unwrap_or_default()
+}
+
+/// Wie [`catalog_plan`], dazu Modelle eigener Endpunkte (INTEG-161) mit ihrer Preiswahl und `known` ([`uncatalogued_plans`]).
 fn element_plan(
     element: Element,
     cfg: &CrawlConfig,
     settings: &os_model::config::AiAppSettings,
-) -> Option<(TaskPlan, Option<Rates>, u64)> {
+    known: &BTreeMap<Element, ElementPlan>,
+) -> Option<ElementPlan> {
+    if let Some(plan) = known.get(&element) {
+        return Some(plan.clone());
+    }
     let task = element.task();
     let chosen = cfg
         .ai
@@ -545,6 +388,9 @@ fn element_plan(
 }
 
 fn has_key(app: &App, provider: &str) -> bool {
+    if provider == OLLAMA {
+        return has_local_server(app);
+    }
     if let Some(e) = os_ai::custom::find(&app.settings_snapshot().ai_app, provider) {
         return super::ai_accounts::key_store(app)
             .resolve_custom(e)
@@ -679,6 +525,7 @@ fn plan(
     args: &PlanArgs,
     key_for: &dyn Fn(&str) -> bool,
     settings: &os_model::config::AiAppSettings,
+    known: &BTreeMap<Element, ElementPlan>,
     members: MembersFn<'_>,
     segment: SegmentFn<'_>,
     skipped: &Skipped,
@@ -695,7 +542,7 @@ fn plan(
     let mut external = 0u64;
     for element in elements_of(args, cfg)? {
         let mut ids = if element == Element::Alt {
-            images::scope_ids(images, &args.scope, segment)?
+            image_scope_ids(images, &args.scope, segment)?
         } else {
             let true_at = mismatch_true_at(cfg, element.mismatch_question());
             scope_ids_at(ctx, element, &args.scope, members, segment, true_at)?
@@ -722,47 +569,48 @@ fn plan(
         } else {
             Vec::new()
         };
-        let estimate = element_plan(element, cfg, settings).map(|(plan, rates, overhead)| {
-            let input = SuggestEstimate {
-                element,
-                pages: &pages,
-                limits: ElementLimits::from_config(element, cfg),
-                options,
-                plan: &plan,
-                basis: rates.as_ref().map(PriceBasis::Rates),
-                api_key_present: key_for(&plan.model.provider),
-                schema_overhead_tokens: overhead,
-                calibration: Calibration::UNCALIBRATED,
-                output_calibration: Calibration::UNCALIBRATED,
-                redactor: &redactor,
-                style: &NoStyleRules,
-            };
-            let e = if element == Element::Alt {
-                let tokens = images::catalog_image_tokens(&plan);
-                reload = Some(sg::alt::reload(sendable.iter().copied(), tokens.as_ref()));
-                sg::estimate::estimate_images(&input, &sendable, tokens.as_ref(), &NoCache)
-            } else {
-                sg::estimate::estimate(&input, &NoCache)
-            };
-            total = total.saturating_add(e.estimate.expected.map_or(0, |m| m.0));
-            entries.push((e.estimate.clone(), e.reasoning, Some(e.requests)));
-            json!({
-                "task": e.estimate.task,
-                "model": e.estimate.model,
-                "provider": plan.model.provider,
-                "reasoning": e.reasoning.map(|r| r.as_str()),
-                "items": e.estimate.items,
-                "requests": e.requests,
-                "cached": e.estimate.cached,
-                "estInputTokens": e.estimate.est_input_tokens,
-                "estOutputTokens": e.estimate.est_output_tokens,
-                "lowMicroUsd": e.estimate.low.map(|m| m.0),
-                "expectedMicroUsd": e.estimate.expected.map(|m| m.0),
-                "highMicroUsd": e.estimate.high.map(|m| m.0),
-                "executable": e.estimate.executable.reason(),
-                "calibrated": e.estimate.calibrated,
-            })
-        });
+        let estimate =
+            element_plan(element, cfg, settings, known).map(|(plan, rates, overhead)| {
+                let input = SuggestEstimate {
+                    element,
+                    pages: &pages,
+                    limits: ElementLimits::from_config(element, cfg),
+                    options,
+                    plan: &plan,
+                    basis: rates.as_ref().map(PriceBasis::Rates),
+                    api_key_present: key_for(&plan.model.provider),
+                    schema_overhead_tokens: overhead,
+                    calibration: Calibration::UNCALIBRATED,
+                    output_calibration: Calibration::UNCALIBRATED,
+                    redactor: &redactor,
+                    style: &NoStyleRules,
+                };
+                let e = if element == Element::Alt {
+                    let tokens = images::catalog_image_tokens(&plan);
+                    reload = Some(sg::alt::reload(sendable.iter().copied(), tokens.as_ref()));
+                    sg::estimate::estimate_images(&input, &sendable, tokens.as_ref(), &NoCache)
+                } else {
+                    sg::estimate::estimate(&input, &NoCache)
+                };
+                total = total.saturating_add(e.estimate.expected.map_or(0, |m| m.0));
+                entries.push((e.estimate.clone(), e.reasoning, Some(e.requests)));
+                json!({
+                    "task": e.estimate.task,
+                    "model": e.estimate.model,
+                    "provider": plan.model.provider,
+                    "reasoning": e.reasoning.map(|r| r.as_str()),
+                    "items": e.estimate.items,
+                    "requests": e.requests,
+                    "cached": e.estimate.cached,
+                    "estInputTokens": e.estimate.est_input_tokens,
+                    "estOutputTokens": e.estimate.est_output_tokens,
+                    "lowMicroUsd": e.estimate.low.map(|m| m.0),
+                    "expectedMicroUsd": e.estimate.expected.map(|m| m.0),
+                    "highMicroUsd": e.estimate.high.map(|m| m.0),
+                    "executable": e.estimate.executable.reason(),
+                    "calibrated": e.estimate.calibrated,
+                })
+            });
         external += sendable.iter().filter(|i| !i.image.internal).count() as u64;
         let counted: Vec<i64> = if element == Element::Alt {
             sendable.iter().map(|i| i.image.url_id).collect()
@@ -828,17 +676,46 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
         } else {
             parse_args(args)?
         };
+        let mark = if run { Mark::Always } else { Mark::Never };
+        plan_session(app, &ctx, s, args, mark)
+            .await
+            .map(|(plan, _)| plan)
+    })
+}
+
+/// Setzt eine Planung die Einträge auf `Pending (confirmation)`?
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mark {
+    Never,
+    Always,
+    /// Nur wenn die Kosten eine Bestätigung verlangen (AI-012); lässt [`LastPlan`] unverändert.
+    IfRequired,
+}
+
+/// Voranschlag eines Vorschlagslaufs und ob seine Einträge jetzt auf die Bestätigung warten.
+fn plan_session<'a>(
+    app: &'a App,
+    ctx: &'a CallCtx,
+    s: crate::runtime::sessions::SessionInfo,
+    args: PlanArgs,
+    mark: Mark,
+) -> BoxFuture<'a, Result<(Value, bool), CmdError>> {
+    Box::pin(async move {
         // M4-V01c: Bereich und Elemente für den folgenden Voranschlag (siehe `LastPlan`).
         let last = app.ext::<LastPlan>();
         let mut window_plan = WindowPlan {
             args: args.clone(),
             images: None,
         };
-        last.set(&ctx.window, window_plan.clone());
+        let keep = mark != Mark::IfRequired;
+        if keep {
+            last.set(&ctx.window, window_plan.clone());
+        }
         let images = images::read_for(app, &s, &args).await?;
         let cfg = s.config.clone();
         let app2 = app.clone();
         let ai_app = app.settings_snapshot().ai_app;
+        let known = known_plans(app, &cfg);
         let planned = app
             .read_pool()
             .run_snapshot(s.key.clone(), move |file, _| {
@@ -851,6 +728,7 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
                     &args,
                     &|p| has_key(&app2, p),
                     &ai_app,
+                    &known,
                     &|tab, ids| {
                         os_analyze::views::filter_members_in(&[tab], file, &cfg, ids)
                             .map_err(super::catalog::view_error)
@@ -870,8 +748,15 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
             ..
         } = planned;
         window_plan.images = reload.map(|r| (r.images, r.hosts, external));
-        last.set(&ctx.window, window_plan);
-        if run {
+        if keep {
+            last.set(&ctx.window, window_plan);
+        }
+        let wait = match mark {
+            Mark::Never => false,
+            Mark::Always => true,
+            Mark::IfRequired => plan["confirmationRequired"] == json!(true),
+        };
+        if wait {
             if !s.writable {
                 return Err(CmdError::new(ErrorCode::Permission, "err-db-read-only"));
             }
@@ -895,9 +780,9 @@ fn plan_cmd<'a>(app: &'a App, ctx: CallCtx, args: Value, run: bool) -> BoxFuture
                 .await?;
             let mut plan = plan;
             plan["state"] = json!("pendingConfirmation");
-            return Ok(plan);
+            return Ok((plan, true));
         }
-        Ok(plan)
+        Ok((plan, false))
     })
 }
 
@@ -1025,7 +910,9 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
     let read_cfg = cfg.clone();
     let app2 = app.clone();
     let ai_app = app.settings_snapshot().ai_app;
+    let known = known_plans(app, &cfg);
     let images = images::read_for(app, &s, &args).await?;
+    let (window, plan_args) = (ctx.clone(), args.clone());
     let (scopes, context, images) = app
         .read_pool()
         .run_snapshot(s.key.clone(), move |file, _| {
@@ -1038,6 +925,7 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
                 &args,
                 &|p| has_key(&app2, p),
                 &ai_app,
+                &known,
                 &|tab, ids| {
                     os_analyze::views::filter_members_in(&[tab], file, &read_cfg, ids)
                         .map_err(super::catalog::view_error)
@@ -1092,6 +980,21 @@ async fn start_run(app: &App, ctx: CallCtx, args: PlanArgs) -> CmdResult {
             let _guard = guard;
             let abort_path = job.path.clone();
             let _cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
+            let needs: Vec<_> = job
+                .scopes
+                .iter()
+                .map(|(element, _)| os_ai::run::lists::task_need(&env, element.task()))
+                .collect();
+            let prepared = super::ai_models::prepare(&job.app, env, &needs, &job.path).await?;
+            if prepared.new_prices {
+                // Der bestätigte Voranschlag kannte den Preis nicht: Über der Schwelle gilt die Bestätigung nicht (AI-012).
+                let (plan, waits) =
+                    plan_session(&job.app, &window, s, plan_args, Mark::IfRequired).await?;
+                if waits {
+                    return Ok(plan);
+                }
+            }
+            let env = prepared.env;
             tokio::task::spawn_blocking(move || run_blocking(env, job))
                 .await
                 .map_err(|e| internal("ai suggest run", e.to_string()))?
@@ -1127,40 +1030,6 @@ async fn run_job(env: &os_ai::run::RunEnv, job: SuggestJob) -> CmdResult {
         tracing::warn!(error = %e, "Besitz des Vorschlagslaufs nicht freigegeben");
     }
     result
-}
-
-/// Adapter der gewählten Modellzuordnung (eigene Instanzen des Laufs, Auflage E8).
-fn adapter_for<'a>(
-    set: &'a os_ai::run::AdapterSet,
-    plan: &TaskPlan,
-) -> Option<&'a dyn os_ai::provider::AiProvider> {
-    use os_ai::catalog::Endpoint;
-    match (plan.model_ref.provider.as_str(), plan.model_ref.endpoint) {
-        ("openai", Endpoint::Responses) => set
-            .responses
-            .as_ref()
-            .map(|a| a as &dyn os_ai::provider::AiProvider),
-        ("anthropic", _) => set
-            .anthropic
-            .as_ref()
-            .map(|a| a as &dyn os_ai::provider::AiProvider),
-        ("openrouter", _) => set
-            .openrouter
-            .as_ref()
-            .map(|a| a as &dyn os_ai::provider::AiProvider),
-        ("gemini", _) => set
-            .gemini
-            .as_ref()
-            .map(|a| a as &dyn os_ai::provider::AiProvider),
-        ("ollama", _) => set
-            .ollama
-            .as_ref()
-            .map(|a| a as &dyn os_ai::provider::AiProvider),
-        (provider, _) => set
-            .view()
-            .custom(provider)
-            .map(|a| a as &dyn os_ai::provider::AiProvider),
-    }
 }
 
 /// Ende eines Vorschlagslaufs (08 AI-020; AI-071, Nachtrag K4-32).
@@ -1272,24 +1141,32 @@ async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
         })
         .await
         .map_err(|e| internal("ai suggest run row", e))?;
-    let adapters = env.providers.adapters();
+    let adapters = env.adapters();
     // M4-D02b (owns-Zusatz 01.12.2026): Begrenzung im Register der Laufsteuerung (Rate-Limit-Hinweis, 08 AI-017).
     let limiter = std::sync::Arc::new(env.limiter());
     let _limiter = os_ai::run::controls().register_limiter(&job.path, limiter.clone());
     let redactor = env.redactor();
     let stop = sg::RunControl::default();
-    let options = options_from(&job.config);
+    let parts = sg::job::Parts {
+        env,
+        config: &job.config,
+        store: &fs,
+        ledger: &*ledger,
+        limiter: &limiter,
+        redactor: &redactor,
+        stop: &stop,
+        run_id,
+        index: &job.index,
+        images: &job.images,
+        meter: &ui038,
+    };
     let work = async {
         let mut elements = Vec::new();
         for (element, pages) in &job.scopes {
             if stop.is_stopped() || limiter.saves_exhausted() {
                 break;
             }
-            let summary = run_element(
-                env, job, &fs, &*ledger, &adapters, &limiter, &redactor, &stop, run_id, *element,
-                pages, options,
-            )
-            .await?;
+            let summary = run_element(&parts, &adapters, job, *element, pages).await?;
             elements.push((*element, summary));
         }
         Ok::<_, CmdError>(elements)
@@ -1329,7 +1206,7 @@ async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
                     *element,
                     &summary.url_ids,
                     &job.index,
-                    options.rules.duplicates,
+                    options_from(&job.config).rules.duplicates,
                 )
                 .await;
                 // Nimmt die Datei nichts mehr an, zählt die Meldung zum Lauf.
@@ -1380,141 +1257,32 @@ async fn run_owned(env: &os_ai::run::RunEnv, job: &SuggestJob) -> CmdResult {
     }))
 }
 
-/// Lauf eines Elements: Modellwahl (AI-011), Preis, Adapter; ohne ausführbare Zuordnung enden die Einträge ohne Request
-/// mit dem Status der Modellwahl (z. B. `Error: Missing API key`).
-#[allow(clippy::too_many_arguments)]
+/// Lauf eines Elements (`sg::job`); ohne ausführbare Zuordnung enden die Einträge ohne Request mit dem Status der
+/// Modellwahl (z. B. `Error: Missing API key`).
 async fn run_element(
-    env: &os_ai::run::RunEnv,
-    job: &SuggestJob,
-    fs: &QueueStore,
-    ledger: &dyn os_model::budget::BudgetLedger,
+    parts: &sg::job::Parts<'_>,
     adapters: &os_ai::run::AdapterSet,
-    limiter: &os_ai::limits::Limiter,
-    redactor: &os_ai::policy::Redactor,
-    stop: &sg::RunControl,
-    run_id: i64,
+    job: &SuggestJob,
     element: Element,
     pages: &[PageInput],
-    options: SuggestOptions,
 ) -> Result<sg::RunSummary, CmdError> {
-    let task = element.task();
-    let settings = env.task_settings.get(&task).cloned().unwrap_or_default();
-    let planned = os_ai::decisions::routing::plan_with_policy(
-        task,
-        &settings,
-        &env.defaults,
-        &env.provider_states,
-        env.policy,
-    );
-    let ready = planned.and_then(|plan| {
-        let rates = env
-            .prices
-            .rates(&plan.model.provider, &plan.model.id, &plan.model.endpoint)
-            .ok_or_else(|| {
-                if os_ai::custom::is_custom(&plan.model.provider) {
-                    os_model::ai::AiStatus::SkippedPriceUnknown
-                } else {
-                    os_model::ai::AiStatus::SkippedNoCapableModel
-                }
-            })?;
-        adapter_for(adapters, &plan).ok_or(os_model::ai::AiStatus::MissingApiKey)?;
-        Ok((plan, rates))
-    });
-    let (plan, rates) = match ready {
-        Ok(v) => v,
+    let chosen = match sg::job::choose(parts.env, adapters, element) {
+        Ok(chosen) => chosen,
         Err(status) => {
-            let records = sg::SuggestStore::load_all(fs, element)
+            return sg::job::without_request(parts, element, pages, &status)
                 .await
-                .map_err(|e| internal("ai suggest", e))?;
-            let skip = sg::estimate::taken_over_ids(&records);
-            let open: Vec<PageInput> = pages
-                .iter()
-                .filter(|p| !skip.contains(&p.url_id))
-                .cloned()
-                .collect();
-            sg::finish_without_request(fs, element, &open, &status, run_id)
-                .await
-                .map_err(|e| internal("ai suggest", e))?;
-            if element == Element::Alt {
-                let ids: Vec<i64> = open.iter().map(|p| p.url_id).collect();
-                sg::run::store_subjects(fs, &job.images, &ids)
-                    .await
-                    .map_err(|e| internal("ai suggest", e))?;
-            }
-            return Ok(sg::RunSummary {
-                entries: open.len(),
-                statuses: BTreeMap::from([(status.to_string(), open.len())]),
-                url_ids: open.iter().map(|p| p.url_id).collect(),
-                ..sg::RunSummary::default()
-            });
+                .map_err(|e| internal("ai suggest", e));
         }
     };
-    let provider = adapter_for(adapters, &plan).expect("geprüft");
-    let base_url = adapters
-        .view()
-        .custom(&plan.model.provider)
-        .map(|a| a.cache_endpoint())
-        .or_else(|| env.providers.base_urls.get(&plan.model.provider).cloned())
-        .unwrap_or_else(|| super::ai_consent::default_base_url(&plan.model.provider).to_string());
-    let overhead = ProviderLimitsFile::bundled()
-        .map(|l| {
-            l.schema_overhead(
-                &plan.model_ref.provider,
-                plan.model_ref.endpoint,
-                &plan.model_ref.model,
-            )
-        })
-        .unwrap_or(0);
-    let engine = sg::Engine {
-        switch: env.switch,
-        consent: &env.consent,
-        redactor,
-        provider,
-        limiter,
-        ledger,
-        plan: &plan,
-        price: PriceBasis::Rates(&rates),
-        store: fs,
-        meter: &ui038,
-        style: &NoStyleRules,
-        clock: &*env.clock,
-        control: stop,
-        run_id,
-        base_url,
-        cache: os_ai::cache::CacheOptions::default(),
-        schema_overhead_tokens: overhead,
-        workers: env.workers(&plan.model.provider),
+    let shared = match element {
+        Element::Alt => Some(crate::session::protection::shared_images(
+            &job.app,
+            &job.path,
+            &job.config,
+        )?),
+        _ => None,
     };
-    let element_job = sg::ElementJob {
-        element,
-        pages,
-        index: &job.index,
-        limits: ElementLimits::from_config(element, &job.config),
-        options,
-    };
-    let summary = if element == Element::Alt {
-        let shared = crate::session::protection::shared_images(&job.app, &job.path, &job.config)?;
-        engine
-            .run_images(
-                &element_job,
-                &sg::alt::AltRun {
-                    images: &job.images,
-                    shared: &shared,
-                    include_external: job.config.ai.images.include_external,
-                    image_tokens: env.prices.image_tokens(
-                        &plan.model.provider,
-                        &plan.model.id,
-                        &plan.model.endpoint,
-                    ),
-                    max_base64: ProviderLimitsFile::bundled()
-                        .map(|l| l.max_image_base64(&plan.model.provider))
-                        .unwrap_or(os_ai::catalog::limits::DEFAULT_MAX_IMAGE_BASE64_BYTES),
-                },
-            )
-            .await
-    } else {
-        engine.run(&element_job).await
-    };
+    let summary = sg::job::run_element(parts, &chosen, element, pages, shared.as_deref()).await;
     summary.map_err(|e| match e {
         sg::RunError::PreviewOff => CmdError::new(ErrorCode::Unsupported, "err-ai-preview-off"),
         sg::RunError::Options(d) => {
@@ -1578,15 +1346,7 @@ fn task_fields(
         if out.iter().any(|f| f.task == e.task()) {
             continue;
         }
-        let mut fields = e.fields();
-        if e == Element::Alt && cfg.ai.images.include_external {
-            fields.insert(os_ai::policy::InputField::ExternalImage);
-        }
-        out.push(super::ai_consent::TaskFields {
-            task: e.task(),
-            fields,
-            max_chars: (e != Element::Alt).then_some(TEXT_EXCERPT_CHARS as u32),
-        });
+        out.push(sg::scope::flow_fields(e, cfg));
     }
     out
 }
@@ -1611,6 +1371,7 @@ fn estimate_entries(
         }
         let cfg = s.config.clone();
         let ai_app = app.settings_snapshot().ai_app;
+        let known = known_plans(&app, &cfg);
         let last = app
             .ext::<LastPlan>()
             .get(&ctx.window)
@@ -1639,6 +1400,7 @@ fn estimate_entries(
                     &plan_args,
                     &|p| has_key(&app2, p),
                     &ai_app,
+                    &known,
                     &|tab, ids| {
                         os_analyze::views::filter_members_in(&[tab], file, &cfg, ids)
                             .map_err(super::catalog::view_error)

@@ -58,7 +58,7 @@ async function cloudCrawl(alpha: Alpha, url?: string) {
 async function prepare(page: Page) {
   await page.getByRole("region", { name: "evnxt messages" }).getByRole("button", { name: "Send to the cloud…" }).click();
   const flow = page.getByRole("dialog", { name: "Send crawl data to evnxt" });
-  await expect(flow.getByTestId("evnxt-kinds").getByRole("listitem")).toHaveCount(9);
+  await expect(flow.getByTestId("evnxt-kinds").getByRole("listitem")).toHaveCount(8);
   await axe(page);
   await flow.getByRole("button", { name: "Agree and continue" }).click();
   const form = page.getByRole("dialog", { name: "Send to the cloud" });
@@ -292,7 +292,7 @@ test("Aufgabe: Senden einschalten, zustimmen, speichern, wieder öffnen und auss
   await axe(page, "[data-testid='evnxt-task']");
   await section.getByRole("button", { name: "Read and agree…" }).click();
   const flow = page.getByRole("dialog", { name: "Send crawl data to evnxt" });
-  await expect(flow.getByTestId("evnxt-kinds").getByRole("listitem")).toHaveCount(9);
+  await expect(flow.getByTestId("evnxt-kinds").getByRole("listitem")).toHaveCount(8);
   await flow.getByRole("button", { name: "Agree", exact: true }).click();
   await expect(section.getByRole("button", { name: "Read and agree…" })).toHaveCount(0);
   await add.getByRole("button", { name: "Save", exact: true }).click();

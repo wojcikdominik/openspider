@@ -210,6 +210,18 @@
     "longRunning": true
   },
   {
+    "name": "crawl.errorRecheckPreview",
+    "args": "ErrorRecheckArgs",
+    "ret": "ErrorRecheckPreview",
+    "longRunning": false
+  },
+  {
+    "name": "crawl.errorRecheck",
+    "args": "ErrorRecheckArgs",
+    "ret": "ErrorRecheckResult",
+    "longRunning": true
+  },
+  {
     "name": "catalog.tabs",
     "args": "void",
     "ret": "TabInfo[]",
@@ -1470,6 +1482,54 @@
     "longRunning": false
   },
   {
+    "name": "ai.redirectsPlan",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.redirectsList",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.redirectsSet",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.redirectsCheck",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.redirectsExport",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.auditPlan",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.auditGet",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.auditExport",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
     "name": "ai.questionsSave",
     "args": "JsonValue",
     "ret": "JsonValue",
@@ -1477,6 +1537,12 @@
   },
   {
     "name": "ai.questionsActivate",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.questionsRouting",
     "args": "JsonValue",
     "ret": "JsonValue",
     "longRunning": false
@@ -1528,6 +1594,78 @@
     "args": "AiRunArgs",
     "ret": "JsonValue",
     "longRunning": true
+  },
+  {
+    "name": "ai.askSchema",
+    "args": "void",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.askPlan",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.askExecute",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.askRows",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.askFilter",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.askQueries",
+    "args": "void",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.askSave",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.askDelete",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.linksPlan",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.linksList",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.linksSet",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.linksReview",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
   },
   {
     "name": "evnxt.status",

@@ -170,6 +170,7 @@ describe("Bibliotheksdialog", () => {
     const dialog = await openLibrary();
     fireEvent.click(within(rowOf("soft-404")).getByRole("button", { name: "Edit" }));
     const editor = await screen.findByRole("dialog", { name: "Edit question: Soft 404 (custom)" });
+    fireEvent.click(within(editor).getByRole("tab", { name: "JSON" }));
     expect((within(editor).getByRole("textbox", { name: "Question file (JSON)" }) as HTMLTextAreaElement).value).toContain('"soft-404-custom"');
     expect(args("ai.questionsEditCopy")).toEqual([{ id: "soft-404" }]);
     expect(within(dialog).getByText("User copy created: soft-404-custom. System questions are read-only.")).toBeInTheDocument();
@@ -263,6 +264,7 @@ describe("Fragen-Editor (JSON-Ansicht)", () => {
     const dialog = await openLibrary();
     fireEvent.click(within(dialog).getByRole("button", { name: "New question …" }));
     const editor = await screen.findByRole("dialog", { name: "New question" });
+    fireEvent.click(within(editor).getByRole("tab", { name: "JSON" }));
     const area = within(editor).getByRole("textbox", { name: "Question file (JSON)" });
     fireEvent.change(area, { target: { value: '{"id":"Product-Page"}' } });
     expect(await within(editor).findByText('Field /id: id "Product-Page" must match ^[a-z][a-z0-9-]{0,47}$')).toBeInTheDocument();

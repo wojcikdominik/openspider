@@ -95,7 +95,8 @@ impl Tool for ListIssues {
             tabs::configured_for_switch(&crawl.cfg, Some(&crawl.file), (ctx.ai_preview)().is_on());
         let counts =
             views::filter_counts_in(&tab_defs, &crawl.file, &crawl.cfg).map_err(view_error)?;
-        let all_rows = issues::issues_from_counts(&counts);
+        let catalog = issues::Issues::new(&crawl.cfg);
+        let all_rows = catalog.from_counts(&counts);
         let rows: Vec<&IssueRow> = all_rows
             .iter()
             .filter(|r| priority.is_none_or(|p| r.priority == p))
@@ -111,7 +112,7 @@ impl Tool for ListIssues {
         let mut entries = Vec::with_capacity(end - start);
         let mut examples = Vec::with_capacity(end - start);
         for row in &rows[start..end] {
-            let Some(entry) = issues::catalog().iter().find(|e| e.id == row.id) else {
+            let Some(entry) = catalog.by_id(&row.id) else {
                 continue;
             };
             let Some(tab) = tab_defs.iter().find(|t| t.id == row.tab) else {
@@ -123,7 +124,7 @@ impl Tool for ListIssues {
                 .iter()
                 .map(|(k, v)| (k.as_str(), v.clone()))
                 .collect();
-            let texts = issues::texts(&entry.doc_key, lang, &param_refs);
+            let texts = catalog.texts(entry, lang, &param_refs);
 
             let mut query = ViewQuery::new(row.tab.as_str(), row.filter.as_str());
             query.columns = ColumnSelection::Named(vec!["Address".to_string()]);
@@ -137,7 +138,7 @@ impl Tool for ListIssues {
                 .collect();
             examples.push(json!({"id": row.id, "urls": urls}));
 
-            entries.push(json!({
+            let mut item = json!({
                 "id": row.id,
                 "name": format!("{}: {}", row.tab, label),
                 "type": row.issue_type.as_str(),
@@ -151,7 +152,12 @@ impl Tool for ListIssues {
                 "fix": texts.as_ref().map(|t| t.fix.as_str()),
                 "query": {"tool": "query_urls", "tab": row.tab, "filter": label},
                 "example_count": sample.rows.len(),
-            }));
+            });
+            // 08 AI-041: Kennzeichen nur an Issues aus KI-Antworten.
+            if let Some(detection) = entry.detection() {
+                item["detection"] = json!(detection);
+            }
+            entries.push(item);
         }
         let next_cursor = (end < rows.len()).then(|| paging::encode_cursor(&binding, end as u64));
 
@@ -159,7 +165,7 @@ impl Tool for ListIssues {
         let not_evaluated: Vec<Json> = counts
             .iter()
             .filter(|c| c.state != os_model::FilterState::Ready)
-            .filter(|c| issues::entry_for(&c.tab, &c.filter).is_some())
+            .filter(|c| catalog.entry_for(&c.tab, &c.filter).is_some())
             .map(|c| json!({"tab": c.tab, "filter": c.label, "state": c.state.as_str()}))
             .collect();
 

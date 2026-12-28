@@ -116,6 +116,28 @@ fn stored<T: serde::de::DeserializeOwned>(
         .and_then(|e| serde_json::from_slice(&e.data).ok()))
 }
 
+/// Counts of `tab` for a finished crawl, if `view_cache` holds them for exactly the current data version, analysis state,
+/// configuration and tab definition. A running or paused crawl has none.
+pub(crate) fn stored_counts(
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    tab: &TabDef,
+) -> Result<Option<Vec<FilterCount>>, ViewError> {
+    if matches!(
+        file.get_meta("state")?.as_deref(),
+        None | Some("Running" | "Paused")
+    ) {
+        return Ok(None);
+    }
+    let signature = tab_signature(tab, &signature_config(cfg));
+    stored(
+        file,
+        &format!("{TAB_KEY}{}", tab.id),
+        &signature,
+        &version(file)?,
+    )
+}
+
 /// Runs `f` on the memory entry of this file and data version, replacing an outdated entry.
 fn with_entry<R>(file: &CrawlFile, v: &Version, f: impl FnOnce(&mut Entry) -> R) -> R {
     let mut memory = memory().lock().unwrap_or_else(|e| e.into_inner());

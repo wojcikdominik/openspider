@@ -387,6 +387,21 @@ fn to_run_args(task: &Task, paths: &AppPaths, exports: &ExportPlan, export_dir: 
         args.send_evnxt = Some(evnxt.website.clone());
         args.accept_publish_warning = evnxt.accept_publish_warning;
     }
+    // AI-022: KI-Aufgaben nur mit der Einwilligung der Aufgabe.
+    if let Some(ai) = task.output.ai.as_ref().filter(|ai| ai.consent) {
+        let list = |items: &[String]| (!items.is_empty()).then(|| items.join(","));
+        args.ai_consent = true;
+        args.ai_tasks = list(&ai.tasks);
+        args.ai_questions = list(&ai.questions);
+        args.use_ai = ai.prompts;
+        args.use_embeddings = ai.embeddings;
+        args.api_budget = ai.api_budget.clone();
+        args.ai_budget = ai.ai_budget.clone();
+        args.ai_reuse_cache = ai.reuse_cache.clone();
+        args.ai_sample = ai.sample;
+        args.ai_sample_seed = ai.sample_seed;
+        args.ai_sample_by_segment = ai.sample_by_segment;
+    }
     let base = exports
         .dir
         .as_deref()
@@ -628,6 +643,11 @@ pub async fn run_in(
         rep.warn("another run of this task is active – writing to a timestamped folder instead of overwriting");
     }
     let args = to_run_args(&effective, &ctx.paths, &exports, &ctx.export_dir);
+    if task.output.ai.as_ref().is_some_and(|ai| !ai.consent) {
+        rep.warn(
+            "AI tasks skipped – the task has no consent to send page contents to AI providers",
+        );
+    }
     rep.phase("validate");
     let mut plan = match plan::build_for_task_with_clock(
         &args,
@@ -743,6 +763,18 @@ pub async fn run_in(
             again.set.clear();
             again.send_evnxt = None;
             again.accept_publish_warning = false;
+            // Nach Ablauf der Zeit beginnt kein neuer KI-Lauf.
+            again.ai_consent = false;
+            again.ai_tasks = None;
+            again.ai_questions = None;
+            again.use_ai = false;
+            again.use_embeddings = false;
+            again.api_budget = None;
+            again.ai_budget = None;
+            again.ai_reuse_cache = None;
+            again.ai_sample = None;
+            again.ai_sample_seed = None;
+            again.ai_sample_by_segment = false;
             if let Ok(second) = plan::build_for_task(&again, ctx.paths.clone(), &rep, exports.batch)
             {
                 let crawled = outcome.crawled;

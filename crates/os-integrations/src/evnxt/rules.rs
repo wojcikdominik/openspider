@@ -101,13 +101,12 @@ pub fn is_private_address(url: &str) -> bool {
     }
 }
 
-/// Grobe Schätzung der gepackten Größe („ca.“): Quelltext liegt schon komprimiert in der Datei, dazu Erfahrungswerte je URL
-/// und je Link. Maßgeblich ist die fertige Kopie.
+/// Grobe Schätzung der gepackten Größe („ca.“): Quelltext liegt schon komprimiert in der Datei, dazu ein Erfahrungswert je
+/// URL. Maßgeblich ist die fertige Kopie.
 pub fn estimated_bytes(facts: &UploadFacts) -> u64 {
     facts
         .source_bytes
         .saturating_add(facts.urls_total.saturating_mul(160))
-        .saturating_add(facts.links.saturating_mul(24))
 }
 
 /// Vergleichsform eines Hosts: klein, Punycode, ohne Port, ohne führendes `www.`. `address` ist eine Domain oder eine URL.
@@ -244,7 +243,6 @@ mod tests {
             with_login: false,
             file_bytes: 1000,
             source_bytes: 500,
-            links: 10,
         }
     }
 

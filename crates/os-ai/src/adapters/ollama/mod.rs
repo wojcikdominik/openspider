@@ -249,6 +249,8 @@ pub struct OllamaModel {
     pub family: Option<String>,
     pub parameter_size: Option<String>,
     pub quantization_level: Option<String>,
+    /// `capabilities` (z. B. `completion`, `embedding`); leer, wenn der Server sie nicht nennt.
+    pub capabilities: Vec<String>,
 }
 
 impl OllamaModel {
@@ -271,6 +273,14 @@ impl OllamaModel {
             family: text("family"),
             parameter_size: text("parameter_size"),
             quantization_level: text("quantization_level"),
+            capabilities: entry
+                .get("capabilities")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect(),
         })
     }
 }
@@ -489,6 +499,32 @@ impl OllamaAdapter {
         }
     }
 
+    /// Einträge der Modellwahl für ein Modell der Liste, je Endpunkt einer: Chat und Embeddings laufen bei Ollama über
+    /// verschiedene Pfade. Nennt der Server keine Fähigkeiten, gilt die Matrix aus AI-001 (Text und Embeddings); aus dem
+    /// Namen wird nichts abgeleitet.
+    pub fn choices(&self, listed: &OllamaModel) -> Vec<Model> {
+        let mut chat = self.to_model(&listed.name);
+        let says = |capability: &str| listed.capabilities.iter().any(|c| c == capability);
+        let labelled = !listed.capabilities.is_empty();
+        let embeds = if labelled {
+            says("embedding")
+        } else {
+            chat.capabilities.embeddings
+        };
+        let embedding = embeds.then(|| Model {
+            endpoint: EMBEDDINGS_ENDPOINT.into(),
+            capabilities: Capabilities {
+                embeddings: true,
+                local: true,
+                ..Capabilities::default()
+            },
+            ..chat.clone()
+        });
+        chat.capabilities.embeddings = embeds;
+        let chats = !embeds || !labelled || says("completion");
+        chats.then_some(chat).into_iter().chain(embedding).collect()
+    }
+
     /// Lädt die Modellliste (`GET /api/tags`) – ein Versuch, ohne Wiederholung (Verbinden nach INTEG-160).
     pub async fn list_models(&self) -> Result<Vec<OllamaModel>, AttemptFailure> {
         let response = self
@@ -604,6 +640,7 @@ impl OllamaAdapter {
     ) -> Result<AdapterReply, AttemptFailure> {
         let body = self.request_body(request, repair);
         let structured = request.response_schema.is_some();
+        crate::decisions::tester::probe::sent(&body);
         let started = Instant::now();
         let response = self
             .client
@@ -619,6 +656,7 @@ impl OllamaAdapter {
             .bytes()
             .await
             .map_err(|e| self.transport_failure(&e))?;
+        crate::decisions::tester::probe::reply(&bytes);
         let duration_ms = elapsed_ms(started);
         let parsed: Result<Value, _> = serde_json::from_slice(&bytes);
         if !status.is_success() {

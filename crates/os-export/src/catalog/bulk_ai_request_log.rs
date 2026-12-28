@@ -94,7 +94,12 @@ pub fn cells(row: &LoggedRequest) -> Vec<Value> {
     let d = &row.details;
     vec![
         Value::Text(r.timestamp.clone()),
-        Value::Int(r.run_id),
+        // 08 AI-042: Testläufe des Fragentesters heißen „Test“.
+        if row.test {
+            Value::Text(os_store::ai::runs::TEST_RUN.into())
+        } else {
+            Value::Int(r.run_id)
+        },
         Value::Text(r.task.clone()),
         Value::Text(r.provider.clone()),
         Value::Text(r.model.clone()),

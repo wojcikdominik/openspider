@@ -56,7 +56,9 @@ impl Access {
     ) -> Result<SessionCrawl, SessionError> {
         let service = app.ext::<SessionService>();
         let _guard = service.mutation.lock().await;
-        if service.quitting.load(std::sync::atomic::Ordering::SeqCst) || app.ops().running() > 0 {
+        if service.quitting.load(std::sync::atomic::Ordering::SeqCst)
+            || crate::session::control::busy_operations(app)
+        {
             return Err(SessionError::Busy("App is busy or shutting down".into()));
         }
         // Client and TLS-root setup is deep synchronous work: run it on a fresh blocking stack

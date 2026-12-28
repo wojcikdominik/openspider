@@ -704,7 +704,6 @@ fn website(w: &Website) -> EvnxtWebsiteDto {
 fn data_kind(kind: DataKind) -> EvnxtDataKind {
     match kind {
         DataKind::Pages => EvnxtDataKind::Pages,
-        DataKind::Links => EvnxtDataKind::Links,
         DataKind::Canonicals => EvnxtDataKind::Canonicals,
         DataKind::Sitemaps => EvnxtDataKind::Sitemaps,
         DataKind::RobotsFiles => EvnxtDataKind::RobotsFiles,

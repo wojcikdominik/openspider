@@ -4,12 +4,10 @@ use std::collections::BTreeSet;
 
 use os_ai::custom::EndpointExt;
 use os_ai::run::images::SharedImages;
-use os_ai::tasks::suggest::alt::{alt_images, AltImage};
+use os_ai::tasks::suggest::alt::alt_images;
+pub(super) use os_ai::tasks::suggest::scope::Images;
 
 use super::*;
-
-/// Je Bild-ID ein Eintrag.
-pub(super) type Images = BTreeMap<i64, AltImage>;
 
 /// Bilder der Crawl-Datei nach AI-026 und AI-073 (kein Abruf).
 pub(super) async fn read(
@@ -59,32 +57,6 @@ pub(super) async fn read_for(
     }
 }
 
-/// Bild-IDs des Geltungsbereichs (AI-070, AI-073): Standard = betroffene Bilder, „alle“ = alle Bilder nach AI-026.
-pub(super) fn scope_ids(
-    images: &Images,
-    scope: &Scope,
-    segment: SegmentFn<'_>,
-) -> Result<Vec<i64>, CmdError> {
-    let within = |ids: Vec<i64>| -> Vec<i64> {
-        let wanted: BTreeSet<i64> = ids.into_iter().collect();
-        images
-            .keys()
-            .copied()
-            .filter(|id| wanted.contains(id))
-            .collect()
-    };
-    Ok(match scope {
-        Scope::Default => images
-            .iter()
-            .filter(|(_, i)| i.affected)
-            .map(|(id, _)| *id)
-            .collect(),
-        Scope::All => images.keys().copied().collect(),
-        Scope::Selected { url_ids } => within(url_ids.clone()),
-        Scope::Segment { segment_id } => within(segment(*segment_id)?),
-    })
-}
-
 /// Belegter Bild-Token-Schätzwert des Modells aus der mitgelieferten Preistabelle (AI-010).
 pub(super) fn catalog_image_tokens(plan: &TaskPlan) -> Option<os_ai::catalog::ImageTokens> {
     let m = &plan.model_ref;
@@ -109,7 +81,8 @@ pub(super) fn languages(records: &[store::ElementRecord]) -> BTreeMap<i64, Optio
 /// Liegt die Einwilligung für Alt-Text-Vorschläge mit fremden Bildern beim Anbieter der Modellwahl vor (AI-018)?
 fn external_granted(app: &App, cfg: &CrawlConfig) -> Result<bool, CmdError> {
     let settings = app.settings_snapshot().ai_app;
-    let Some((plan, ..)) = element_plan(Element::Alt, cfg, &settings) else {
+    let Some((plan, ..)) = element_plan(Element::Alt, cfg, &settings, &known_plans(app, cfg))
+    else {
         return Ok(false);
     };
     let mut fields = Element::Alt.fields();

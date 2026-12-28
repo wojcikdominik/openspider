@@ -89,13 +89,17 @@ fn overview<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFutur
     })
 }
 pub(crate) fn issue_rows(
+    cfg: &os_model::CrawlConfig,
     counts: &[os_analyze::views::FilterCount],
     args: &IssuesArgs,
 ) -> Vec<IssueRow> {
     let search = args.search.as_deref().unwrap_or("").to_lowercase();
-    os_analyze::issues::issues_from_counts(counts)
+    let catalog = os_analyze::issues::Issues::new(cfg);
+    catalog
+        .from_counts(counts)
         .into_iter()
         .map(|r| IssueRow {
+            detection: catalog.detection(&r.id).map(str::to_string),
             id: format!("{}/{}", r.tab, r.filter),
             tab: r.tab,
             filter: r.filter,
@@ -129,7 +133,7 @@ fn issues<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<
             .filter(|c| super::ai_preview::shows_name(preview, &c.tab))
             .cloned()
             .collect();
-        to_json(&issue_rows(&counts, &args))
+        to_json(&issue_rows(&s.config, &counts, &args))
     })
 }
 
@@ -410,7 +414,8 @@ fn explain<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture
             .current(&ctx.window)
             .map(|s| s.config)
             .unwrap_or_default();
-        let entry = os_analyze::issues::catalog()
+        let catalog = os_analyze::issues::Issues::new(&cfg);
+        let entry = catalog
             .iter()
             .find(|e| {
                 e.id == args.issue_id
@@ -429,14 +434,18 @@ fn explain<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture
         } else {
             os_analyze::issues::Lang::En
         };
-        let text = os_analyze::issues::texts(&entry.doc_key, lang, &params)
+        let text = catalog
+            .texts(entry, lang, &params)
             .ok_or_else(|| CmdError::new(ErrorCode::NotFound, "err-issue-text-not-found"))?;
         to_json(&IssueText {
             what: text.what,
             why: text.why,
             fix: text.fix,
-            rule: Some(format!("{} / {}", entry.type_rule, entry.priority_rule)),
-            learn_more_url: Some(format!("docs/issues/{}.md", entry.doc_key)),
+            rule: (!entry.type_rule.is_empty() && !entry.priority_rule.is_empty())
+                .then(|| format!("{} / {}", entry.type_rule, entry.priority_rule)),
+            // Eigene Fragen haben keine Doku-Seite (08 AI-041).
+            learn_more_url: os_analyze::issues::entry_by_doc_key(&entry.doc_key)
+                .map(|e| format!("docs/issues/{}.md", e.doc_key)),
         })
     })
 }

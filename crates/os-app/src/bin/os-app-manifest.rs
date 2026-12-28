@@ -22,6 +22,13 @@ fn main() -> ExitCode {
             "--out" => out = args.next().map(PathBuf::from).unwrap_or(out),
             "--ts-dir" => ts_dir = args.next().map(PathBuf::from).unwrap_or(ts_dir),
             "--check" => check = true,
+            // SQL-Hilfsprozess für die Tests von „Frag den Crawl“ (08 AI-102): `cargo test -p os-app` baut kein `openspider`.
+            "--sql-worker" => {
+                return match os_store::readonly_sql::worker_main(Some(os_analyze::issues::hits)) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(_) => ExitCode::FAILURE,
+                }
+            }
             other => {
                 eprintln!("unbekanntes Argument {other:?}; erwartet: --out, --ts-dir, --check");
                 return ExitCode::from(2);

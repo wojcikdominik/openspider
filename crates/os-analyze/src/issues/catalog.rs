@@ -32,8 +32,8 @@ pub const PRIORITY_RULES: &[(&str, IssuePriority)] = &[
     ("P-L2", IssuePriority::Low),
 ];
 
-/// Erlaubte Anfänge einer `override_reason` (UI-063: u. a. `benchmark-parity`).
-pub const OVERRIDE_REASON_PREFIXES: &[&str] = &["benchmark-parity"];
+/// Erlaubte Anfänge einer `override_reason` (UI-063: u. a. `benchmark-parity`; 08 AI-041: `ymyl-impact`).
+pub const OVERRIDE_REASON_PREFIXES: &[&str] = &["benchmark-parity", "ymyl-impact"];
 
 /// Erlaubte Platzhalter in `text_params` und in den Texten.
 pub const ALLOWED_PLACEHOLDERS: &[&str] = &["max", "min", "unit", "threshold"];
@@ -79,6 +79,8 @@ struct RawEntry {
     #[serde(default)]
     override_reason: Option<String>,
     #[serde(default)]
+    requires: Vec<String>,
+    #[serde(default)]
     needs_crawl_analysis: bool,
     doc_key: String,
     #[serde(default)]
@@ -106,6 +108,7 @@ pub fn parse_catalog(src: &str) -> Result<Vec<CatalogEntry>, CatalogError> {
             type_rule: r.type_rule,
             priority_rule: r.priority_rule,
             override_reason: r.override_reason,
+            requires: r.requires,
             needs_crawl_analysis: r.needs_crawl_analysis,
             doc_key: r.doc_key,
             text_params: r.text_params.into_iter().collect(),
@@ -198,6 +201,12 @@ pub fn validate(entries: &[CatalogEntry]) -> Vec<CatalogProblem> {
                 "override_reason ohne Abweichung von den Regeln".into(),
             ),
             (None, false) => {}
+        }
+
+        for r in &e.requires {
+            if !super::ai::valid_requirement(r) {
+                add(&e.id, format!("unzulässige Voraussetzung {r:?}"));
+            }
         }
 
         for (placeholder, path) in &e.text_params {
@@ -510,6 +519,21 @@ pub fn prepared_entries(tabs: &[crate::defs::TabDef]) -> Result<Vec<CatalogEntry
             entries
                 .into_iter()
                 .filter(|e| !crate::tabs::prepared::is_unbuilt(tabs, &e.tab, &e.filter)),
+        );
+    }
+    Ok(out)
+}
+
+/// Die vorbereiteten Einträge mit Voraussetzung (`requires`, 08 AI-041): Ihr Filter hat erst mit aktiver Frage eine
+/// Auswertung, sie stehen deshalb nie im festen Katalog.
+pub(super) fn load_conditional() -> Result<Vec<CatalogEntry>, CatalogError> {
+    let mut out = Vec::new();
+    for f in PREPARED_FILES {
+        out.extend(
+            parse_catalog(f.catalog)
+                .map_err(|e| CatalogError::Parse(format!("prepared/{}.toml: {e}", f.module)))?
+                .into_iter()
+                .filter(|e| !e.requires.is_empty()),
         );
     }
     Ok(out)

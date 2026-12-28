@@ -30,9 +30,15 @@
 //! Batch in der Senke und der sich füllende Batch sind nie gleichzeitig offen. Mit 8 Threads:
 //! 8 + 1 024 + 4 000 = 5 032 Seiten je Abbruch (vor B3-QUEUE 8 + 256 + 4 000 = 4 264).
 //!
+//! Braucht ein Commit lange (langsame Platte), wächst nicht die Zahl, sondern das **Alter** des Ungeschriebenen. Deshalb
+//! beginnt kein neuer Abruf, solange eine Nachricht älter als [`UNWRITTEN_MAX_AGE`] ungeschrieben ist, und der Writer
+//! sammelt dann nicht weiter: Solange der Crawl vorankommt, ist alles bis 2 s vor einem harten Abbruch in der Datei
+//! (CRAWL-125); steht ein einzelner Commit länger, steht auch der Crawl.
+//!
 //! Ein Fehler der Senke wird gemerkt; danach verwirft der Thread weitere Batches (die Worker blockieren
 //! nicht) und meldet den Fehler bei `flush`/`finish`. Die Engine bricht den Crawl dann ab.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -71,6 +77,11 @@ pub const IN_FLIGHT_BYTES: u64 = 3 * BATCH_BYTES;
 pub const BATCH_MAX_WAIT: Duration = Duration::from_millis(100);
 /// Längste Wartezeit beim Sammeln eines Gruppen-Commits (Rückstau).
 pub const BATCH_MAX_WAIT_BACKLOG: Duration = Duration::from_millis(500);
+/// Höchstes Alter der ältesten ungeschriebenen Nachricht, bei dem noch neue Abrufe beginnen (CRAWL-125: alles bis 2 s
+/// vor einem harten Abbruch ist gespeichert). 500 ms unter der Zusage, für die Abrufe, die beim Schließen noch laufen.
+/// Greift erst, wenn Warten und Schreiben zusammen länger dauern, also Commits ab etwa 0,5 s; darunter bestimmen wie
+/// bisher Kanal und [`IN_FLIGHT_BYTES`] den Gegendruck.
+pub const UNWRITTEN_MAX_AGE: Duration = Duration::from_millis(1_500);
 /// Höchstzahl der Nachrichten je Seite im Kanal: die Discovery-Nachricht (neue URLs, Warteschlange) vor der
 /// Seite (`worker.rs`). Eine Obergrenze, kein Normalfall: Sind alle Ziele schon bekannt, entfällt die
 /// Discovery-Nachricht. Zu Crawlbeginn kommen fast zwei Nachrichten je Seite an, im eingeschwungenen Crawl
@@ -152,13 +163,40 @@ struct Shared {
 struct ByteBudget {
     bytes: AtomicU64,
     changed: tokio::sync::Notify,
+    /// Übergebene, noch nicht geschriebene Nachrichten: Zeitpunkt der Übergabe und laufende Nummer.
+    unwritten: Mutex<BTreeSet<(Instant, u64)>>,
+    next: AtomicU64,
 }
 pub(crate) struct Charge {
     budget: Arc<ByteBudget>,
     bytes: u64,
     writer_stage: Option<diag::StageGuard>,
+    /// Eintrag in [`ByteBudget::unwritten`], sobald die Nachricht dem Writer übergeben ist.
+    unwritten: Option<(Instant, u64)>,
 }
 impl ByteBudget {
+    fn unwritten(&self) -> std::sync::MutexGuard<'_, BTreeSet<(Instant, u64)>> {
+        self.unwritten.lock().unwrap_or_else(|p| p.into_inner())
+    }
+    /// Alter der ältesten ungeschriebenen Nachricht (0, wenn alles geschrieben ist).
+    fn oldest_age(&self) -> Duration {
+        self.unwritten()
+            .first()
+            .map_or(Duration::ZERO, |(at, _)| at.elapsed())
+    }
+    /// Wartet, solange die älteste ungeschriebene Nachricht zu alt ist. Nur ein Commit öffnet wieder, und jeder Commit
+    /// weckt über [`Charge`]; der Writer schreibt unabhängig von den Wartenden weiter.
+    async fn fresh(&self) {
+        loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if self.oldest_age() < UNWRITTEN_MAX_AGE {
+                return;
+            }
+            changed.await;
+        }
+    }
     fn charge(self: &Arc<Self>, bytes: u64) -> Charge {
         let total = self.bytes.fetch_add(bytes, Ordering::SeqCst) + bytes;
         diag::peak(&diag::STATS.mem_in_flight_bytes_max, total);
@@ -166,6 +204,7 @@ impl ByteBudget {
             budget: self.clone(),
             bytes,
             writer_stage: None,
+            unwritten: None,
         }
     }
     async fn ready(&self) {
@@ -199,6 +238,12 @@ impl Charge {
         self.bytes = bytes;
     }
     fn writer(mut self) -> Self {
+        let entry = (
+            Instant::now(),
+            self.budget.next.fetch_add(1, Ordering::Relaxed),
+        );
+        self.budget.unwritten().insert(entry);
+        self.unwritten = Some(entry);
         self.writer_stage = Some(diag::StageGuard::new(
             &diag::STATS.mem_writer_backlog_entries,
             &diag::STATS.mem_writer_backlog_bytes,
@@ -212,6 +257,9 @@ impl Charge {
 impl Drop for Charge {
     fn drop(&mut self) {
         self.budget.bytes.fetch_sub(self.bytes, Ordering::SeqCst);
+        if let Some(entry) = self.unwritten.take() {
+            self.budget.unwritten().remove(&entry);
+        }
         self.budget.changed.notify_waiters();
     }
 }
@@ -448,6 +496,12 @@ impl WriterSender {
         let at = Instant::now();
         self.shared.budget.ready().await;
         diag::add(&diag::STATS.byte_wait_ns, at);
+    }
+
+    /// Hält neue Abrufe zurück, solange Abgerufenes länger als [`UNWRITTEN_MAX_AGE`] ungeschrieben ist (CRAWL-125).
+    /// Nur vor neuer Arbeit aufrufen, nie in der Hauptschleife oder mit fertiger Seite; ohne Frontier-Sperre.
+    pub(crate) async fn wait_for_fresh(&self) {
+        self.shared.budget.fresh().await;
     }
 
     pub(crate) fn fetched_bytes(&self, bytes: u64) -> Charge {
@@ -820,7 +874,10 @@ fn writer_loop(
                     } else {
                         BATCH_MAX_WAIT
                     };
-                    let left = max_wait.saturating_sub(first.elapsed());
+                    // Der Kanal ist leer: Ist das Älteste schon zu alt, nicht weiter sammeln (CRAWL-125).
+                    let left = max_wait
+                        .saturating_sub(first.elapsed())
+                        .min(UNWRITTEN_MAX_AGE.saturating_sub(shared.budget.oldest_age()));
                     if left.is_zero() {
                         Next::Timeout
                     } else {
@@ -1067,6 +1124,40 @@ mod tests {
         }
         tx.flush().await.unwrap();
         assert_eq!(tx.shared.budget.bytes.load(Ordering::SeqCst), 0);
+        drop(tx);
+        assert_eq!(writer.finish().unwrap().pages, 1);
+    }
+
+    // Steht ein Commit, beginnt nach `UNWRITTEN_MAX_AGE` kein neuer Abruf; der Commit öffnet wieder.
+    // spec: CRAWL-125
+    #[tokio::test]
+    async fn no_new_fetch_starts_while_a_message_is_unwritten_for_too_long() {
+        use std::future::Future;
+        use std::task::{Context, Poll};
+        struct GatedSink(std::sync::mpsc::Receiver<()>);
+        impl CrawlSink for GatedSink {
+            fn write(&mut self, _: WriteBatch) -> Result<(), StoreError> {
+                self.0.recv().unwrap();
+                Ok(())
+            }
+            fn checkpoint(&mut self) -> Result<(), StoreError> {
+                Ok(())
+            }
+        }
+        let (release, block) = std::sync::mpsc::channel();
+        let writer = WriterThread::spawn(Box::new(GatedSink(block)));
+        let tx = writer.sender();
+        tx.wait_for_fresh().await;
+        tx.send(page_batch(1)).await.unwrap();
+        tokio::time::sleep(UNWRITTEN_MAX_AGE + Duration::from_millis(50)).await;
+        {
+            let mut fresh = std::pin::pin!(tx.wait_for_fresh());
+            let mut context = Context::from_waker(futures_util::task::noop_waker_ref());
+            assert_eq!(fresh.as_mut().poll(&mut context), Poll::Pending);
+            release.send(()).unwrap();
+            fresh.await;
+        }
+        assert_eq!(tx.shared.budget.oldest_age(), Duration::ZERO);
         drop(tx);
         assert_eq!(writer.finish().unwrap().pages, 1);
     }

@@ -199,7 +199,10 @@ fn read_occupancy(
     ))
 }
 
-fn immediate(conn: &Connection) -> Result<Transaction<'_>, StoreError> {
+/// Schreibtransaktion mit `BEGIN IMMEDIATE`. Pflicht für jede Transaktion, die erst liest und dann schreibt: Eine
+/// verzögerte bekäme beim Hochstufen sofort `SQLITE_BUSY`, solange eine andere Verbindung schreibt; der Busy-Timeout
+/// wirkt dort nicht.
+pub fn immediate(conn: &Connection) -> Result<Transaction<'_>, StoreError> {
     Ok(Transaction::new_unchecked(
         conn,
         TransactionBehavior::Immediate,

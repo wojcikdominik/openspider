@@ -175,6 +175,7 @@ pub fn content_with(
     html.push_str(
         "<table><tr><th>Issue / Filter</th><th>Type</th><th>Priority</th><th>URLs</th></tr>",
     );
+    let issues = crate::issues::Issues::new(&cfg);
     for tab in &tabs {
         if tab.id == super::super::CHANGE_DETECTION_TAB || tab.is_stub() {
             continue;
@@ -183,7 +184,7 @@ pub fn content_with(
             if filter.is_stub() {
                 continue;
             }
-            let Some(issue) = crate::issues::entry_for(tab.id, filter.id) else {
+            let Some(issue) = issues.entry_for(tab.id, filter.id) else {
                 continue;
             };
             let count = super::super::classify::filter_set(&tabs, file, &cfg, tab.id, filter.id)?

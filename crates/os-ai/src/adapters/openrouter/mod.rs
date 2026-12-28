@@ -305,7 +305,12 @@ impl OpenRouterModel {
         Model {
             provider: PROVIDER_ID.into(),
             id: self.id.clone(),
-            endpoint: ENDPOINT.into(),
+            endpoint: if self.embeddings() && !self.text() {
+                crate::embeddings::ENDPOINT
+            } else {
+                ENDPOINT
+            }
+            .into(),
             capabilities: self.capabilities(),
             capability_source: CapabilitySource::OpenRouterModels,
             reasoning_levels: self.reasoning_levels(),
@@ -515,6 +520,13 @@ impl OpenRouterAdapter {
             models: Mutex::new(None),
             reasoning_skipped: AtomicU64::new(0),
         }
+    }
+
+    /// Bereits geladene Modellliste dieses Kontos; der Adapter ruft sie dann nicht selbst ab.
+    pub fn with_models(self, models: &[OpenRouterModel]) -> Self {
+        *self.models.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some(models.iter().map(|m| (m.id.clone(), m.clone())).collect());
+        self
     }
 
     /// Begrenzung, an die der Adapter die Antwort-Header meldet (AI-017).
@@ -766,6 +778,7 @@ impl OpenRouterAdapter {
         }
         let body = self.request_body(request, repair);
         let structured = request.response_schema.is_some();
+        crate::decisions::tester::probe::sent(&body);
         let started = Instant::now();
         let response = self
             .headers(self.client.post(self.config.url("/chat/completions")))
@@ -780,6 +793,7 @@ impl OpenRouterAdapter {
             .bytes()
             .await
             .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+        crate::decisions::tester::probe::reply(&bytes);
         let duration_ms = elapsed_ms(started);
         let parsed: Result<Value, _> = serde_json::from_slice(&bytes);
         if !status.is_success() {

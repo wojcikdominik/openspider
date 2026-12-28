@@ -228,3 +228,37 @@ issue = true
 id = "AI Alt Text Suggestions"
 package = "M4-V02"
 kind = "live"
+
+# M4-D04 (AI-041): Issue-Filter mitgelieferter Fragen; angeboten nur bei aktiver Frage.
+[[prepared]]
+id = "AI Decisions"
+[[prepared.filters]]
+id = "Soft 404 / Placeholder (AI)"
+package = "M4-D04"
+kind = "live"
+issue = true
+[[prepared.filters]]
+id = "Title Not Matching Content (AI)"
+package = "M4-D04"
+kind = "live"
+issue = true
+[[prepared.filters]]
+id = "Meta Description Not Matching Content (AI)"
+package = "M4-D04"
+kind = "live"
+issue = true
+[[prepared.filters]]
+id = "Language Mismatch (AI)"
+package = "M4-D04"
+kind = "live"
+issue = true
+[[prepared.filters]]
+id = "Low Content Quality (AI)"
+package = "M4-D04"
+kind = "live"
+issue = true
+[[prepared.filters]]
+id = "YMYL With Low Content Quality (AI)"
+package = "M4-D04"
+kind = "live"
+issue = true

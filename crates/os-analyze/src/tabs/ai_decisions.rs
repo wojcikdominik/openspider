@@ -75,7 +75,7 @@ const WORST_PAIR: &str = ", (a.answer_json IS NULL), json_extract(a.answer_json,
 pub const DECIMALS: u8 = 4;
 
 /// Mitgelieferte Systemfragen (dieselben Dateien wie `os_ai::decisions::library::bundled`).
-const LIBRARY: [&str; 6] = [
+const LIBRARY: [&str; 10] = [
     include_str!(
         "../../../../resources/ai/questions/library/alt-text-describes-image.question.json"
     ),
@@ -86,6 +86,14 @@ const LIBRARY: [&str; 6] = [
     include_str!(
         "../../../../resources/ai/questions/library/meta-description-matches-content.question.json"
     ),
+    include_str!("../../../../resources/ai/questions/library/content-quality.question.json"),
+    include_str!(
+        "../../../../resources/ai/questions/library/language-matches-hreflang.question.json"
+    ),
+    include_str!(
+        "../../../../resources/ai/questions/library/language-matches-html-lang.question.json"
+    ),
+    include_str!("../../../../resources/ai/questions/library/ymyl.question.json"),
 ];
 
 /// Kennung der Systemfrage AI-056 (Filter [`ALT_TEXT_FILTER`]).
@@ -186,6 +194,53 @@ pub struct Question {
     pub stored_once: bool,
     /// Bildfrage: je Bild-URL eine Zeile je Alt-Text; maßgeblich ist das schlechteste Paar ([`Question::pick`]).
     pub image: bool,
+    /// Frage zur deklarierten Sprache der Seite (AI-057): Es gilt nur die Antwort zur aktuellen Angabe ([`Question::current`]).
+    pub language: Option<LanguageParam>,
+}
+
+/// Parameter einer Vorlage, der aus der deklarierten Sprache der Seite stammt.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LanguageParam {
+    /// Name des Parameters in `ai_answers.params_json`.
+    pub name: String,
+    pub source: LanguageSource,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LanguageSource {
+    /// `<html lang>` (`page_ai_inputs.html_lang`).
+    HtmlLang,
+    /// Selbstverweisende hreflang-Angabe.
+    HreflangSelf,
+}
+
+/// Sprachparameter einer Definition; `None` bei Fragen ohne Parameter und bei Vorlagen, die der Aufrufer selbst füllt.
+fn language_param(v: &Value) -> Option<LanguageParam> {
+    let [param] = v.get("params")?.as_array()?.as_slice() else {
+        return None;
+    };
+    let source = match param.get("source")?.as_str()? {
+        "html_lang" => LanguageSource::HtmlLang,
+        "hreflang_self" => LanguageSource::HreflangSelf,
+        _ => return None,
+    };
+    let name = param.get("name")?.as_str()?;
+    name.chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        .then(|| LanguageParam {
+            name: name.to_string(),
+            source,
+        })
+}
+
+/// Ohne gespeicherte hreflang-Angaben (Einstellung des Crawls) lässt sich die aktuelle Angabe nicht nachlesen.
+fn readable(mut q: Question, cfg: &CrawlConfig) -> Question {
+    if !cfg.spider.hreflang.store {
+        q.language = q
+            .language
+            .filter(|l| l.source != LanguageSource::HreflangSelf);
+    }
+    q
 }
 
 /// Zeichen einer Version, die unverändert im SQL stehen dürfen (SemVer).
@@ -196,7 +251,7 @@ fn plain(text: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
 }
 
-fn id_ok(id: &str) -> bool {
+pub(crate) fn id_ok(id: &str) -> bool {
     let mut chars = id.chars();
     chars.next().is_some_and(|c| c.is_ascii_lowercase())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
@@ -208,7 +263,9 @@ fn lit(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
 
-/// Liest eine Definition (Dateiform AI-030) als [`Question`]; `None` bei Bildfragen, Vorlagen und unlesbaren Einträgen.
+/// Liest eine Definition (Dateiform AI-030) als [`Question`]; `None` bei Bildfragen, Vorlagen
+/// mit Kandidaten (AI-082, mehrere Einträge je URL) und unlesbaren Einträgen. Vorlagen mit einem Wert der Seite (AI-057) haben
+/// je URL einen Eintrag und damit Spalten wie jede andere Frage.
 pub fn parse_definition(v: &Value, profile: Option<&QuestionThresholds>) -> Option<Question> {
     parse_subject(v, profile, "page")
 }
@@ -228,10 +285,10 @@ fn parse_subject(
     if v.get("subject").and_then(Value::as_str) != Some(subject) {
         return None;
     }
-    if v.get("params")
-        .and_then(Value::as_array)
-        .is_some_and(|p| !p.is_empty())
-    {
+    if v.get("params").and_then(Value::as_array).is_some_and(|p| {
+        p.iter()
+            .any(|p| p.get("type").and_then(Value::as_str) != Some("string"))
+    }) {
         return None;
     }
     let (kind, values) = match v.get("type")?.as_str()? {
@@ -264,14 +321,18 @@ fn parse_subject(
         stored_versions: Vec::new(),
         stored_once: false,
         image: subject == "image",
+        language: language_param(v),
     })
 }
 
-fn bundled() -> Vec<Value> {
-    LIBRARY
-        .iter()
-        .filter_map(|text| serde_json::from_str(text).ok())
-        .collect()
+fn bundled() -> &'static [Value] {
+    static BUNDLED: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    BUNDLED.get_or_init(|| {
+        LIBRARY
+            .iter()
+            .filter_map(|text| serde_json::from_str(text).ok())
+            .collect()
+    })
 }
 
 /// Kennungen der mitgelieferten Systemfragen (für den Gleichheitstest gegen `os_ai::decisions::library::bundled`).
@@ -309,11 +370,118 @@ fn active_subject(cfg: &CrawlConfig, subject: &str) -> Vec<Question> {
             .or_else(|| cfg.ai.questions.iter().find(by_id));
         if let Some(q) = def.and_then(|d| parse_subject(d, cfg.ai.thresholds.get(id), subject)) {
             if out.iter().all(|o| o.name != q.name) {
-                out.push(q);
+                out.push(readable(q, cfg));
             }
         }
     }
     out
+}
+
+/// Alle bekannten Fragen für Segmentregeln: aktive zuerst, dahinter die übrigen Systemfragen und eigenen Fragen. Eine
+/// Regel auf die Spalte einer abgewählten Frage bleibt damit gültig (08 AI-040).
+fn known(cfg: &CrawlConfig, file: Option<&os_store::CrawlFile>) -> Vec<Question> {
+    let mut out = active(cfg);
+    out.extend(active_images(cfg));
+    for def in bundled().iter().chain(&cfg.ai.questions) {
+        for subject in ["page", "image"] {
+            let id = def.get("id").and_then(Value::as_str).unwrap_or_default();
+            if let Some(q) = parse_subject(def, cfg.ai.thresholds.get(id), subject) {
+                if out.iter().all(|o| o.id != q.id && o.name != q.name) {
+                    out.push(readable(q, cfg));
+                }
+            }
+        }
+    }
+    match file {
+        Some(file) => with_versions(out, file),
+        None => out,
+    }
+}
+
+/// Spalten aller bekannten Fragen ([`known`]).
+pub(crate) fn known_columns(
+    cfg: &CrawlConfig,
+    file: Option<&os_store::CrawlFile>,
+) -> Vec<ColumnDef> {
+    known(cfg, file)
+        .iter()
+        .flat_map(|q| question_columns(q, false))
+        .collect()
+}
+
+/// Ergebnisspalten der Frage `id`, auch wenn sie nicht aktiv ist (Fragentester, 08 AI-042). Der Tester hält je Eintrag nur
+/// seine eigene Antwort; eine Probe hat keine gespeicherte Sprache, mit der sich vergleichen ließe.
+pub fn columns_of(cfg: &CrawlConfig, id: &str) -> Vec<ColumnDef> {
+    known(cfg, None)
+        .into_iter()
+        .find(|q| q.id == id)
+        .map(|q| {
+            question_columns(
+                &Question {
+                    language: None,
+                    ..q
+                },
+                false,
+            )
+        })
+        .unwrap_or_default()
+}
+
+/// Werte der Ergebnisspalten (AI-036) der Frage `id` für einen Eintrag aus den Antworttabellen der Verbindung
+/// (Fragentester, 08 AI-042). Eine eingefügte Probe (Kennung 0) hat keine Zeile in `urls`.
+pub fn answer_values(
+    conn: &os_store::ai::cache::Connection,
+    cfg: &CrawlConfig,
+    id: &str,
+    url_id: i64,
+) -> Result<Vec<(&'static str, Value)>, os_store::StoreError> {
+    use rusqlite::types::ValueRef;
+    let mut out = Vec::new();
+    for column in columns_of(cfg, id) {
+        let crate::defs::ColumnSql::Expr(expr) = column.sql else {
+            continue;
+        };
+        // Die Spalten einer Frage lesen von der URL nur die Kennung.
+        let sql = format!("SELECT {expr} FROM (SELECT ?1 AS id) u");
+        let value = conn.query_row(&sql, [url_id], |r| {
+            Ok(match r.get_ref(0)? {
+                ValueRef::Null | ValueRef::Blob(_) => Value::Null,
+                ValueRef::Integer(v) if column.kind == ColumnKind::Bool => Value::from(v != 0),
+                ValueRef::Integer(v) => Value::from(v),
+                ValueRef::Real(v) => Value::from(v),
+                ValueRef::Text(t) => Value::from(String::from_utf8_lossy(t)),
+            })
+        })?;
+        out.push((column.key, value));
+    }
+    Ok(out)
+}
+
+/// Kennung der Frage, zu der die KI-Spalte `column` gehört.
+pub(crate) fn question_of_column(cfg: &CrawlConfig, column: &str) -> Option<String> {
+    known(cfg, None)
+        .into_iter()
+        .find(|q| {
+            question_columns(q, false)
+                .iter()
+                .any(|c| c.key.eq_ignore_ascii_case(column))
+        })
+        .map(|q| q.id)
+}
+
+/// SQL über `u`: Stand der Frage für die URL – 0 beantwortet (auch `Refusal`, Fehler, übersprungen), 1 ohne Eintrag,
+/// 2 offen (`Pending …`). Grundlage für „ausstehend“ in Segmentregeln (08 AI-040).
+pub(crate) fn answer_state_sql(
+    cfg: &CrawlConfig,
+    file: &os_store::CrawlFile,
+    id: &str,
+) -> Option<String> {
+    known(cfg, Some(file)).iter().find(|q| q.id == id).map(|q| {
+        format!(
+            "COALESCE({}, 1)",
+            q.pick("CASE WHEN a.status LIKE 'Pending%' THEN 2 ELSE 0 END")
+        )
+    })
 }
 
 fn semver_key(v: &str) -> Vec<u64> {
@@ -372,6 +540,29 @@ impl Question {
         )
     }
 
+    /// SQL-Bedingung über `ai_answers a`: Der Eintrag gehört zur aktuell deklarierten Sprache der Seite (AI-057, Nachtrag
+    /// 27.12.2026); nach einem Sprachwechsel ist die Seite damit offen, bis es die neue Antwort gibt. Ohne deklarierte
+    /// Sprache gilt der Eintrag ohne Code. Ohne gespeicherte KI-Eingaben ist `<html lang>` hier unbekannt; dann gilt jeder
+    /// Eintrag, und der nächste KI-Lauf entfernt den alten. `None` bei allen anderen Fragen.
+    pub fn current(&self) -> Option<String> {
+        let language = self.language.as_ref()?;
+        let code = format!(
+            "COALESCE(json_extract(a.params_json, '$.{}'), '')",
+            language.name
+        );
+        Some(match language.source {
+            LanguageSource::HtmlLang => format!(
+                "{code} = COALESCE((SELECT COALESCE(os_declared_language(i.html_lang), '') FROM page_ai_inputs i \
+                 WHERE i.url_id = a.url_id), {code})"
+            ),
+            LanguageSource::HreflangSelf => format!(
+                "{code} = COALESCE((SELECT os_declared_language(h.code_raw) FROM hreflang h WHERE h.url_id = a.url_id \
+                 AND (h.target_id = h.url_id OR h.url = (SELECT s.address FROM urls s WHERE s.id = h.url_id)) \
+                 AND os_declared_language(h.code_raw) IS NOT NULL ORDER BY h.source, h.position LIMIT 1), '')"
+            ),
+        })
+    }
+
     /// SQL des Werts `expr` der maßgeblichen Zeile dieser Frage für die URL `u`.
     ///
     /// Liegt in der Crawl-Datei genau eine Version der Frage (`ai_questions`), ist sie die maßgebliche: Jede Zeile in
@@ -380,18 +571,21 @@ impl Question {
     /// Zeilen der URL nach Version zu sortieren (fix-ai037-zeitbudget; Ergebnis gleich). Mit mehreren Versionen oder ohne
     /// Datei gilt die Reihenfolge aus [`Question::rank`].
     pub fn pick(&self, expr: &str) -> String {
+        let current = self
+            .current()
+            .map_or_else(String::new, |c| format!(" AND {c}"));
         if let [only] = self.stored_versions.as_slice() {
             if self.stored_once && !self.image {
                 return format!(
                     "(SELECT {expr} FROM ai_answers a WHERE a.url_id = u.id AND a.question_id = {} \
-                     AND a.question_version = {} ORDER BY a.params_hash LIMIT 1)",
+                     AND a.question_version = {}{current} ORDER BY a.params_hash LIMIT 1)",
                     lit(&self.id),
                     lit(only)
                 );
             }
         }
         format!(
-            "(SELECT {expr} FROM ai_answers a WHERE a.url_id = u.id AND a.question_id = {} ORDER BY {} LIMIT 1)",
+            "(SELECT {expr} FROM ai_answers a WHERE a.url_id = u.id AND a.question_id = {}{current} ORDER BY {} LIMIT 1)",
             lit(&self.id),
             self.rank()
         )
@@ -634,6 +828,87 @@ pub fn question_filters(q: &Question) -> Vec<FilterDef> {
     out
 }
 
+/// Issue-Filter mitgelieferter Fragen im Tab „AI Decisions“ (AI-041), in der Reihenfolge der Spec.
+pub const ISSUE_FILTERS: [&str; 6] = [
+    "Soft 404 / Placeholder (AI)",
+    "Title Not Matching Content (AI)",
+    "Meta Description Not Matching Content (AI)",
+    "Language Mismatch (AI)",
+    "Low Content Quality (AI)",
+    "YMYL With Low Content Quality (AI)",
+];
+
+/// Bietet das Register den Issue-Filter `id` mit dieser Konfiguration an? Ohne aktive Frage kennt ihn kein Ausgabeweg
+/// (AI-041; `tabs::prepared` führt ihn nur als vorbereitet).
+pub(crate) fn offers_issue_filter(cfg: &CrawlConfig, id: &str) -> bool {
+    if id == ALT_TEXT_FILTER {
+        active_images(cfg).iter().any(|q| q.id == ALT_TEXT_MATCHES)
+    } else {
+        issue_filters(&active(cfg)).iter().any(|f| f.id == id)
+    }
+}
+
+/// Bedingung eines Issue-Filters über die aktiven Systemfragen; `None`, wenn eine nötige Frage nicht aktiv ist.
+fn issue_predicate(id: &str, questions: &[Question]) -> Option<String> {
+    let find = |id: &str| questions.iter().find(|q| q.id == id);
+    let answer = |id: &str, value: bool| {
+        find(id).map(|q| {
+            q.holds(&format!(
+                "{OK} AND json_extract(a.answer_json, '$.probability') {} {}",
+                if value { ">=" } else { "<" },
+                q.thresholds.true_at
+            ))
+        })
+    };
+    let low_quality = || {
+        let q = find("content-quality")?;
+        let below = q.thresholds.below?;
+        Some(q.holds(&format!(
+            "{OK} AND json_extract(a.answer_json, '$.score') < {below}"
+        )))
+    };
+    match id {
+        "Soft 404 / Placeholder (AI)" => answer(SOFT_404, true),
+        "Title Not Matching Content (AI)" => answer("title-matches-content", false),
+        "Meta Description Not Matching Content (AI)" => {
+            answer("meta-description-matches-content", false)
+        }
+        "Language Mismatch (AI)" => {
+            let parts: Vec<String> = ["language-matches-html-lang", "language-matches-hreflang"]
+                .iter()
+                .filter_map(|id| answer(id, false))
+                .map(|sql| format!("({sql})"))
+                .collect();
+            (!parts.is_empty()).then(|| parts.join(" OR "))
+        }
+        "Low Content Quality (AI)" => low_quality(),
+        "YMYL With Low Content Quality (AI)" => Some(format!(
+            "({}) AND ({})",
+            answer("ymyl", true)?,
+            low_quality()?
+        )),
+        _ => None,
+    }
+}
+
+/// Issue-Filter der aktiven Systemfragen. Eine eigene Frage mit der `id` einer Systemfrage, die es (noch) nicht gibt, zählt
+/// nicht.
+fn issue_filters(questions: &[Question]) -> Vec<FilterDef> {
+    let system: Vec<Question> = questions
+        .iter()
+        .filter(|q| {
+            bundled()
+                .iter()
+                .any(|v| v.get("id").and_then(Value::as_str) == Some(q.id.as_str()))
+        })
+        .cloned()
+        .collect();
+    ISSUE_FILTERS
+        .iter()
+        .filter_map(|id| Some(filter(id, &issue_predicate(id, &system)?)))
+        .collect()
+}
+
 /// Bedingung „mindestens eine aktive Frage erfüllt `cond`“; ohne bekannte Fragen (Tab ohne Konfiguration) über alle
 /// gespeicherten Einträge der URL.
 fn any(questions: &[Question], cond: &str) -> String {
@@ -700,12 +975,14 @@ impl ColumnSource for Source {
     fn filters(&self, cfg: &CrawlConfig) -> Vec<FilterDef> {
         let questions = active(cfg);
         let mut out = shared_filters(&questions);
+        out.extend(issue_filters(&questions));
         out.extend(questions.iter().flat_map(question_filters));
         out
     }
     fn file_filters(&self, cfg: &CrawlConfig, file: &os_store::CrawlFile) -> Vec<FilterDef> {
         let questions = active_for_file(cfg, file);
         let mut out = shared_filters(&questions);
+        out.extend(issue_filters(&questions));
         out.extend(questions.iter().flat_map(question_filters));
         out
     }

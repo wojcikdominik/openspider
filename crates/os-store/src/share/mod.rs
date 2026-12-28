@@ -47,7 +47,8 @@ pub const SCOPE: &str = "evnxt";
 /// oder Konfigurationsregel erhöht sie. 2: keine Inhalte fremder Hosts
 /// (robots.txt, Header außer der Länge, Quelltext, Inhaltsfelder, eigene Links und Canonicals).
 /// 3: Zugangsdaten in Antwort-Headern und robots.txt ersetzt. 4: auch bei gemischter Kodierung; Belege des Fallenwächters.
-pub const RULES_VERSION: u32 = 4;
+/// 5: ohne Linktabelle; Zugangsdaten in Linkzielen verweigern das Senden weiterhin.
+pub const RULES_VERSION: u32 = 5;
 
 /// Seitencache der Arbeitsverbindungen in KiB (negativ = KiB, wie `PRAGMA cache_size`).
 const CACHE_KIB: i64 = -65_536;
@@ -333,7 +334,7 @@ pub fn build_copy_with(
         }
         ctx.report(Phase::Clean, 0, None);
         let guard = conn.get_interrupt_handle();
-        ctx.interruptible(guard, || clean::clean(&conn, &work.cookies))?
+        ctx.interruptible(guard, || clean::clean(&conn, &work.cookies, &ctx))?
     };
 
     ctx.copy(Phase::Rebuild, &work.snapshot, &work.part)?;

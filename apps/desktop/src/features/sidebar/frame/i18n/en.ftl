@@ -52,6 +52,7 @@ sidebar-reanalyze = Analyze again
 sidebar-copy = Copy
 sidebar-export = Export table
 sidebar-segments = Segments
+sidebar-detection-ai = This issue is based on answers from an AI model.
 sidebar-no-crawl = Open a crawl to see its summary.
 sidebar-loading = Loading…
 sidebar-retry = Retry

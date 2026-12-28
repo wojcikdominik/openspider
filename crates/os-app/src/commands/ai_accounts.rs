@@ -48,7 +48,7 @@ use crate::{App, CallCtx};
 /// Bezeichnung der Operation von `ai.accountsTest`.
 pub const OP_LABEL: &str = "op-ai-accounts";
 /// Frist des Test-Requests (INTEG-001).
-pub const TEST_TIMEOUT: Duration = Duration::from_secs(30);
+pub const TEST_TIMEOUT: Duration = os_ai::run::LIST_TIMEOUT;
 /// Anbieter des Bereichs „KI“ in Anzeigereihenfolge (AI-009, Nachtrag 28.11.2026: Gemini ab 1.2).
 pub const PROVIDERS: [&str; 5] = ["anthropic", "openai", "openrouter", "ollama", "gemini"];
 /// Datei der Preisüberschreibungen im Einstellungsordner der App.
@@ -344,6 +344,12 @@ pub fn price_catalog(app: &App) -> Result<PriceCatalog, CmdError> {
     let table = PriceTable::load(&|k| std::env::var(k).ok())
         .map_err(|e| internal("ai pricing", e.to_string()))?;
     let mut catalog = PriceCatalog::new(table);
+    for (model, rates) in super::ai_settings::live_models(app).openrouter_rates() {
+        catalog.set_api_rates(
+            PriceKey::new("openrouter", &model, Endpoint::ChatCompletions),
+            rates,
+        );
+    }
     let live = accounts(app)
         .entries()
         .get("openrouter")
@@ -411,7 +417,12 @@ pub fn stale_price_used(app: &App, cfg: &os_model::CrawlConfig) -> StalePredicat
     let (Some(today), Ok(catalog), Ok(env)) = (
         today(app),
         price_catalog(app),
-        super::ai_run::run_env(app, cfg),
+        super::ai_models::estimate_env(app, cfg, |env| {
+            os_ai::catalog::TaskType::ALL
+                .into_iter()
+                .map(|t| os_ai::run::lists::task_need(env, t))
+                .collect()
+        }),
     ) else {
         return never;
     };
@@ -514,7 +525,7 @@ fn account_view(app: &App, provider: &str, entry: &Entry) -> AccountView {
         error: entry.error.clone(),
         key: key_view(&key_store(app), provider),
         model_count: (entry.state == AccountState::Connected)
-            .then(|| entry.models.as_ref().map(|m| m.len() as u64))
+            .then(|| entry.models.as_deref().map(model_count))
             .flatten(),
         balance: (entry.state == AccountState::Connected)
             .then(|| entry.balance.clone())
@@ -907,9 +918,10 @@ async fn run_test(app: &App, provider: &str, limit: Duration) -> Result<Tested, 
             .await?;
             Ok(Tested {
                 models: list
-                    .into_iter()
-                    .map(|m| LiveModel {
-                        model: a.to_model(&m.name),
+                    .iter()
+                    .flat_map(|m| a.choices(m))
+                    .map(|model| LiveModel {
+                        model,
                         name: None,
                         context: None,
                         max_output_tokens: None,
@@ -956,11 +968,21 @@ fn apply(app: &App, provider: &str, event: ConnEvent, update: impl FnOnce(&mut E
     }
 }
 
+/// Zahl der Modelle; ein Ollama-Modell steht je Endpunkt einmal in der Liste.
+fn model_count(models: &[LiveModel]) -> u64 {
+    let ids: std::collections::BTreeSet<_> = models.iter().map(|m| &m.model.id).collect();
+    ids.len() as u64
+}
+
 fn set_live(app: &App, provider: &str, models: Option<&[LiveModel]>) {
-    super::ai_settings::live_models(app).set(
+    let live = super::ai_settings::live_models(app);
+    let Some(models) = models else {
+        live.remove(provider);
+        return;
+    };
+    live.set(
         provider,
         models
-            .unwrap_or_default()
             .iter()
             .map(|m| AvailableModel {
                 model: m.model.clone(),

@@ -9,7 +9,7 @@ use roaring::RoaringBitmap;
 
 use crate::{error::ViewError, search::FilterSource, ColumnDef, ColumnKind};
 pub use live::{observe, Observer};
-pub use rules::{pending_conditions, validate, validate_file, Validation};
+pub use rules::{pending_conditions, pending_segments, validate, validate_file, Validation};
 pub use stats::{statistics, statistics_with_tabs, SegmentStats};
 
 #[derive(Debug, thiserror::Error)]
@@ -409,7 +409,22 @@ pub fn live_snapshot(file: &CrawlFile, since: u64) -> Result<Option<LiveSnapshot
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    let fingerprint = serde_json::to_string(&(analysis, api, cfg.segments)).expect("fingerprint");
+    // AI-040: Schwellwerte und Definitionen bestimmen die Werte der KI-Spalten und -Issues. Ohne aktive Fragen bleibt der
+    // Fingerabdruck wie bisher.
+    let fingerprint = if cfg.ai.active_questions.is_empty() {
+        serde_json::to_string(&(analysis, api, cfg.segments))
+    } else {
+        let ai = (
+            cfg.ai.enabled,
+            &cfg.ai.active_questions,
+            &cfg.ai.thresholds,
+            &cfg.ai.questions,
+            // AI-057: Ohne gespeicherte hreflang-Angaben gelten andere Antworten.
+            cfg.spider.hreflang.store,
+        );
+        serde_json::to_string(&(analysis, api, &cfg.segments, ai))
+    }
+    .expect("fingerprint");
     let sequence = file
         .get_meta("change_seq")?
         .and_then(|s| s.parse::<u64>().ok())

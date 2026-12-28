@@ -114,18 +114,24 @@ impl McpServer {
         self.exposed().map(|t| t.name()).collect()
     }
 
-    fn exposed(&self) -> impl Iterator<Item = &Arc<dyn Tool>> {
+    /// Bekannte Werkzeuge: ohne Schalter „KI“ gibt es die KI-Werkzeuge nicht (AGENT-030). Der Schalter wird bei jedem Aufruf
+    /// gelesen, ein Wechsel wirkt ohne Neustart.
+    fn known(&self) -> impl Iterator<Item = &Arc<dyn Tool>> {
+        let ai = (self.inner.ctx.ai_preview)().is_on();
         self.inner
             .tools
             .iter()
+            .filter(move |t| ai || !crate::tools::AI_TOOLS.contains(&t.name()))
+    }
+
+    fn exposed(&self) -> impl Iterator<Item = &Arc<dyn Tool>> {
+        self.known()
             .filter(|t| self.permissions().access(t.as_ref()) == Access::Allowed)
     }
 
     /// Local UI catalogue includes disabled tools so they can be enabled again.
     pub fn catalog(&self) -> Vec<(McpTool, ToolClass, bool)> {
-        self.inner
-            .tools
-            .iter()
+        self.known()
             .map(|t| {
                 (
                     describe(t.as_ref()),
@@ -185,7 +191,7 @@ impl McpServer {
     }
 
     async fn call_inner(&self, name: &str, args: Option<Map<String, Value>>) -> CallToolResult {
-        let Some(tool) = self.inner.tools.iter().find(|t| t.name() == name) else {
+        let Some(tool) = self.known().find(|t| t.name() == name) else {
             let available = self.exposed_tool_names().join(", ");
             return tool_error(format!(
                 "Unbekanntes Werkzeug \"{name}\". Verfügbare Werkzeuge: {available}."
@@ -320,7 +326,9 @@ fn tool_error(message: String) -> CallToolResult {
 
 fn tool_error_text(e: &ToolError) -> String {
     match e {
-        ToolError::InvalidArguments(_) | ToolError::NotFound(_) => e.to_string(),
+        ToolError::InvalidArguments(_) | ToolError::NotFound(_) | ToolError::ConsentRequired(_) => {
+            e.to_string()
+        }
         ToolError::Internal(_) => format!("{e}. Details stehen im Protokoll des Servers (stderr)."),
         ToolError::Busy(_) => {
             format!("{e} (retryable: call again with the same arguments in a few seconds)")
@@ -511,8 +519,9 @@ impl ServerHandler for McpServer {
                     .map_err(|e| ErrorData::internal_error(e.to_string(), None))?
                     .crawls;
                 crawls.sort_by_key(|c| (c.meta.started_at, c.meta.crawl_id.to_string()));
+                let ai_views = (self.inner.ctx.ai_preview)().is_on();
                 let latest = crawls.iter().rev().find_map(|crawl| {
-                    let schema = os_store::readonly_sql::schema(&crawl.path).ok()?;
+                    let schema = os_store::readonly_sql::schema(&crawl.path, ai_views).ok()?;
                     let indexes = os_store::readonly_sql::index_names(&crawl.path).ok()?;
                     let latest =
                         json!({"crawl_id":crawl.meta.crawl_id.to_string(), "schema":schema});
@@ -546,7 +555,9 @@ impl ServerHandler for McpServer {
         request: rmcp::model::GetPromptRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<rmcp::model::GetPromptResponse, ErrorData> {
-        crate::prompts::get(request).map(Into::into)
+        let tools = self.list();
+        let offered: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
+        crate::prompts::get(request, &offered).map(Into::into)
     }
 
     async fn list_prompts(
@@ -642,7 +653,7 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        let schema = os_store::readonly_sql::schema(&path).unwrap();
+        let schema = os_store::readonly_sql::schema(&path, true).unwrap();
         let indexes = os_store::readonly_sql::index_names(&path).unwrap();
         let text = bounded_schema(
             json!({"latest": {"crawl_id": "a", "schema": schema}, "omitted": indexes, "crawls": []}),
@@ -660,11 +671,19 @@ mod tests {
         let shown = names(&value["latest"]["schema"]["objects"]);
         let omitted = names(&value["omitted"]);
         assert_eq!(&shown[..2], ["urls", "crawl_meta"]);
-        for view in all.iter().filter(|n| n.starts_with("q_")) {
-            assert!(shown.contains(view), "{view}");
+        let live = os_store::read_api::LIVE_VIEWS.iter().map(|v| v.name);
+        let stored = all.iter().map(String::as_str);
+        for view in stored.filter(|n| n.starts_with("q_")).chain(live) {
+            assert!(shown.iter().any(|n| n == view), "{view}");
         }
         assert!(!shown.iter().any(|n| n.starts_with("dfs_")), "{shown:?}");
         let mut both: Vec<String> = shown.into_iter().chain(omitted).collect();
+        // Dazu genau die temporären Sichten der Abfrage-Schicht (08 AI-100), die nicht in der Datei stehen.
+        all.extend(
+            os_store::read_api::LIVE_VIEWS
+                .iter()
+                .map(|v| v.name.to_owned()),
+        );
         both.sort();
         all.sort();
         assert_eq!(both, all);

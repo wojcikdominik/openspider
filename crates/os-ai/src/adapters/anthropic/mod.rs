@@ -306,6 +306,13 @@ impl AnthropicAdapter {
         }
     }
 
+    /// Bereits geladene Modellliste dieses Kontos; der Adapter ruft sie dann nicht selbst ab.
+    pub fn with_models(self, models: &[AnthropicModel]) -> Self {
+        *self.models.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some(models.iter().map(|m| (m.id.clone(), m.clone())).collect());
+        self
+    }
+
     /// Meldet die Rate-Limit-Header jeder Antwort an `limiter` (AI-017, `Limiter::observe_headers`).
     pub fn with_limiter(mut self, limiter: Arc<Limiter>) -> Self {
         self.limiter = Some(limiter);
@@ -528,6 +535,7 @@ impl AnthropicAdapter {
             None
         };
         let body = self.request_body(request, repair, model.as_ref());
+        crate::decisions::tester::probe::sent(&body);
         let started = Instant::now();
         let builder = self.client.post(self.config.url("/v1/messages"));
         let response = self
@@ -543,6 +551,7 @@ impl AnthropicAdapter {
             .bytes()
             .await
             .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+        crate::decisions::tester::probe::reply(&bytes);
         let duration_ms = elapsed_ms(started);
         if !status.is_success() {
             let sent = body;

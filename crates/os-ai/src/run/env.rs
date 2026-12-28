@@ -334,11 +334,16 @@ impl PriceLookup for CustomPrices {
         if crate::custom::is_custom(provider) {
             return crate::custom::rates(&self.settings, provider, model);
         }
+        // Lokale Modelle kosten nichts; in der Preistabelle stehen sie nicht (AI-006).
+        if provider == crate::adapters::ollama::PROVIDER_ID {
+            return Some(crate::adapters::ollama::rates());
+        }
         self.inner.rates(provider, model, endpoint)
     }
 }
 
-/// Preisquelle mit der Preiswahl der eigenen Endpunkte (AI-010, Nachtrag 22.12.2026); für sie gilt `inner` nie.
+/// Preisquelle mit der Preiswahl der eigenen Endpunkte (AI-010, Nachtrag 22.12.2026) und Kosten 0 für Ollama (AI-006); für
+/// beide gilt `inner` nie.
 pub fn with_custom_prices(
     inner: Arc<dyn PriceLookup + Send + Sync>,
     settings: &AiAppSettings,
@@ -358,6 +363,8 @@ pub struct RunEnv {
     pub defaults: TaskDefaults,
     /// Einstellungen je Aufgabe aus dem Profil (`ai.tasks`).
     pub task_settings: BTreeMap<TaskType, TaskSettings>,
+    /// Mindestkonfidenz der lokalen Vorprüfung aus dem Profil (`ai.language_check`, AI-057); `None` = aus.
+    pub language_check: Option<f64>,
     pub policy: RoutingPolicy,
     pub limits: LimitsConfig,
     pub prices: Arc<dyn PriceLookup + Send + Sync>,
@@ -387,6 +394,19 @@ impl std::fmt::Debug for RunEnv {
 }
 
 impl RunEnv {
+    /// Adapter dieses Laufs mit den Modelllisten, die vor ihm geladen wurden ([`super::lists`]).
+    pub fn adapters(&self) -> AdapterSet {
+        let mut set = self.providers.adapters();
+        let lists = &self.defaults.loaded;
+        if let Some(models) = &lists.anthropic {
+            set.anthropic = set.anthropic.map(|a| a.with_models(models));
+        }
+        if let Some(models) = &lists.openrouter {
+            set.openrouter = set.openrouter.map(|a| a.with_models(models));
+        }
+        set
+    }
+
     /// Routing-Kontext (AI-035).
     pub fn routing(&self) -> RoutingContext<'_> {
         RoutingContext {
@@ -493,6 +513,7 @@ impl RunEnv {
             defaults: TaskDefaults::bundled().map_err(|e| e.to_string())?,
             task_settings: crate::catalog::choice::settings_from_profile(&config.ai.tasks)
                 .map_err(|e| e.to_string())?,
+            language_check: config.ai.language_check.active(),
             policy: RoutingPolicy::from_config(&config.ai.policy),
             prices: with_custom_prices(Arc::new(prices), settings),
             consent,

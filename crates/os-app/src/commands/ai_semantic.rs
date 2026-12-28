@@ -12,9 +12,9 @@ use futures_util::future::BoxFuture;
 use os_ai::catalog::TaskType;
 use os_ai::custom::EndpointExt;
 use os_ai::embeddings::run::{
-    address_changed, embed_query_blocking, estimate_embeddings, run_embeddings_blocking,
-    sent_fields, EmbeddingJob, EmbeddingJobError, EmbeddingOutcome, InputContext, QueryError,
-    Source,
+    address_changed, embed_query_blocking, estimate_embeddings, model_need,
+    run_embeddings_blocking, sent_fields, source_need, EmbeddingJob, EmbeddingJobError,
+    EmbeddingOutcome, InputContext, QueryError, Source,
 };
 use os_ai::run::JobConfirmation;
 use os_analyze::defs::ColumnKind;
@@ -150,7 +150,10 @@ fn estimate(
         let Some(s) = app.sessions().current(&ctx.window).filter(|s| s.writable) else {
             return Ok(Vec::new());
         };
-        let env = run_env(&app, &s.config).map_err(|e| internal("ai run env", e))?;
+        let env = super::ai_models::estimate_env(&app, &s.config, |env| {
+            model_need(env, &s.config).into_iter().collect()
+        })
+        .map_err(|e| internal("ai run env", e))?;
         let job = job(&s, &args, JobConfirmation::Unconfirmed);
         let row = tokio::task::spawn_blocking(move || estimate_embeddings(&env, &job))
             .await
@@ -170,7 +173,7 @@ struct RunArgs {
 }
 
 /// Schreibende KI-Aktion auf der Datei des Fensters: Schalter an, nicht unterbrochen, nicht fremd geführt, kein eigener Crawl.
-async fn writable_session(app: &App, ctx: &CallCtx) -> Result<SessionInfo, CmdError> {
+pub(super) async fn writable_session(app: &App, ctx: &CallCtx) -> Result<SessionInfo, CmdError> {
     preview_required(app)?;
     super::ai_run::ensure_registered(app);
     let s = session(app, ctx)?;
@@ -236,12 +239,18 @@ fn semantic_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cm
         } else {
             JobConfirmation::Unconfirmed
         };
-        let job = job(&s, &args.run, confirmation);
+        let mut job = job(&s, &args.run, confirmation);
         let app2 = app.clone();
         let handle = app.ops().spawn(OP_LABEL, true, move |token, _| {
             Box::pin(async move {
                 let abort_path = s.path.clone();
                 let cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
+                let needs: Vec<_> = model_need(&env, &job.config).into_iter().collect();
+                let prepared = super::ai_models::prepare(&app2, env, &needs, &s.path).await?;
+                if prepared.new_prices {
+                    job.confirmation = JobConfirmation::Unconfirmed;
+                }
+                let env = prepared.env;
                 let outcome =
                     tokio::task::spawn_blocking(move || run_embeddings_blocking(env, job))
                         .await
@@ -603,11 +612,19 @@ fn semantic_search<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a,
         let (source, scope) = found
             .ok_or_else(|| CmdError::new(ErrorCode::Unsupported, "err-embeddings-no-vectors"))?;
         let (scope, searchable) = scope.map_err(scope_error)?;
-        let env = run_env(app, &s.config).map_err(|e| internal("ai run env", e))?;
+        let mut env = run_env(app, &s.config).map_err(|e| internal("ai run env", e))?;
+        let mut confirmed = args.confirmed;
+        // Ohne aktuellen Vektor geht keine Anfrage hinaus, also auch kein Abruf der Modellliste (08 AI-011).
+        if searchable {
+            let prepared = super::ai_models::loader(app)
+                .prepare(env, &[source_need(&source)])
+                .await;
+            confirmed &= !prepared.new_prices;
+            env = prepared.env;
+        }
         let (path, config, set) = (s.path.clone(), (*s.config).clone(), source.clone());
         let query = args.query;
         let asked = query.trim().to_string();
-        let confirmed = args.confirmed;
         let found = tokio::task::spawn_blocking(move || {
             // Zuerst die Adresse: Sie ist der genauere Grund, warum kein Vektor aktuell ist.
             if !searchable {

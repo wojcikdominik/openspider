@@ -54,6 +54,8 @@ pub struct ToolContext {
     /// vom MCP-Server der App (`os-app`, Einstellungen der laufenden App); [`ToolContext::new`] setzt „an“ (alle Tabs,
     /// das Verhalten ohne Schalterquelle).
     pub ai_preview: Arc<dyn Fn() -> os_ai::PreviewSwitch + Send + Sync>,
+    /// Umgebung der KI-Werkzeuge in der App; `None` = STDIO ([`crate::ai_host::Standalone`]).
+    pub ai_host: Option<Arc<dyn crate::ai_host::AiHost>>,
 }
 
 impl std::fmt::Debug for ToolContext {
@@ -94,6 +96,7 @@ impl ToolContext {
             sql_worker: None,
             api_environment: None,
             ai_preview: Arc::new(|| os_ai::PreviewSwitch::ON),
+            ai_host: None,
         }
     }
 
@@ -135,6 +138,9 @@ pub enum ToolError {
     /// Interner Fehler (Datei, Datenbank).
     #[error("interner Fehler: {0}")]
     Internal(String),
+    /// Es fehlt die Einwilligung in den Datenfluss (AI-018); erteilen kann sie nur der Nutzer.
+    #[error("consent required: {0}")]
+    ConsentRequired(String),
     /// Vorübergehend belegt (Fehlercode `busy`, wiederholbar, AGENT-020): z. B. ein Crawl hält gerade an oder die App
     /// führt eine andere Operation aus. Ein späterer Aufruf mit denselben Argumenten kann gelingen.
     #[error("busy: {0}")]
@@ -148,6 +154,7 @@ impl ToolError {
             ToolError::InvalidArguments(_) => "invalid_arguments",
             ToolError::NotFound(_) => "not_found",
             ToolError::Internal(_) => "internal",
+            ToolError::ConsentRequired(_) => "consent_required",
             ToolError::Busy(_) => "busy",
         }
     }
@@ -172,8 +179,8 @@ pub trait Tool: Send + Sync {
     ) -> Option<Result<rmcp::model::CallToolResult, ToolError>> {
         None
     }
-    /// Ob das Werkzeug gebaut ist und angeboten wird (AGENT-042, PLUGIN-N1). Platzhalter (heute die vier
-    /// KI-Werkzeuge bis M4-C02) liefern `false`: Sie bleiben registriert ([`crate::tools::all`]), erscheinen aber in
+    /// Ob das Werkzeug gebaut ist und angeboten wird (AGENT-042, PLUGIN-N1). Platzhalter liefern
+    /// `false`: Sie bleiben registriert ([`crate::tools::all`]), erscheinen aber in
     /// keiner Schalterstellung in `tools/list` und sind nicht aufrufbar (Antwort wie bei einem unbekannten Namen).
     /// Ein fertig gebautes Werkzeug wird hier eingeschaltet.
     fn available(&self) -> bool {

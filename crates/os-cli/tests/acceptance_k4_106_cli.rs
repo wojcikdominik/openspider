@@ -20,13 +20,9 @@ use std::process::Command;
 
 /// Katalognamen der ausgeblendeten Bulk-Exporte und Berichte (Kennung im Katalog nachgeschlagen).
 const HIDDEN_BULK: [&str; 2] = ["AI:All Generated Images", "AI:All Generated Audio"];
-/// Seit 1.2 gebaut (INTEG-174, OUT-069): bei Schalter an gelistet, bei Schalter aus nicht.
-const BUILT_SINCE_1_2: [&str; 3] = ["AI:Embeddings", "AI:All", "AI:Errors"];
-const HIDDEN_REPORTS: [&str; 3] = [
-    "AI:Action Plan",
-    "AI:AI Crawler Accessibility",
-    "AI:AI Search Readiness",
-];
+/// Seit 1.2 gebaut (INTEG-174, OUT-069, OUT-194): bei Schalter an gelistet, bei Schalter aus nicht.
+const BUILT_SINCE_1_2: [&str; 4] = ["AI:Embeddings", "AI:All", "AI:Errors", "AI:Action Plan"];
+const HIDDEN_REPORTS: [&str; 2] = ["AI:AI Crawler Accessibility", "AI:AI Search Readiness"];
 /// Die neun Filter von „AI Search“ ohne Auswertung in 1.1 (AI-122, AI-125, AI-126).
 const HIDDEN_SEARCH_FILTERS: [&str; 9] = [
     "Blocked For AI Search Bots",
@@ -131,10 +127,8 @@ fn is_hidden_export(name: &str) -> bool {
         || [
             "generated image",
             "generated audio",
-            "action plan",
             "crawler accessibility",
             "search readiness",
-            "maßnahmenplan",
             "zugänglichkeit",
         ]
         .iter()
@@ -226,11 +220,15 @@ fn files_in(dir: &Path) -> Vec<PathBuf> {
 // spec: UI-004 [M4]
 // spec: AI-022 [M4]
 // acceptance: independent
+// Seit 1.2 (Nachtrag 02.12.2026) nennt die Hilfe mit Schalter an die KI-Optionen; die Prüfung gilt für den Schalter aus,
+// die Marken für beide Stellungen.
 // `openspider --help`: keine Überschrift „KI“/„AI“, keine KI-Option aus AI-022/AI-023, keine Marke `STUB` und keine
 // Meilenstein- oder Paketkennung (`M4-…`, `M3-…`, `K4-…`).
 #[test]
 fn general_help_has_no_ai_heading_no_ai_option_and_no_stub_marks() {
     let iso = Iso::new();
+    let on = iso.run(&["--help"]);
+    iso.switch_off();
     let run = iso.run(&["--help"]);
     assert_eq!(run.code, 0, "{}", run.dump());
     let text = &run.stdout;
@@ -250,6 +248,7 @@ fn general_help_has_no_ai_heading_no_ai_option_and_no_stub_marks() {
     }
     let marks: Vec<String> = text
         .lines()
+        .chain(on.stdout.lines())
         .filter(|l| {
             l.contains("STUB")
                 || ["M1-", "M2-", "M3-", "M4-", "M5-", "K4-"]
@@ -276,7 +275,6 @@ fn help_texts_name_no_internal_identifier() {
         for line in internal_ids(&run.stdout) {
             found.push(format!("{args:?}: {}", line.trim()));
         }
-        assert_eq!(ai_headings(&run.stdout), Vec::<String>::new(), "{args:?}");
     }
     assert!(
         found.is_empty(),
@@ -289,19 +287,22 @@ fn help_texts_name_no_internal_identifier() {
 // spec: AI-022 [M4]
 // spec: OUT-203
 // acceptance: independent
+// Seit 1.2 (Nachtrag 02.12.2026) sind die Optionen gebaut; ausgeblendet und abgelehnt sind sie nur mit Schalter aus, mit
+// einem Hinweis auf den Schalter statt „noch nicht unterstützt“.
 // Jede ausgeblendete KI-Option wird weiter erkannt (keine „unbekannte Option“, kein Vorschlag) und mit der bisherigen
 // Meldung „… wird in dieser Version noch nicht unterstützt“ abgelehnt (Exit 2, vor jedem Netzzugriff); ebenso
 // `--ai-consent x` (Kriterium 2): erkannt, abgelehnt, nicht als unbekannte Option.
 #[test]
 fn hidden_ai_options_are_recognised_and_rejected_with_the_previous_message() {
     let iso = Iso::new();
+    iso.switch_off();
     for (opt, value) in AI_OPTIONS {
         let mut args = vec!["--crawl", "http://k4106.invalid/", "--headless", opt];
         args.extend(value);
         let run = iso.run(&args);
         assert_eq!(run.code, 2, "{opt}: {}", run.dump());
         assert!(
-            run.stderr.contains(opt) && run.stderr.contains("noch nicht unterstützt"),
+            run.stderr.contains(opt) && run.stderr.contains("ausgeschaltet"),
             "{opt}: Meldung {}",
             run.dump()
         );

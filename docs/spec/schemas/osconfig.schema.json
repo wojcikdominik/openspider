@@ -99,6 +99,14 @@
           },
           "description": "Bilder für KI-Läufe (08 AI-026)."
         },
+        "language_check": {
+          "$ref": "#/$defs/LanguageCheck",
+          "default": {
+            "enabled": true,
+            "min_confidence": 0.95
+          },
+          "description": "„Lokale Vorprüfung“ der Seitensprache (08 AI-057)."
+        },
         "policy": {
           "$ref": "#/$defs/AiPolicy",
           "default": "unrestricted"
@@ -108,11 +116,25 @@
           "items": true,
           "type": "array"
         },
+        "queries": {
+          "description": "Im Profil gespeicherte Abfragen von „Frag den Crawl“ (08 AI-105), auf jeden Crawl anwendbar. Leer wird nicht\ngeschrieben.",
+          "items": {
+            "$ref": "#/$defs/SavedQuery"
+          },
+          "type": "array"
+        },
         "questions": {
           "default": [],
           "description": "Definitions remain JSON documents (AI-030); validation belongs to M4-D01.",
           "items": true,
           "type": "array"
+        },
+        "routing": {
+          "additionalProperties": {
+            "$ref": "#/$defs/QuestionRouting"
+          },
+          "description": "Ausführung je Frage-`id` (08 AI-035, Dropdown „Ausführung“; M4-D06b): steht im Profil und nicht in der Fragendatei,\nweil Fragen geteilt und exportiert werden. Gilt auch für Systemfragen. Ohne Eintrag gilt „automatisch“; Einträge\nohne zugehörige aktive Frage bleiben ohne Wirkung. Leer wird nicht geschrieben.",
+          "type": "object"
         },
         "store_inputs": {
           "$ref": "#/$defs/DefaultOn",
@@ -2613,6 +2635,22 @@
       ],
       "type": "string"
     },
+    "LanguageCheck": {
+      "description": "„Lokale Vorprüfung“ (08 AI-057): Bestätigt der Sprachdetektor die deklarierte Sprache, wird kein Request gesendet.",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "min_confidence": {
+          "default": 0.95,
+          "description": "Mindestkonfidenz des Detektors, 0 bis 1.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
     "LastmodSource": {
       "enum": [
         "server",
@@ -3241,6 +3279,47 @@
       ],
       "type": "string"
     },
+    "QuestionRouting": {
+      "description": "Ausführung einer Frage im Profil (08 AI-035; M4-D06b).",
+      "properties": {
+        "mode": {
+          "$ref": "#/$defs/QuestionRoutingMode",
+          "default": "automatic"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelChoice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Modell X bei `structured-output`; sonst ohne Bedeutung."
+        }
+      },
+      "type": "object"
+    },
+    "QuestionRoutingMode": {
+      "description": "Wert des Dropdowns „Ausführung“ (08 AI-035).",
+      "oneOf": [
+        {
+          "const": "automatic",
+          "description": "„automatisch“.",
+          "type": "string"
+        },
+        {
+          "const": "decisions-api",
+          "description": "„immer Decisions API“.",
+          "type": "string"
+        },
+        {
+          "const": "structured-output",
+          "description": "„immer strukturierte Ausgabe mit Modell X“.",
+          "type": "string"
+        }
+      ]
+    },
     "QuestionThresholds": {
       "description": "Schwellwerte einer Frage im Profil (08 AI-037; M4-D02a). Jedes Feld ist optional; ein fehlendes Feld lässt den Wert\nder Definition bzw. den Standardwert gelten.",
       "properties": {
@@ -3507,6 +3586,23 @@
         "allow_all"
       ],
       "type": "string"
+    },
+    "SavedQuery": {
+      "description": "Eine im Profil gespeicherte Abfrage (08 AI-105); der Name ist innerhalb des Profils eindeutig.",
+      "properties": {
+        "name": {
+          "default": "",
+          "type": "string"
+        },
+        "question": {
+          "type": "string"
+        },
+        "sql": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "type": "object"
     },
     "ScopeConfig": {
       "description": "Bereich des Crawls und Include/Exclude (CRAWL-007/009/109/110).",
@@ -5002,6 +5098,10 @@
         "enabled": false,
         "images": {
           "include_external": false
+        },
+        "language_check": {
+          "enabled": true,
+          "min_confidence": 0.95
         },
         "policy": "unrestricted",
         "prompts": [],

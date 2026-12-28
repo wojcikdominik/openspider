@@ -41,10 +41,99 @@ fn columns(cfg: &CrawlConfig, file: Option<&CrawlFile>) -> Vec<ColumnDef> {
         None => crate::tabs::configured(cfg),
     };
     let mut seen = HashSet::new();
-    tabs.into_iter()
+    let mut out: Vec<ColumnDef> = tabs
+        .into_iter()
         .flat_map(|t| t.columns)
         .filter(|c| seen.insert(c.key))
-        .collect()
+        .collect();
+    // AI-040: Eine Regel auf die Spalte einer abgewählten Frage bleibt gültig (und ohne Antworten ausstehend).
+    let unknown = cfg
+        .segments
+        .list
+        .iter()
+        .flat_map(|s| &s.groups)
+        .flat_map(|g| &g.conditions)
+        .any(|c| !c.field.is_empty() && find(&out, &c.field).is_none());
+    if unknown {
+        out.extend(
+            crate::tabs::ai_decisions::known_columns(cfg, file)
+                .into_iter()
+                .filter(|c| seen.insert(c.key)),
+        );
+    }
+    out
+}
+/// Zur Spalte bzw. zum Issue der Bedingung gehörende Fragen (AI-040): je Element genügt eine der Alternativen.
+fn condition_questions(
+    cfg: &CrawlConfig,
+    columns: &[ColumnDef],
+    cond: &SegmentCondition,
+) -> Vec<Vec<String>> {
+    match cond.op {
+        SegmentOp::HasIssue | SegmentOp::HasNoIssue => crate::issues::Issues::new(cfg)
+            .by_id(&cond.value)
+            .map(|e| {
+                crate::issues::required_questions(e)
+                    .map(|ids| ids.into_iter().map(str::to_string).collect())
+                    .collect()
+            })
+            .unwrap_or_default(),
+        SegmentOp::InSegment | SegmentOp::InNoSegment => Vec::new(),
+        _ => find(columns, &cond.field)
+            .filter(|c| crate::tabs::ai_decisions::is_ai_column(c.definition))
+            .and_then(|c| crate::tabs::ai_decisions::question_of_column(cfg, c.definition.key))
+            .map(|id| vec![vec![id]])
+            .unwrap_or_default(),
+    }
+}
+/// URLs, für die eine Frage der Bedingung nicht beantwortet ist, und ob die Bedingung insgesamt aussteht (offene Einträge
+/// oder noch keine einzige Antwort). `None` ohne Bezug zu einer Frage.
+fn unanswered(
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    columns: &[ColumnDef],
+    cond: &SegmentCondition,
+) -> Result<Option<(RoaringBitmap, bool)>, SegmentError> {
+    let groups = condition_questions(cfg, columns, cond);
+    if groups.is_empty() {
+        return Ok(None);
+    }
+    // Die Statusspalte zeigt auch `Pending`; eine Regel darauf braucht nur den Eintrag.
+    let status_column = cond.field.to_ascii_lowercase().ends_with(" status");
+    let mut missing = RoaringBitmap::new();
+    let mut waiting = false;
+    for group in groups {
+        let mut all: Option<RoaringBitmap> = None;
+        let mut answered = false;
+        for id in group {
+            let Some(state) = crate::tabs::ai_decisions::answer_state_sql(cfg, file, &id) else {
+                continue;
+            };
+            let mut stmt = file.conn().prepare(&format!(
+                "SELECT u.id, ({state}) FROM {} WHERE u.is_internal=1",
+                crate::views::URLS_FROM
+            ))?;
+            let mut rows = stmt.query([])?;
+            let mut open = RoaringBitmap::new();
+            while let Some(row) = rows.next()? {
+                let state: i64 = row.get(1)?;
+                answered |= state == 0;
+                waiting |= state == 2;
+                if state == 1 || (state == 2 && !status_column) {
+                    open.insert(row.get(0)?);
+                }
+            }
+            all = Some(match all {
+                Some(other) => other & open,
+                None => open,
+            });
+        }
+        waiting |= !answered;
+        if let Some(open) = all {
+            missing |= open;
+        }
+    }
+    Ok(Some((missing, waiting)))
 }
 fn numeric(op: SegmentOp) -> bool {
     matches!(
@@ -146,7 +235,7 @@ fn validate_in(cfg: &CrawlConfig, columns: &[ColumnDef]) -> Vec<Validation> {
                     }
                     SegmentOp::InNoSegment => {}
                     SegmentOp::HasIssue | SegmentOp::HasNoIssue => {
-                        if !crate::issues::catalog().iter().any(|i| i.id == cond.value) {
+                        if crate::issues::Issues::new(cfg).by_id(&cond.value).is_none() {
                             errors.push(error(path.clone(), "unknown-issue"));
                         }
                     }
@@ -281,6 +370,19 @@ fn column_pending(
         _ => false,
     })
 }
+/// Namen der Segmente mit ausstehenden Bedingungen ([`pending_conditions`]).
+pub fn pending_segments(file: &CrawlFile, cfg: &CrawlConfig) -> Result<Vec<String>, SegmentError> {
+    let mut names: Vec<String> = pending_conditions(file, cfg)?
+        .iter()
+        .filter_map(|path| {
+            let index = path.strip_prefix("segments.")?.split('.').next()?;
+            let segment = cfg.segments.list.get(index.parse::<usize>().ok()?)?;
+            Some(segment.name.clone())
+        })
+        .collect();
+    names.dedup();
+    Ok(names)
+}
 pub fn pending_conditions(
     file: &CrawlFile,
     cfg: &CrawlConfig,
@@ -290,7 +392,9 @@ pub fn pending_conditions(
     for (s, segment) in cfg.segments.list.iter().enumerate() {
         for (g, group) in segment.groups.iter().enumerate() {
             for (c, cond) in group.conditions.iter().enumerate() {
-                if let Some(col) = find(&columns, &cond.field) {
+                if unanswered(file, cfg, &columns, cond)?.is_some_and(|(_, waiting)| waiting) {
+                    pending.push(format!("segments.{s}.groups.{g}.conditions.{c}"));
+                } else if let Some(col) = find(&columns, &cond.field) {
                     if column_pending(file, cfg, col.definition)? {
                         pending.push(format!("segments.{s}.groups.{g}.conditions.{c}"));
                     }
@@ -336,13 +440,21 @@ fn atom(
             return Ok((rest, false));
         }
         SegmentOp::HasIssue | SegmentOp::HasNoIssue => {
-            let entry = crate::issues::catalog()
-                .iter()
-                .find(|i| i.id == cond.value)
-                .expect("validated issue");
+            let issues = crate::issues::Issues::new(cfg);
+            let entry = issues.by_id(&cond.value).expect("validated issue");
             let tabs = crate::tabs::configured_for_file(cfg, file);
             let tab = tabs.iter().find(|t| t.id == entry.tab).expect("issue tab");
-            let label = crate::issues::filter_label(entry, &(tab.params)(cfg));
+            let label = issues.label(entry, &(tab.params)(cfg));
+            let open = unanswered(file, cfg, columns, cond)?;
+            // Issue einer abgewählten Frage: Das Register bietet den Filter nicht an.
+            if open.is_some()
+                && !tab
+                    .filters
+                    .iter()
+                    .any(|f| f.id.eq_ignore_ascii_case(&entry.filter))
+            {
+                return Ok((RoaringBitmap::new(), true));
+            }
             if crate::views::state_of_in(&tabs, file, cfg, &entry.tab, &label)?
                 != os_model::FilterState::Ready
             {
@@ -367,7 +479,11 @@ fn atom(
             if cond.op == SegmentOp::HasNoIssue {
                 bitmap = universe - &bitmap;
             }
-            return Ok((bitmap, false));
+            let waiting = open.is_some_and(|(missing, waiting)| {
+                bitmap -= missing;
+                waiting
+            });
+            return Ok((bitmap, waiting));
         }
         _ => {}
     }
@@ -376,6 +492,20 @@ fn atom(
     if pending {
         return Ok((RoaringBitmap::new(), true));
     }
+    // Wahrheitswerte stehen als 0/1 in der Abfrage; Regeln nennen sie wie die Oberfläche `true`/`false` (AI-040).
+    let normalized = (col.kind == ColumnKind::Bool
+        && matches!(cond.op, SegmentOp::Equals | SegmentOp::NotEquals))
+    .then(|| match cond.value.to_ascii_lowercase().as_str() {
+        "true" => Some("1"),
+        "false" => Some("0"),
+        _ => None,
+    })
+    .flatten()
+    .map(|value| SegmentCondition {
+        value: value.to_string(),
+        ..cond.clone()
+    });
+    let cond = normalized.as_ref().unwrap_or(cond);
     let sql = &col.sql;
     let list = col.list;
     let restriction = if universe.len() <= 8192 {
@@ -405,6 +535,11 @@ fn atom(
     let tab = tabs
         .iter()
         .find(|tab| tab.columns.iter().any(|c| c.key == col.definition.key))
+        // Spalte einer abgewählten Frage: kein Tab führt sie; sie braucht keine eigenen Parameter.
+        .or_else(|| {
+            tabs.iter()
+                .find(|tab| tab.id == crate::tabs::ai_decisions::ID)
+        })
         .expect("resolved column tab");
     let mut params = (tab.params)(cfg)
         .into_iter()
@@ -487,7 +622,11 @@ fn atom(
             bitmap.insert(row.get(0)?);
         }
     }
-    Ok((bitmap, false))
+    let waiting = unanswered(file, cfg, columns, cond)?.is_some_and(|(missing, waiting)| {
+        bitmap -= missing;
+        waiting
+    });
+    Ok((bitmap, waiting))
 }
 pub(super) fn evaluate(
     file: &CrawlFile,

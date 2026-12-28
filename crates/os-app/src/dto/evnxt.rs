@@ -121,15 +121,13 @@ pub struct EvnxtStatus {
 pub enum EvnxtDataKind {
     /// Seitendaten.
     Pages,
-    /// Links samt Ankertexten.
-    Links,
     /// Canonicals.
     Canonicals,
     /// Sitemaps.
     Sitemaps,
     /// robots.txt der Website.
     RobotsFiles,
-    /// Quelltext der Seiten.
+    /// Quelltext der Seiten, samt der Links darin.
     PageSource,
     /// Ausgewählte Antwort-Header.
     ResponseHeaders,

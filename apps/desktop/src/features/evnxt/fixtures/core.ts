@@ -23,7 +23,7 @@ export const CONNECTED: EvnxtStatus = {
 };
 export const CONSENT: EvnxtConsentStatus = {
   accountId: "7", contentVersion: 2, granted: true, ownConsentTasks: [],
-  dataKinds: ["pages", "links", "canonicals", "sitemaps", "robotsFiles", "pageSource", "responseHeaders", "configuration", "crawlFacts"],
+  dataKinds: ["pages", "canonicals", "sitemaps", "robotsFiles", "pageSource", "responseHeaders", "configuration", "crawlFacts"],
 };
 export const PREVIEW: EvnxtSendPreview = {
   crawlId: CRAWL, name: "Alpha", startUrl: "https://example.org/", finalUrl: null, startedAt: "2026-12-22T08:00:00Z", endedAt: "2026-12-22T08:30:00Z", urls: 1234, urlsCrawled: 1234,

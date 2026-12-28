@@ -24,6 +24,7 @@ use crate::error::StoreError;
 pub mod anchors;
 pub mod api;
 pub mod crawl_path;
+pub mod error_recheck;
 pub mod serp;
 pub mod structured_data;
 

@@ -1,8 +1,8 @@
 //! K4-19 (05 UI-004, Nachtrag 01.12.2026), viertes Kriterium: `openspider-mcp` ohne Oberfläche folgt derselben
 //! Einstellung und demselben Standard wie die App – Datenordner ohne `settings.toml` (neue Installation) und
 //! Einstellungsdatei einer 1.0.x-Installation ohne den Schlüssel → Schalter an; gespeichertes „aus“ → aus. Geprüft über
-//! den Prozess von außen (JSON-RPC über STDIO) an `list_catalog` (`kind: tabs`); `tools/list` enthält seit PLUGIN-N1
-//! die vier KI-Platzhalter in keiner Stellung.
+//! den Prozess von außen (JSON-RPC über STDIO) an `list_catalog` (`kind: tabs`); `tools/list` nennt die
+//! gebauten KI-Werkzeuge nur bei Schalter an (AGENT-030).
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
@@ -15,6 +15,13 @@ use serde_json::{json, Value};
 
 const BIN: &str = env!("CARGO_BIN_EXE_openspider-mcp");
 const WAIT: Duration = Duration::from_secs(60);
+/// Gebaute KI-Werkzeuge (AGENT-030).
+const BUILT_AI_TOOLS: [&str; 4] = [
+    "run_decisions",
+    "suggest_metadata",
+    "redirect_mapping",
+    "internal_link_suggestions",
+];
 const AI_TOOLS: [&str; 4] = [
     "run_decisions",
     "suggest_metadata",
@@ -109,12 +116,12 @@ fn openspider_mcp_follows_the_switch_default_and_a_stored_off() {
             std::fs::copy(fixture(file), home.path().join("settings.toml")).unwrap();
         }
         let answers = session(home.path());
-        // PLUGIN-N1 (K4-104): die vier KI-Platzhalter stehen in keiner Schalterstellung in `tools/list`.
         let names = tool_names(&answers[&2]);
         for tool in AI_TOOLS {
-            assert!(
-                !names.iter().any(|n| n == tool),
-                "{case}: Platzhalter {tool} in tools/list: {names:?}"
+            assert_eq!(
+                names.iter().any(|n| n == tool),
+                on && BUILT_AI_TOOLS.contains(&tool),
+                "{case}: {tool} in tools/list: {names:?}"
             );
         }
         let catalog = catalog_text(&answers[&3]);

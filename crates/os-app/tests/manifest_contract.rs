@@ -42,6 +42,8 @@ const CATALOG_4_4: &[&str] = &[
     "crawl.saveAs",
     "crawl.recrawl",
     "crawl.remove",
+    "crawl.errorRecheckPreview", // CRAWL-131, UI-114 (Nachtrag 27.12.2026)
+    "crawl.errorRecheck",
     "crawl.addUrls",
     "crawl.path",
     "analysis.start",
@@ -277,12 +279,29 @@ const CATALOG_M4: &[&str] = &[
     "ai.semanticStatus",
     "ai.semanticSelect",
     "ai.semanticSearch",
+    // M4-L01: interne Linkvorschläge (AI-090 bis AI-093).
+    "ai.linksPlan",
+    "ai.linksList",
+    "ai.linksSet",
+    "ai.linksReview",
+    // M4-R01: Redirect-Mapping (AI-080 bis AI-084).
+    "ai.redirectsPlan",
+    "ai.redirectsList",
+    "ai.redirectsSet",
+    "ai.redirectsCheck",
+    "ai.redirectsExport",
+    // M4-M01: Maßnahmenplan (AI-106, AI-107).
+    "ai.auditPlan",
+    "ai.auditGet",
+    "ai.auditExport",
     // M4-U02 (AI-015, Freigabe des Orchestrators 01.12.2026, F3 (a)): KI-Cache übernehmen und leeren.
     "ai.cacheImport",
     "ai.cacheClear",
     // M4-D06 (AI-030/AI-031, additiv): Fragenbibliothek und Fragen-Editor.
     "ai.questionsSave",
     "ai.questionsActivate",
+    // M4-D06b (AI-035, additiv): Ausführung je Frage, auch für Systemfragen.
+    "ai.questionsRouting",
     "ai.questionsCopy",
     "ai.questionsEditCopy",
     "ai.questionsDelete",
@@ -292,6 +311,15 @@ const CATALOG_M4: &[&str] = &[
     // M4-P02 (INTEG-162): Prüfung im Editor und Lauf der eigenen Prompts.
     "ai.promptsCheck",
     "ai.promptsRun",
+    // M4-B01 (AI-100 bis AI-105, additiv): „Frag den Crawl“.
+    "ai.askSchema",
+    "ai.askPlan",
+    "ai.askExecute",
+    "ai.askRows",
+    "ai.askFilter",
+    "ai.askQueries",
+    "ai.askSave",
+    "ai.askDelete",
 ];
 
 /// evnxt (12-evnxt.md, Abschnitt E, Zeile EV-04): Befehle zu CLOUD-001 bis 003, 010 bis 014, 017 und 018.
@@ -340,6 +368,7 @@ const LONG_RUNNING: &[&str] = &[
     "crawl.saveAs",
     "crawl.recrawl",
     "crawl.remove",
+    "crawl.errorRecheck",
     "crawl.addUrls",
     "analysis.start",
     "detail.sourceDiff",

@@ -1,6 +1,7 @@
 //! Nachweis an der fertigen Kopie (CLOUD-011): Struktur, Zugangsdaten in Adressen, bekannte Geheimnisse, Cookies der Website.
+//! Nur [`link_credentials`] läuft vorher auf dem Schnappschuss, weil `links` in der Kopie leer ist.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension};
@@ -8,7 +9,8 @@ use rusqlite::{Connection, OptionalExtension};
 use super::body::{self, MAX_BODY_BYTES};
 use super::clean::{
     foreign_content_sql, foreign_rows, meta_allowed, meta_cleared, table_names,
-    unlisted_header_sql, Origin, CLEARED_COLUMNS, REDACTED_COLUMNS, UNLISTED_FLAGS_SQL,
+    unlisted_header_sql, Origin, CLEARED_COLUMNS, INTERNAL_HOST_URLS, REDACTED_COLUMNS,
+    UNLISTED_FLAGS_SQL,
 };
 use super::needles::{Buffers, Builder, Needles, Tag};
 use super::userinfo;
@@ -32,12 +34,17 @@ const REDACTED: &str = "<redacted>";
 /// Spalten mit Adressen, soweit sie in der Kopie nicht ohnehin leer sind. Spalten, die ein Schema nicht hat, werden übergangen.
 const ADDRESS_COLUMNS: &[(&str, &[&str])] = &[
     ("urls", &["url", "address", "origin", "redirect_url"]),
-    ("links", &["target_raw"]),
     ("canonicals", &["raw", "resolved"]),
     ("sitemaps", &["url", "final_url"]),
     ("sitemap_entries", &["loc_raw"]),
     ("robots_files", &["origin", "robots_url"]),
 ];
+
+/// Spalten von `urls`, auf deren Adresse ein Link oder eine Weiterleitung zeigen kann.
+const LINK_TARGET_COLUMNS: &[&str] = &["url", "address", "origin"];
+
+/// Gleiche Reihenfolge auf Schnappschuss und Kopie, sonst fehlte zu einer der ersten Zeilen die verlinkende Seite.
+const URLS_ORDER: &str = "ORDER BY id";
 
 /// Liefert die Funde, die der Nutzer bestätigen muss (Cookies der Website, harmlose eigene Header); alles andere ist ein Fehler.
 pub(super) fn prove(
@@ -48,7 +55,7 @@ pub(super) fn prove(
 ) -> Result<Vec<Finding>, ShareError> {
     ctx.report(Phase::Verify, 0, None);
     structure(conn)?;
-    let mut findings = addresses(conn, ctx)?;
+    let mut findings = addresses(conn, &origin.links, ctx)?;
     let secrets: Vec<_> = ctx
         .request
         .secrets
@@ -139,7 +146,106 @@ fn columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
         .collect()
 }
 
-fn addresses(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareError> {
+/// Was der Nachweis aus der Linktabelle braucht, die in der Kopie leer ist.
+#[derive(Default)]
+pub(super) struct LinkCredentials {
+    /// Links interner Seiten, deren Ziel Zugangsdaten nennt.
+    count: u64,
+    /// Eine Seite mit einem solchen Link.
+    source: Option<String>,
+    /// Zu betroffenen Zeilen von `urls` eine interne Seite, die auf sie verlinkt; je Spalte höchstens ein Eintrag.
+    pages: BTreeMap<i64, String>,
+}
+
+/// Prüft die Linkziele auf dem Schnappschuss, bevor die Bereinigung `links` leert. Es zählen nur Links interner Seiten.
+pub(super) fn link_credentials(
+    conn: &Connection,
+    ctx: &Ctx<'_>,
+) -> Result<LinkCredentials, ShareError> {
+    let mut links = LinkCredentials::default();
+    let mut tries = 0;
+    let internal = format!("AND source_id IN {INTERNAL_HOST_URLS}");
+    let target = ("links", "target_raw");
+    links.count = each_with_credentials(conn, target, "source_id", &internal, ctx, |id| {
+        tries += 1;
+        if tries <= MAX_SOURCE_TRIES && links.source.is_none() {
+            links.source = page_address(conn, "SELECT address FROM urls WHERE id = ?1", id)?;
+        }
+        Ok(())
+    })?;
+
+    let mut internal: Option<HashSet<String>> = None;
+    for column in LINK_TARGET_COLUMNS {
+        let (mut tries, mut found) = (0, false);
+        each_with_credentials(conn, ("urls", column), "id", URLS_ORDER, ctx, |id| {
+            tries += 1;
+            if tries > MAX_SOURCE_TRIES || found {
+                return Ok(());
+            }
+            if internal.is_none() {
+                internal = Some(internal_origins(conn)?);
+            }
+            let origins = internal.as_ref().expect("eben gesetzt");
+            let mut stmt = conn.prepare_cached(
+                "SELECT s.origin, s.address FROM links l JOIN urls s ON s.id = l.source_id WHERE l.target_id = ?1",
+            )?;
+            let mut rows = stmt.query([id])?;
+            while let Some(row) = rows.next()? {
+                if origins.contains(&row.get::<_, String>(0)?) {
+                    links.pages.insert(id, without_userinfo(row.get(1)?));
+                    found = true;
+                    break;
+                }
+            }
+            Ok(())
+        })?;
+    }
+    Ok(links)
+}
+
+fn internal_origins(conn: &Connection) -> rusqlite::Result<HashSet<String>> {
+    conn.prepare("SELECT DISTINCT origin FROM urls WHERE is_internal = 1")?
+        .query_map([], |r| r.get(0))?
+        .collect()
+}
+
+/// Ruft `found` für jede Zeile auf, deren Adresse in `column` Zugangsdaten nennt, mit dem Wert der Spalte `id`, soweit nicht
+/// `NULL`. `rest` ergänzt die Bedingung oder Sortierung. Liefert die Anzahl der Zeilen.
+fn each_with_credentials(
+    conn: &Connection,
+    (table, column): (&str, &str),
+    id: &str,
+    rest: &str,
+    ctx: &Ctx<'_>,
+    mut found: impl FnMut(i64) -> rusqlite::Result<()>,
+) -> Result<u64, ShareError> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {column}, {id} FROM {table} \
+          WHERE (instr({column}, '@') > 0 OR (instr({column}, '%') > 0 AND instr({column}, '40') > 0)) {rest}"
+    ))?;
+    let mut rows = stmt.query([])?;
+    let mut count = 0;
+    while let Some(row) = rows.next()? {
+        ctx.check()?;
+        let ValueRef::Text(t) = row.get_ref(0)? else {
+            continue;
+        };
+        if !names_credentials(&String::from_utf8_lossy(t)) {
+            continue;
+        }
+        count += 1;
+        if let Some(id) = row.get::<_, Option<i64>>(1)? {
+            found(id)?;
+        }
+    }
+    Ok(count)
+}
+
+fn addresses(
+    conn: &Connection,
+    links: &LinkCredentials,
+    ctx: &Ctx<'_>,
+) -> Result<Vec<Finding>, ShareError> {
     let mut findings = Vec::new();
     let mut add = |table: &str, column: &str, count: u64, source: Option<String>| {
         if count > 0 {
@@ -155,37 +261,24 @@ fn addresses(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareErro
         let present = columns(conn, table)?;
         for column in wanted.iter().filter(|c| present.iter().any(|p| p == *c)) {
             // Zeile der betroffenen Adresse oder der Seite, auf der sie steht.
-            let id = match *table {
-                "urls" => "id",
-                "links" => "source_id",
-                "canonicals" => "url_id",
-                _ => "NULL",
+            let (id, rest) = match *table {
+                "urls" => ("id", URLS_ORDER),
+                "canonicals" => ("url_id", ""),
+                _ => ("NULL", ""),
             };
-            let mut stmt = conn.prepare(&format!(
-                "SELECT {column}, {id} FROM {table} \
-                  WHERE instr({column}, '@') > 0 OR (instr({column}, '%') > 0 AND instr({column}, '40') > 0)"
-            ))?;
-            let mut rows = stmt.query([])?;
-            let mut count = 0;
-            let mut source = None;
-            while let Some(row) = rows.next()? {
-                ctx.check()?;
-                let ValueRef::Text(t) = row.get_ref(0)? else {
-                    continue;
-                };
-                if !names_credentials(&String::from_utf8_lossy(t)) {
-                    continue;
+            let is_target = *table == "urls" && LINK_TARGET_COLUMNS.contains(column);
+            let (mut tries, mut source) = (0, None);
+            let count = each_with_credentials(conn, (table, column), id, rest, ctx, |id| {
+                tries += 1;
+                if tries <= MAX_SOURCE_TRIES && source.is_none() {
+                    source = referring_page(conn, links, id, is_target)?;
                 }
-                count += 1;
-                if count > MAX_SOURCE_TRIES || source.is_some() {
-                    continue;
-                }
-                if let Some(id) = row.get::<_, Option<i64>>(1)? {
-                    let is_target = *table == "urls" && *column != "redirect_url";
-                    source = referring_page(conn, id, is_target)?;
-                }
-            }
+                Ok(())
+            })?;
             add(table, column, count, source);
+        }
+        if *table == "urls" {
+            add("links", "target_raw", links.count, links.source.clone());
         }
     }
     // Hier hat die Bereinigung ersetzt; es darf nichts mehr übrig sein.
@@ -234,25 +327,34 @@ fn addresses(conn: &Connection, ctx: &Ctx<'_>) -> Result<Vec<Finding>, ShareErro
 
 /// Seite, die auf eine Adresse mit Zugangsdaten verweist, ohne Zugangsdaten in ihrer eigenen Adresse. `id` ist diese Seite oder,
 /// mit `is_target`, die Zeile der betroffenen Adresse; dann gilt eine Weiterleitung vor einem Link.
-fn referring_page(conn: &Connection, id: i64, is_target: bool) -> rusqlite::Result<Option<String>> {
-    let queries: &[&str] = if is_target {
-        &[
-            "SELECT s.address FROM urls s WHERE s.redirect_target_id = ?1 ORDER BY s.id LIMIT 1",
-            "SELECT s.address FROM links l JOIN urls s ON s.id = l.source_id WHERE l.target_id = ?1 LIMIT 1",
-        ]
-    } else {
-        &["SELECT address FROM urls WHERE id = ?1"]
-    };
-    for sql in queries {
-        let address: Option<String> = conn
-            .prepare_cached(sql)?
-            .query_row([id], |r| r.get(0))
-            .optional()?;
-        if let Some(address) = address {
-            return Ok(Some(userinfo::redact(&address, true).unwrap_or(address)));
-        }
+fn referring_page(
+    conn: &Connection,
+    links: &LinkCredentials,
+    id: i64,
+    is_target: bool,
+) -> rusqlite::Result<Option<String>> {
+    if !is_target {
+        return page_address(conn, "SELECT address FROM urls WHERE id = ?1", id);
     }
-    Ok(None)
+    let redirecting = page_address(
+        conn,
+        "SELECT address FROM urls WHERE redirect_target_id = ?1 ORDER BY id LIMIT 1",
+        id,
+    )?;
+    Ok(redirecting.or_else(|| links.pages.get(&id).cloned()))
+}
+
+/// Adresse, die `sql` zu `id` liefert, ohne Zugangsdaten.
+fn page_address(conn: &Connection, sql: &str, id: i64) -> rusqlite::Result<Option<String>> {
+    let address: Option<String> = conn
+        .prepare_cached(sql)?
+        .query_row([id], |r| r.get(0))
+        .optional()?;
+    Ok(address.map(without_userinfo))
+}
+
+fn without_userinfo(address: String) -> String {
+    userinfo::redact(&address, true).unwrap_or(address)
 }
 
 /// Ob eine Adresse Zugangsdaten nennt: vor ihrem eigenen Host oder in einer zweiten Adresse in Pfad oder Abfrage, auch

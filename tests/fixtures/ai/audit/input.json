@@ -1,0 +1,20 @@
+{
+  "options": {"language": "de", "scope": "top20", "audience": "implementation", "segment": "MOCK-ID:m01-plan", "examples": true},
+  "site": "https://www.example.com/",
+  "crawlDate": "2026-12-20",
+  "totalIssues": 3,
+  "facts": {
+    "issues": {
+      "page-titles-missing": {"count": 37, "pct": 12.5, "indexable_count": 30, "clicks": null},
+      "h1-missing": {"count": 12, "pct": 4.0, "indexable_count": 9, "clicks": null},
+      "images-large": {"count": 5, "pct": 1.5, "indexable_count": 5, "clicks": null}
+    },
+    "overview": [{"section": "Summary", "item": "Total URLs Crawled", "urls": 296, "pct": 100.0}],
+    "segments": [{"name": "MOCK-ID:m01-plan", "urls": 120, "indexable": 100, "issues": 49}]
+  },
+  "issues": [
+    {"id": "page-titles-missing", "name": "Page Titles: Missing", "issueType": "Issue", "priority": "High", "description": "Seiten ohne Titel.", "howToFix": "Titel ergänzen.", "examples": ["https://www.example.com/a", "https://www.example.com/b"]},
+    {"id": "h1-missing", "name": "H1: Missing", "issueType": "Issue", "priority": "Medium", "description": "Seiten ohne H1.", "howToFix": "H1 ergänzen.", "examples": ["https://www.example.com/a"]},
+    {"id": "images-large", "name": "Images: Over 100 KB", "issueType": "Opportunity", "priority": "Low", "description": "Große Bilder.", "howToFix": "Bilder verkleinern.", "examples": ["https://www.example.com/bild.png"]}
+  ]
+}

@@ -18,7 +18,7 @@ use os_model::CrawlConfig;
 use crate::catalog::{Endpoint, ModelRef, TaskSettings, TaskType};
 use crate::decisions::routing::plan_with_policy;
 use crate::provider::{Capabilities, CapabilitySource, Model, ReasoningLevel};
-use crate::run::RunEnv;
+use crate::run::{ModelNeed, RunEnv};
 
 /// Aufgabe der Chat-Prompts in Protokoll, Budget, Cache und Einwilligung.
 pub const TASK_CHAT: &str = "prompt";
@@ -124,6 +124,20 @@ fn notices(entry: &PromptEntry) -> impl Iterator<Item = PromptNotice> + '_ {
 pub struct PromptModel {
     pub model: Model,
     pub output_limit: Option<u64>,
+}
+
+/// Modell eines Prompts für [`crate::run::ModelListLoader`]; `None` für Moderation, deren Modell keine Liste braucht.
+pub fn model_need(def: &PromptDef) -> Option<ModelNeed> {
+    let category = def
+        .category()
+        .filter(|c| *c != PromptCategory::Moderation)?;
+    let endpoint = Endpoint::parse(endpoint_of(def, category))?;
+    Some(ModelNeed {
+        consent_task: task_of(category).to_string(),
+        task: None,
+        candidates: vec![ModelRef::new(&def.provider, &def.model, endpoint)],
+        any_ollama: false,
+    })
 }
 
 /// Prüft Schlüssel, Modell, Fähigkeit und Anbieterrichtlinie (08 AI-011, AI-019). Ein Prompt nennt genau ein Modell; ein Wechsel auf ein

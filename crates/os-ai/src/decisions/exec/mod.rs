@@ -44,6 +44,7 @@ use super::format::{self, ParamValues, QuestionDef};
 use super::input::images::{prepare_for_provider, ReadyImage};
 use super::input::{self, ImageResizer, SubjectData};
 use super::library;
+use super::params::{self, Declared};
 use super::routing::{self, Route, RoutingContext, RoutingSetting};
 use crate::adapters::anthropic::shared::ReportedCost;
 use crate::adapters::anthropic::{AdapterReply, AnthropicAdapter, OutputLimitReached};
@@ -75,7 +76,9 @@ use crate::provider::{
     AiProvider, Capabilities, Input, Model, Outcome, ProviderError, ProviderFuture, Request,
     Response,
 };
-use crate::schema::{run_with_repair_redacted, RepairAttempts, ResponseSchema, StructuredOutcome};
+use crate::schema::{
+    run_with_repair_redacted, RepairAttempts, RepairRequest, ResponseSchema, StructuredOutcome,
+};
 
 /// Höchstzahl gleichzeitig gehaltener Bilder eines Laufs (AI-026).
 pub const MAX_LIVE_IMAGES: usize = 4;
@@ -131,7 +134,7 @@ impl<'a> Adapters<'a> {
     }
 
     /// Meldung zu einer Antwort ohne die Geheimnisse des Anbieters (INTEG-161 (16)).
-    fn redact(&self, provider: &str, text: String) -> String {
+    pub(crate) fn redact(&self, provider: &str, text: String) -> String {
         let adapter: Option<&dyn AiProvider> = match provider {
             "openai" => self.responses.map(|a| a as &dyn AiProvider),
             "anthropic" => self.anthropic.map(|a| a as &dyn AiProvider),
@@ -192,6 +195,9 @@ pub enum Selection {
     /// „Fortsetzen“, „KI-Analyse starten“ nach dem Stoppen.
     #[default]
     Open,
+    /// [`Self::Open`] und `Budget exceeded`: ein neuer Lauf der Kommandozeile bzw. einer geplanten Aufgabe holt auch nach,
+    /// was am Budget des vorigen scheiterte (AI-013, AI-022).
+    OpenAndBudget,
     /// „Fehlgeschlagene erneut anfragen“: nur `Error: …`, `Quota exceeded`, `Budget exceeded` (AI-020).
     Failed,
     /// „Neu analysieren“: alle Einträge im Geltungsbereich (erfolgreiche Ergebnisse kommen aus dem Cache).
@@ -230,7 +236,7 @@ impl Selection {
     /// Wählt die Auswahl einen Eintrag mit dem gespeicherten Status `existing` (`None` = noch keine Zeile)?
     pub fn selects(self, existing: Option<&str>) -> bool {
         match (existing, self) {
-            (None, Self::Open | Self::All) => true,
+            (None, Self::Open | Self::OpenAndBudget | Self::All) => true,
             (None, Self::Failed | Self::BudgetExceeded | Self::Refusals) => false,
             // K4-100 (08 AI-010, 01.12.2026): `Skipped (price unknown)` ist kein Endstatus; ein neuer Lauf nimmt den
             // Eintrag wieder auf – ohne Preis setzt die Route denselben Status wieder.
@@ -242,6 +248,9 @@ impl Selection {
                         "Skipped (price unknown)" | "Skipped (image unavailable)"
                     )
             }
+            (Some(status), Self::OpenAndBudget) => {
+                Self::Open.selects(Some(status)) || Self::BudgetExceeded.selects(Some(status))
+            }
             (Some(status), Self::Failed) => is_failed_status(status),
             (Some(status), Self::BudgetExceeded) => status == "Budget exceeded",
             (Some(status), Self::Refusals) => status == "Refusal",
@@ -252,7 +261,7 @@ impl Selection {
     /// Die Auswahl sendet keine offenen Einträge: keine Neubewertung von `Skipped (segment)` vor dem Lauf
     /// (08 AI-020, Nachtrag 28.11.2026 (c) 5; wie „Fehlgeschlagene erneut anfragen“).
     pub fn sends_open(self) -> bool {
-        matches!(self, Self::Open | Self::All)
+        matches!(self, Self::Open | Self::OpenAndBudget | Self::All)
     }
 }
 
@@ -312,6 +321,12 @@ pub struct RunOptions {
     pub keep_latches: bool,
     /// Bilder dieses Laufs (AI-026); `None` = Bildfragen laufen nur mit Bytes in [`RunItem::data`].
     pub images: Option<ImageRun>,
+    /// Lokale Vorprüfung der Sprache (AI-057, Standard an) mit ihrer Mindestkonfidenz: bestätigt der Detektor die
+    /// deklarierte Sprache, wird die Frage ohne Request mit `true` beantwortet. `None` = aus.
+    pub local_language: Option<f64>,
+    /// Kennzeichen einer noch nicht gespeicherten Fassung (Fragentester, AI-042) im Cache-Schlüssel: Ihre Version ist noch
+    /// nicht vergeben, die Antworten gelten nur für genau diesen Entwurf.
+    pub draft: Option<String>,
 }
 
 impl Default for RunOptions {
@@ -327,6 +342,8 @@ impl Default for RunOptions {
             resizer: None,
             keep_latches: false,
             images: None,
+            local_language: Some(crate::tasks::suggest::lang::MIN_CONFIDENCE),
+            draft: None,
         }
     }
 }
@@ -339,6 +356,7 @@ impl std::fmt::Debug for RunOptions {
             .field("concurrency", &self.concurrency)
             .field("selection", &self.selection)
             .field("confirmation", &self.confirmation)
+            .field("local_language", &self.local_language)
             .finish_non_exhaustive()
     }
 }
@@ -597,8 +615,58 @@ struct Done {
     reservation: Option<(ReservationId, MicroUsd)>,
     guarded: policy::GuardedOutcome,
     wire: Option<Wire>,
+    /// Reservierungen der Reparaturversuche in der Reihenfolge der Requests (ohne den ersten).
+    repairs: Vec<(ReservationId, MicroUsd)>,
     estimated_input_tokens: u64,
     estimated_output_tokens: Option<u64>,
+}
+
+/// Reserviert jeden Reparaturversuch einzeln, bevor er hinausgeht (AI-013: ein Höchstbetrag je Request, AI-021). Verfällt
+/// der Request (Abbruch), gibt `Drop` die Beträge frei.
+struct RepairBudget<'a> {
+    ledger: &'a dyn BudgetLedger,
+    task: String,
+    basis: Basis,
+    estimated_input_tokens: u64,
+    max_tokens: u64,
+    images: u64,
+    held: Mutex<Vec<(ReservationId, MicroUsd)>>,
+}
+
+impl RepairBudget<'_> {
+    fn reserve(&self, repair: &RepairRequest) -> Result<(), AiStatus> {
+        let added = cost::tokens::text_tokens(cost::tokens::char_count(&repair.instruction()));
+        let amount = cost::reservation_for(
+            self.basis.as_basis(),
+            self.estimated_input_tokens.saturating_add(added),
+            self.max_tokens,
+            self.images,
+            false,
+        )
+        .ok_or(AiStatus::SkippedPriceUnknown)?;
+        let reservation = self
+            .ledger
+            .reserve(BudgetScope::task(AREA_AI, &self.task), amount)
+            .map_err(|e| cost::reserve::status_for(&e).unwrap_or(AiStatus::BudgetExceeded))?;
+        self.held().push((reservation.id, amount));
+        Ok(())
+    }
+
+    fn held(&self) -> std::sync::MutexGuard<'_, Vec<(ReservationId, MicroUsd)>> {
+        self.held.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn take(&self) -> Vec<(ReservationId, MicroUsd)> {
+        std::mem::take(&mut *self.held())
+    }
+}
+
+impl Drop for RepairBudget<'_> {
+    fn drop(&mut self) {
+        for (id, _) in self.take() {
+            let _ = self.ledger.release(id);
+        }
+    }
 }
 
 type InFlight<'f> = Pin<Box<dyn Future<Output = Done> + 'f>>;
@@ -942,18 +1010,26 @@ impl<'a> DecisionRun<'a> {
                 let known = deferred
                     .and_then(|r| r.known.get(&item.url_id).copied())
                     .unwrap_or_default();
+                // Vorlagen: Werte des Aufrufers (AI-082), sonst aus den Feldern der Seite (AI-057).
+                let declared = match item.params.get(&q.def.id) {
+                    Some(values) => Declared::Values(values.clone()),
+                    None => params::declared(
+                        &q.def,
+                        item.data.html_lang.as_deref(),
+                        &item.data.hreflang_self,
+                    ),
+                };
                 let (instance, params_hash, params_json) = if q.def.is_template() {
-                    let Some(values) = item.params.get(&q.def.id) else {
-                        continue;
-                    };
-                    let json = format::params_json(values);
-                    match format::instantiate(&q.def, values) {
-                        Ok(inst) => (
-                            inst,
-                            crate::cache::params_hash(&json),
-                            crate::cache::canonical_json(&json),
-                        ),
-                        Err(_) => continue,
+                    match &declared {
+                        Declared::Unsupported => continue,
+                        Declared::Missing => (q.def.clone(), String::new(), "{}".to_string()),
+                        Declared::Values(values) => match format::instantiate(&q.def, values) {
+                            Ok(inst) => {
+                                let (hash, json) = params::hashed(values);
+                                (inst, hash, json)
+                            }
+                            Err(_) => continue,
+                        },
                     }
                 } else if deferred.is_some() && q.def.field_set().contains(InputField::Alt) {
                     // 08 AI-030, Nachtrag 22.12.2026: Alt-Text in `params_json` (`null` = kein Attribut).
@@ -1024,6 +1100,31 @@ impl<'a> DecisionRun<'a> {
                 if !selected {
                     continue;
                 }
+                // AI-057: ohne deklarierte Sprache keine Frage; die lokale Vorprüfung braucht keinen Anbieter.
+                match (&declared, self.options.local_language) {
+                    (Declared::Missing, _) if q.def.is_template() => {
+                        rows.push(self.status_row(&entry, &AiStatus::SkippedNoDeclaredLanguage));
+                        continue;
+                    }
+                    (Declared::Values(values), Some(min))
+                        if params::confirmed_locally(
+                            &q.def,
+                            values,
+                            item.data.page_text.as_deref(),
+                            min,
+                        ) =>
+                    {
+                        rows.push(AnswerRow {
+                            answer_json: Some(
+                                json!({"type": "predicate", "probability": 1.0}).to_string(),
+                            ),
+                            source: Some(routing::SOURCE_LOCAL_DETECTOR.to_string()),
+                            ..self.status_row(&entry, &AiStatus::Success)
+                        });
+                        continue;
+                    }
+                    _ => {}
+                }
                 // AI-026: schon aus dem Crawl bekannte Ausschlüsse vor Anbieter, Einwilligung und Abruf.
                 let mut later = None;
                 if deferred.is_some() {
@@ -1079,8 +1180,7 @@ impl<'a> DecisionRun<'a> {
                         continue;
                     }
                 };
-                let mut prepared =
-                    PreparedInput::new(&values, &entry.instance.field_set(), self.redactor);
+                let mut prepared = PreparedInput::new(&values, &q.def.field_set(), self.redactor);
                 let hash = input_hash(&prepared.inputs());
                 let image = deferred.map(|_| DeferredImage {
                     url_id: item.url_id,
@@ -1119,7 +1219,13 @@ impl<'a> DecisionRun<'a> {
                     .copied()
                     .filter(|&b| bundles[b].entries.len() < limit)
                 {
-                    Some(b) => bundles[b].entries.push((entry, key)),
+                    Some(b) => {
+                        // Gleiche Eingabe, aber evtl. andere Parameterquellen (AI-057): die Einwilligung umfasst alle.
+                        for field in prepared.fields.iter() {
+                            bundles[b].prepared.fields.insert(field);
+                        }
+                        bundles[b].entries.push((entry, key));
+                    }
                     None => {
                         slots.push(bundles.len());
                         bundles.push(Bundle {
@@ -1164,7 +1270,10 @@ impl<'a> DecisionRun<'a> {
             CacheKeyInput {
                 task: route.task.as_str().to_string(),
                 definition_id: entry.instance.id.clone(),
-                definition_version: entry.instance.version.to_string(),
+                definition_version: match &self.options.draft {
+                    Some(tag) => format!("{}+draft.{tag}", entry.instance.version),
+                    None => entry.instance.version.to_string(),
+                },
                 params,
                 path: Some(route.path()),
                 provider: m.provider.clone(),
@@ -1625,7 +1734,9 @@ impl<'a> DecisionRun<'a> {
             provider: route.provider().to_string(),
             model: route.model_id().to_string(),
             endpoint: route.plan.model.endpoint.clone(),
-            url_id: Some(self.items[bundle.item].url_id),
+            // Ohne Zeile in `urls`: alte Adressen eines Relaunches (negative Kennung, AI-082) und eine eingefügte Probe des
+            // Fragentesters (Kennung 0, AI-042).
+            url_id: Some(self.items[bundle.item].url_id).filter(|id| *id > 0),
             definition_version: Some(versions.into_iter().collect::<Vec<_>>().join(",")),
             batch_id: None,
             redactions,
@@ -2246,6 +2357,15 @@ impl<'a> DecisionRun<'a> {
         let ctx = self.send_ctx();
         let task = route.task.as_str().to_string();
         let schema = request.response_schema.clone();
+        let repair_budget = RepairBudget {
+            ledger: self.ledger,
+            task: task.clone(),
+            basis,
+            estimated_input_tokens,
+            max_tokens: request.max_tokens.unwrap_or(0),
+            images,
+            held: Mutex::default(),
+        };
         let future: InFlight<'a> = Box::pin(async move {
             let wire = WireProvider {
                 ctx,
@@ -2257,6 +2377,7 @@ impl<'a> DecisionRun<'a> {
                     .collect(),
                 estimated_input_tokens,
                 schema,
+                repair_budget,
                 slot: Mutex::new(None),
             };
             let guarded = policy::guard::execute(
@@ -2268,8 +2389,10 @@ impl<'a> DecisionRun<'a> {
                 request,
             )
             .await;
+            let repairs = wire.repair_budget.take();
             let wire = wire.slot.into_inner().unwrap_or_else(|p| p.into_inner());
             Done {
+                repairs,
                 bundle,
                 reservation: Some(reservation),
                 guarded,
@@ -2296,6 +2419,7 @@ impl<'a> DecisionRun<'a> {
             (Outcome::Completed(_), Some(wire)) => wire,
             (outcome, _) => {
                 release(done.reservation);
+                done.repairs.iter().for_each(|r| release(Some(*r)));
                 let status = match outcome {
                     Outcome::Disabled => AiStatus::Pending,
                     Outcome::Status(s) => s.clone(),
@@ -2308,7 +2432,10 @@ impl<'a> DecisionRun<'a> {
         let basis = self.basis(&route);
         let ctx = self.log_context(&done.bundle, &route, done.guarded.redactions);
         let images = u32::try_from(done.bundle.prepared.values.images().len()).unwrap_or(u32::MAX);
-        let reservation = done.reservation.map_or(MicroUsd(0), |r| r.1);
+        // Je gesendetem Request eine Reservierung: der erste, dann die Reparaturversuche.
+        let holds: Vec<_> = done.reservation.into_iter().chain(done.repairs).collect();
+        let reserved = |i: usize| holds.get(i).map_or(MicroUsd(0), |r| r.1);
+        let mut costs: Vec<Option<MicroUsd>> = vec![None; holds.len()];
         let mut rows: Vec<(RequestRecord, RequestDetails)> = Vec::new();
         // AI-033: eine Antwort des Decisions-Wegs wurde normiert → Spalte `normalized` der Protokollzeile.
         let mut any_normalized = false;
@@ -2420,10 +2547,13 @@ impl<'a> DecisionRun<'a> {
                     let row = detailed_request_record(
                         &ctx,
                         &rates,
-                        reservation,
+                        reserved(0),
                         &outcome,
                         &OutcomeDetails::default(),
                     );
+                    if let Some(cost) = costs.first_mut() {
+                        *cost = Some(row.record.cost);
+                    }
                     rows.push((row.record, row.details));
                 }
             }
@@ -2540,7 +2670,7 @@ impl<'a> DecisionRun<'a> {
                     let row = detailed_request_record(
                         &ctx,
                         &rates,
-                        reservation,
+                        reserved(i),
                         &outcome,
                         &OutcomeDetails {
                             reasoning: Some(route.plan.reasoning.effective),
@@ -2548,22 +2678,25 @@ impl<'a> DecisionRun<'a> {
                             estimated_output_tokens: done.estimated_output_tokens,
                         },
                     );
+                    if let Some(cost) = costs.get_mut(i) {
+                        *cost = Some(row.record.cost);
+                    }
                     rows.push((row.record, row.details));
                 }
             }
         }
-        let total = rows.iter().fold(MicroUsd(0), |acc, (r, _)| {
-            acc.checked_add(r.cost).unwrap_or(acc)
-        });
         let logged = rows.len() as u64;
         let saved = self.commit_marked(&rows, &answer_rows, &cache_rows, any_normalized);
         // Auch eine nicht gespeicherte Antwort ist bezahlt und zählt zum Budget (AI-013, Klarstellung 23.12.2026).
-        if logged == 0 {
-            release(done.reservation);
-        } else {
+        if logged > 0 {
             self.limiter.note_save(saved.is_ok());
-            if let Some((id, _)) = done.reservation {
-                let _ = self.ledger.settle(id, total);
+        }
+        for (hold, cost) in holds.iter().zip(costs) {
+            match cost {
+                Some(cost) => {
+                    let _ = self.ledger.settle(hold.0, cost);
+                }
+                None => release(Some(*hold)),
             }
         }
         match saved {
@@ -2598,6 +2731,7 @@ struct WireProvider<'a> {
     defs: Vec<QuestionDef>,
     estimated_input_tokens: u64,
     schema: Option<Value>,
+    repair_budget: RepairBudget<'a>,
     slot: Mutex<Option<Wire>>,
 }
 
@@ -2703,7 +2837,9 @@ impl WireProvider<'_> {
                 return missing_adapter();
             };
             let run = responses
-                .run_structured(limiter, request, &schema, self.ctx.repairs, est)
+                .run_structured_gated(limiter, request, &schema, self.ctx.repairs, est, |repair| {
+                    self.repair_budget.reserve(repair)
+                })
                 .await;
             let mut requests: Vec<SentRequest> = run
                 .requests
@@ -2740,6 +2876,14 @@ impl WireProvider<'_> {
             let request = request.clone();
             let provider = provider.clone();
             async move {
+                if let Some(Err(status)) = repair.as_ref().map(|r| self.repair_budget.reserve(r)) {
+                    return Err(StructFail {
+                        sent: SentRequest {
+                            final_status: Some(status),
+                            ..missing_sent()
+                        },
+                    });
+                }
                 let spec = RequestSpec::new(provider.clone(), request.model.id.clone(), est);
                 let exec = match provider.as_str() {
                     "anthropic" => match a.anthropic {
@@ -2940,6 +3084,7 @@ impl AiProvider for WireProvider<'_> {
 
     fn execute(&self, request: Request) -> ProviderFuture<'_, Response> {
         Box::pin(async move {
+            super::tester::probe::input(&request.input);
             let wire = if request.model.endpoint == crate::adapters::openai_decisions::ENDPOINT {
                 match self.ctx.adapters.decisions {
                     Some(d) => self.decisions(d, &request).await,

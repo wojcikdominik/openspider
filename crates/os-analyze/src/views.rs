@@ -44,6 +44,17 @@ pub fn filter_members_in(
 ) -> Result<Vec<FilterMembers>, ViewError> {
     counts::members_in(tabs, file, cfg, ids)
 }
+
+/// Memberships of all countable filters of `tabs` among all URLs of the tables, evaluated on several read connections.
+pub(crate) fn filter_members_all(
+    tabs: &[TabDef],
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    cancel: &os_model::CancelToken,
+) -> Result<Vec<FilterMembers>, ViewError> {
+    counts::members_all(tabs, file, cfg, cancel)
+}
+pub(crate) use facts::stored_counts;
 pub use facts::{
     overview_facts, overview_progress, persist as persist_overview_facts,
     persist_all as persist_facts, OverviewFacts, OverviewProgress,
@@ -55,6 +66,14 @@ thread_local! {
     pub(crate) static FORCE_PARALLEL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Completed split passes on this thread (no silent fallback in tests).
     pub(crate) static PARALLEL_PASSES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Tests force the split on small fixtures.
+pub(crate) fn parallel_forced() -> bool {
+    #[cfg(test)]
+    return FORCE_PARALLEL.with(|f| f.get());
+    #[cfg(not(test))]
+    false
 }
 
 /// Our own `view_cache` writes leave shared view facts of the file valid (UI-141, UI-147).

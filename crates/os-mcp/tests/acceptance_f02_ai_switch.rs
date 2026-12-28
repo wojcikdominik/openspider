@@ -19,6 +19,13 @@ use serde_json::{json, Value};
 
 const BIN: &str = env!("CARGO_BIN_EXE_openspider-mcp");
 const WAIT: Duration = Duration::from_secs(60);
+/// Gebaute KI-Werkzeuge (AGENT-030).
+const BUILT_AI_TOOLS: [&str; 4] = [
+    "run_decisions",
+    "suggest_metadata",
+    "redirect_mapping",
+    "internal_link_suggestions",
+];
 const AI_TOOLS: [&str; 4] = [
     "run_decisions",
     "suggest_metadata",
@@ -116,17 +123,16 @@ fn normalized(answer: &Value, name: &str) -> String {
 // spec: UI-004 [M4]
 // acceptance: independent
 // spec: AGENT-042
-// Keine Einstellungsdatei = Standard (seit K4-19 an, 05 UI-004 Nachtrag 01.12.2026). Seit PLUGIN-N1 (K4-104) sind die
-// vier KI-Werkzeuge Platzhalter und werden in keiner Schalterstellung angeboten: auch mit `--allow cost` nennt
-// `tools/list` keines der vier.
+// Keine Einstellungsdatei = Standard (seit K4-19 an, 05 UI-004 Nachtrag 01.12.2026). Mit
+// `--allow cost` nennt `tools/list` dann die KI-Werkzeuge.
 #[test]
-fn the_default_lists_none_of_the_four_placeholder_tools_even_with_cost_allowed() {
+fn the_default_lists_the_built_ai_tools_with_cost_allowed() {
     let home = home_with(None);
     let answers = session(home.path(), &["--allow", "cost"], &[]);
     let names = tool_names(&answers[&2]);
     for tool in AI_TOOLS {
         assert!(
-            !names.iter().any(|n| n == tool),
+            names.iter().any(|n| n == tool) == BUILT_AI_TOOLS.contains(&tool),
             "{tool} in tools/list beim Standard: {names:?}"
         );
     }
@@ -136,24 +142,21 @@ fn the_default_lists_none_of_the_four_placeholder_tools_even_with_cost_allowed()
 // acceptance: independent
 // spec: AGENT-042
 // spec: UI-004 [M4]
-// PLUGIN-N1 (umgestellt): Die vier KI-Werkzeuge sind Platzhalter und werden in keiner Schalterstellung angeboten;
-// `tools/list` ist bei Schalter an und aus dieselbe Liste (17 Werkzeuge).
+// Die gebauten KI-Werkzeuge erscheinen nur bei Schalter an, der Platzhalter nie (PLUGIN-N1); sonst ist die Liste gleich
+// (17 Werkzeuge).
 #[test]
-fn switch_on_and_off_list_the_same_tools_without_the_four_placeholders() {
+fn the_switch_adds_exactly_the_built_ai_tools() {
     let on_home = home_with(Some(true));
     let off_home = home_with(Some(false));
     // Volle Freigabe aller Klassen, damit die ganze Liste sichtbar ist.
     let all = ["--allow", "crawl,write,cost"];
     let on = tool_names(&session(on_home.path(), &all, &[])[&2]);
     let off = tool_names(&session(off_home.path(), &all, &[])[&2]);
-    for tool in AI_TOOLS {
-        assert!(
-            !on.iter().any(|n| n == tool),
-            "{tool} bei Schalter an gelistet: {on:?}"
-        );
-    }
-    assert_eq!(on, off, "Werkzeugliste hängt vom Schalter ab");
-    assert_eq!(on.len(), 17, "{on:?}");
+    let (ai, rest): (Vec<String>, Vec<String>) =
+        on.into_iter().partition(|n| AI_TOOLS.contains(&&n[..]));
+    assert_eq!(ai, BUILT_AI_TOOLS);
+    assert_eq!(rest, off, "sonst dieselbe Werkzeugliste");
+    assert_eq!(off.len(), 17, "{off:?}");
 }
 
 // spec: AGENT-030
@@ -188,10 +191,10 @@ fn switch_off_rejects_ai_tool_calls_like_an_unknown_tool() {
 // acceptance: independent
 // spec: AGENT-042
 // spec: UI-004 [M4]
-// PLUGIN-N1 (umgestellt): Auch mit Schalter an sind die vier KI-Platzhalter keine angebotenen Werkzeuge; ihr
-// Aufruf erhält dieselbe Antwort wie ein Name, den es nie gab.
+// PLUGIN-N1: Auch mit Schalter an ist der Platzhalter kein angebotenes Werkzeug; sein Aufruf erhält dieselbe Antwort wie
+// ein Name, den es nie gab. Die gebauten Werkzeuge antworten selbst.
 #[test]
-fn switch_on_rejects_the_placeholder_ai_tools_like_an_unknown_tool() {
+fn switch_on_rejects_only_the_placeholder_like_an_unknown_tool() {
     let home = home_with(Some(true));
     let mut calls: Vec<(&str, Value)> = vec![(UNKNOWN, json!({}))];
     for tool in AI_TOOLS {
@@ -202,9 +205,9 @@ fn switch_on_rejects_the_placeholder_ai_tools_like_an_unknown_tool() {
     for (i, tool) in AI_TOOLS.iter().enumerate() {
         let answer = &answers[&(11 + i as i64)];
         assert_eq!(
-            normalized(answer, tool),
-            reference,
-            "{tool} bei Schalter an nicht wie ein unbekanntes Werkzeug abgelehnt: {answer}"
+            normalized(answer, tool) == reference,
+            !BUILT_AI_TOOLS.contains(tool),
+            "{tool} bei Schalter an: {answer}"
         );
     }
 }

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maßnahmenplan – https://www.example.com/</title>
+<style>body{font:11pt/1.5 -apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#1a1a1a;background:#fff;max-width:50rem;margin:2rem auto;padding:0 1rem}h1{font-size:1.9rem;line-height:1.2}h2{font-size:1.4rem;margin-top:2.2rem;border-bottom:1px solid #ccc;padding-bottom:.2rem}h3{font-size:1.1rem;margin-top:1.6rem}table{border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #bbb;padding:.3rem .5rem;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f2f2f2}a,li{overflow-wrap:anywhere}.note{color:#555;font-style:italic}.logo{max-height:4rem;max-width:16rem}@page{margin:2cm}@media print{body{margin:0;max-width:none;padding:0}h2,h3{break-after:avoid}tr{break-inside:avoid}}h1,h2,h3{color:#1A2B3C}</style>
+</head>
+<body>
+<h1>Maßnahmenplan</h1>
+<table>
+<thead><tr><th scope="col">Angabe</th><th scope="col">Wert</th></tr></thead>
+<tbody>
+<tr><td>Website</td><td><a href="https://www.example.com/" rel="noreferrer noopener">https://www.example.com/</a></td></tr>
+<tr><td>Crawl-Datum</td><td>2026-12-20</td></tr>
+<tr><td>Segment</td><td>Ganzer Crawl</td></tr>
+<tr><td>Sprache</td><td>Deutsch</td></tr>
+<tr><td>Modell</td><td>openai/gpt-6-luna</td></tr>
+<tr><td>KI-Richtlinie</td><td>Nur EU</td></tr>
+</tbody>
+</table>
+<h2>Kurzfazit</h2>
+<p>Zuerst die Titel: <span data-fact="issues.page-titles-missing.count">1.237</span> Seiten (<span data-fact="issues.page-titles-missing.pct">12,5 %</span>) haben keinen.</p>
+<p class="note">Text geprüft: Zahlen ohne Beleg im Crawl wurden entfernt.</p>
+<h2>Kennzahlen</h2>
+<table>
+<thead><tr><th scope="col">Bereich</th><th scope="col">Kennzahl</th><th scope="col">URLs</th><th scope="col">Anteil</th></tr></thead>
+<tbody>
+<tr><td>Summary</td><td>Total URLs Crawled</td><td><span data-fact="overview.Summary.Total URLs Crawled.urls">9.896</span></td><td><span data-fact="overview.Summary.Total URLs Crawled.pct">100 %</span></td></tr>
+</tbody>
+</table>
+<table>
+<thead><tr><th scope="col">Segment</th><th scope="col">URLs</th><th scope="col">Davon indexierbar</th><th scope="col">URLs mit Issues</th></tr></thead>
+<tbody>
+<tr><td>Shop | &lt;b&gt;*neu*&lt;/b&gt;</td><td><span data-fact="segments.Shop | &lt;b&gt;*neu*&lt;/b&gt;.urls">400</span></td><td><span data-fact="segments.Shop | &lt;b&gt;*neu*&lt;/b&gt;.indexable">390</span></td><td><span data-fact="segments.Shop | &lt;b&gt;*neu*&lt;/b&gt;.issues">37</span></td></tr>
+</tbody>
+</table>
+<h2>Maßnahmen</h2>
+<p>Dieser Plan enthält <span data-fact="plan.actions">2</span> von <span data-fact="plan.total_issues">3</span> gefundenen Issues.</p>
+<h3>1. Titel &lt;script&gt;alert(1)&lt;/script&gt; ergänzen</h3>
+<ul>
+<li>Priorität: Hoch</li>
+<li>Betroffene URLs: <span data-fact="issues.page-titles-missing.count">1.237</span> (<span data-fact="issues.page-titles-missing.pct">12,5 %</span>)</li>
+<li>Davon indexierbar: <span data-fact="issues.page-titles-missing.indexable_count">1.200</span></li>
+<li>Klicks: <span data-fact="issues.page-titles-missing.clicks">4.500</span></li>
+<li>Issues: Page Titles: Missing; H1: Missing</li>
+<li>Aufwand: M</li>
+</ul>
+<p>Ohne Titel fehlt [der Text](https://example.org) im Suchergebnis.</p>
+<p>Schritte:</p>
+<ol>
+<li>Vorlage *prüfen*</li>
+<li><span data-fact="issues.page-titles-missing.count">1.237</span> Titel schreiben</li>
+</ol>
+<p>Beispieladressen:</p>
+<ul>
+<li><a href="https://www.example.com/a?x=1&amp;y=%22" rel="noreferrer noopener">https://www.example.com/a?x=1&amp;y=%22</a></li>
+<li>https://www.example.org/`fremd`|x</li>
+</ul>
+<p class="note">Text geprüft: Zahlen ohne Beleg im Crawl wurden entfernt.</p>
+<h3>2. H1: Missing</h3>
+<ul>
+<li>Priorität: Mittel</li>
+<li>Betroffene URLs: <span data-fact="issues.h1-missing.count">12</span></li>
+<li>Davon indexierbar: <span data-fact="issues.h1-missing.indexable_count">9</span></li>
+<li>Klicks: <span data-fact="issues.h1-missing.clicks">0</span></li>
+<li>Issues: H1: Missing</li>
+<li>Aufwand: Nicht geschätzt</li>
+</ul>
+<p>Seiten ohne H1.</p>
+<p>Schritte:</p>
+<ol>
+<li>H1 ergänzen.</li>
+</ol>
+<p class="note">Text aus dem Issue-Katalog, das Modell hat hierzu keine Antwort geliefert.</p>
+<h2>Anhang</h2>
+<p>Die Reihenfolge der Maßnahmen berechnet OpenSpider: zuerst die Priorität, dann die Zahl der betroffenen indexierbaren URLs, dann die Kennung des Issues. Alle Zahlen stammen aus dem Crawl.</p>
+<p>Die Zahl der betroffenen URLs ist mit den Klicks der Google Search Console gewichtet.</p>
+<ul>
+<li>Aufwand ist eine Schätzung des Modells: S bis zu einem Tag, M bis zu einer Woche, L mehr.</li>
+<li>Zielgruppe: Umsetzungsteam</li>
+<li>Modell: openai/gpt-6-luna</li>
+<li>Erstellt am: 2026-12-27</li>
+</ul>
+<p class="note">KI-formuliert, Zahlen aus Crawl-Daten.</p>
+</body>
+</html>

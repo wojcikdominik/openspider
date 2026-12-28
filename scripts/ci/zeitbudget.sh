@@ -10,6 +10,9 @@
 #                 scripts/ci/zeitbudget.sh --workspace --exclude os-app
 #                 scripts/ci/zeitbudget.sh --workspace --exclude openspider-desktop -- --skip <name>
 #   --list        statt auszuführen nur die cargo-Argumente ausgeben
+#   --bauen       dieselben Testziele nur bauen, nicht ausführen: eigener Schritt vor der Spur, wenn der Hauptlauf dazwischen
+#                 selbst cargo gestartet hat (Tests bauen `crawl_child`). `ring` hängt an CARGO_*-Variablen, die cargo seinen
+#                 Kindprozessen setzt; danach baut der nächste Aufruf `ring` und alles darüber neu (27.12.2026: 6 von 10 min).
 #   --nur-ziele "<cargo-Zielauswahl>"
 #                 nur Budget-Ziele, die auch in dieser Zielauswahl stehen (`--test <ziel>` bzw. `--lib`; andere Angaben wie
 #                 `--bins` werden ignoriert). Für die os-app-Hälften unter macOS (21.12.2026): nach dem Löschen der
@@ -29,6 +32,7 @@ cd "$ROOT"
 
 workspace=0
 list=0
+build=0
 only=""
 only_set=0
 includes=()
@@ -40,6 +44,7 @@ while [ $# -gt 0 ]; do
     --exclude) shift; excludes+=("$1") ;;
     -p | --package) shift; includes+=("$1") ;;
     --list) list=1 ;;
+    --bauen) build=1 ;;
     --nur-ziele) shift; [ $# -gt 0 ] || { printf '::error::zeitbudget.sh: --nur-ziele ohne Zielauswahl\n' >&2; exit 2; }
                  only=" $(printf '%s' "$1" | tr -s '[:space:]' ' ') "; only_set=1 ;;
     --) shift; extra=("$@"); break ;;
@@ -132,6 +137,13 @@ if [ "$workspace" -eq 1 ]; then
   for p in ${excludes[@]+"${excludes[@]}"}; do selection+=(--exclude "$p"); done
 else
   for p in "${includes[@]}"; do selection+=(-p "$p"); done
+fi
+
+if [ "$build" -eq 1 ]; then
+  args=(test --locked --no-run "${selection[@]}" "${targets[@]}")
+  echo "Zeitbudget-Spur, nur bauen (Pakete:$packages): cargo ${args[*]}"
+  if [ "$list" -eq 1 ]; then exit 0; fi
+  exec cargo "${args[@]}"
 fi
 
 args=(test --locked --no-fail-fast "${selection[@]}" "${targets[@]}" -- zeitbudget:: --test-threads=1 ${extra[@]+"${extra[@]}"})

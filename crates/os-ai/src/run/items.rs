@@ -99,10 +99,11 @@ pub fn resolve_active_questions(cfg: &CrawlConfig, only: &[String]) -> ActiveQue
             }
         };
         match parsed {
-            Ok(def) => out.questions.push(ActiveQuestion {
-                def,
-                routing: RoutingSetting::Automatic,
-            }),
+            // Ausführung je Frage aus dem Profil (AI-035, `ai.routing.<id>`); ohne Eintrag „automatisch“.
+            Ok(def) => match RoutingSetting::from_profile(cfg.ai.routing.get(id)) {
+                Ok(routing) => out.questions.push(ActiveQuestion { def, routing }),
+                Err(e) => out.errors.push(format!("{id}: {e}")),
+            },
             Err(e) => out.errors.push(format!(
                 "{id}: {}",
                 e.iter()
@@ -187,7 +188,14 @@ pub fn input_unavailable(question: &QuestionDef, page: &PageAiFields) -> bool {
         // Bildbytes speichert die Crawl-Datei nicht; ein KI-Lauf ruft keine Seiten bzw. Bilder neu ab (INTEG-008).
         InputField::Image => question.subject == Subject::Page,
         _ => false,
+    }) || question.params.iter().any(|p| {
+        InputField::from_id(&p.source) == Some(InputField::HtmlLang) && !page.has_page_inputs()
     })
+}
+
+/// `params_hash` und `params_json` des Eintrags (Seite, Frage); `None` bei Vorlagen, die der Aufrufer selbst füllt.
+pub(crate) fn row_key(question: &QuestionDef, page: &PageAiFields) -> Option<(String, String)> {
+    crate::decisions::params::row_key(question, page.html_lang.as_deref(), &page.hreflang_self)
 }
 
 /// `structured_data_types` nach 08 AI-032, Nachtrag 01.12.2026 (K4-73, Variante (b)): Die Erhebung ist eine
@@ -236,13 +244,16 @@ pub fn mark_unavailable(
 ) -> Result<usize, StoreError> {
     let mut rows = Vec::new();
     let status = AiStatus::SkippedInputUnavailable.to_string();
-    for q in questions.iter().filter(|q| !q.def.is_template()) {
+    for q in questions {
         let version = q.def.version.to_string();
         for page in pages {
             if !input_unavailable(&q.def, page) || !in_scope(&q.def, &run_item(page)) {
                 continue;
             }
-            let existing = answers::get(conn, page.url_id, &q.def.id, &version, "")?;
+            let Some((hash, json)) = row_key(&q.def, page) else {
+                continue;
+            };
+            let existing = answers::get(conn, page.url_id, &q.def.id, &version, &hash)?;
             if existing.as_ref().is_some_and(|r| !is_open(&r.status)) {
                 continue;
             }
@@ -250,8 +261,8 @@ pub fn mark_unavailable(
                 page.url_id,
                 &q.def.id,
                 &version,
-                "",
-                "{}",
+                &hash,
+                &json,
                 &status,
             ));
         }
@@ -263,6 +274,44 @@ pub fn mark_unavailable(
         answers::upsert_all(conn, &rows)?;
     }
     Ok(rows.len())
+}
+
+fn reads_hreflang(question: &QuestionDef) -> bool {
+    question
+        .params
+        .iter()
+        .any(|p| InputField::from_id(&p.source) == Some(InputField::HreflangSelf))
+}
+
+/// Lässt sich nach dem Crawl feststellen, dass eine Seite die Sprache dieser Frage nicht mehr deklariert? Nicht bei
+/// hreflang-Fragen, wenn der Crawl hreflang-Angaben nicht speichert: Dann sagt ihr Fehlen nichts aus.
+pub fn language_is_stored(question: &QuestionDef, config: &CrawlConfig) -> bool {
+    config.spider.hreflang.store || !reads_hreflang(question)
+}
+
+/// Entfernt zu Beginn eines Laufs die Einträge zu einer früher deklarierten Sprache (08 AI-057, Nachtrag 27.12.2026): Es
+/// gilt nur die Antwort zur aktuellen. Spalten und Export prüfen das selbst; der Lauf räumt auf, damit alte offene Einträge
+/// nicht mitzählen und auch Seiten ohne gespeicherte KI-Eingaben (Sprache nur aus dem HTML ableitbar) stimmen. Vorlagen,
+/// die der Aufrufer füllt, bleiben unberührt. Eine Seite ohne hreflang-Angabe hat keine mehr; speichert der Crawl sie nicht
+/// (`spider.hreflang.store`), gehört die Frage deshalb nicht in `questions` ([`language_is_stored`]). Rückgabe: Zahl der
+/// gelöschten Einträge.
+pub fn forget_superseded(
+    conn: &Connection,
+    questions: &[ActiveQuestion],
+    pages: &[PageAiFields],
+) -> Result<usize, StoreError> {
+    let mut deleted = 0;
+    for q in questions.iter().filter(|q| q.def.is_template()) {
+        // `<html lang>` ist nur mit den KI-Eingaben der Seite bekannt, hreflang steht in der Crawl-Datei.
+        let hreflang = reads_hreflang(&q.def);
+        let current: Vec<(i64, String)> = pages
+            .iter()
+            .filter(|p| hreflang || p.has_page_inputs())
+            .filter_map(|p| Some((p.url_id, row_key(&q.def, p)?.0)))
+            .collect();
+        deleted += answers::delete_superseded(conn, &q.def.id, &current)?;
+    }
+    Ok(deleted)
 }
 
 /// Eine Zeile je Eintrag (08 AI-020, Nachtrag 28.11.2026 „Ein offener Eintrag ist eine Zeile“): Nach dem geordneten Ende
@@ -282,13 +331,17 @@ pub fn mark_open(
 ) -> Result<usize, StoreError> {
     let unavailable = mark_unavailable(conn, questions, pages)?;
     let mut rows = Vec::new();
-    for q in questions.iter().filter(|q| {
-        !q.def.is_template() && q.def.subject != Subject::Image && q.def.scope().segment.is_none()
-    }) {
+    for q in questions
+        .iter()
+        .filter(|q| q.def.subject != Subject::Image && q.def.scope().segment.is_none())
+    {
         let version = q.def.version.to_string();
         let scope = q.def.scope();
         for page in pages {
-            if answers::get(conn, page.url_id, &q.def.id, &version, "")?.is_some() {
+            let Some((hash, json)) = row_key(&q.def, page) else {
+                continue;
+            };
+            if answers::get(conn, page.url_id, &q.def.id, &version, &hash)?.is_some() {
                 continue;
             }
             let item = run_item(page);
@@ -306,8 +359,8 @@ pub fn mark_open(
                 page.url_id,
                 &q.def.id,
                 &version,
-                "",
-                "{}",
+                &hash,
+                &json,
                 &status.to_string(),
             ));
         }

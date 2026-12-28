@@ -1,6 +1,6 @@
 //! Ablauf eines Laufs: Crawl (neu, fortgesetzt oder geladen) → Crawl-Analyse → Exporte → Speichern.
 //!
-//! Phasen für `--json-progress`: `validate` (in `lib.rs`), `crawl`, `analysis`, `export`, `send` (nur mit
+//! Phasen für `--json-progress`: `validate` (in `lib.rs`), `crawl`, `analysis`, `ai` (nur mit KI-Aufgaben), `export`, `send` (nur mit
 //! `--send-evnxt`), `notify`, `done`.
 //! Reihenfolge der Schlusszeile: Sie ist immer die letzte Zeile auf stderr und nennt Ergebnis und
 //! Exit-Code.
@@ -222,6 +222,33 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
         }
     }
 
+    if plan.config.ai.enabled {
+        crate::ai::report_cost(&crawled.path, rep);
+    }
+    // AI-022: Vergleich und Exporte beginnen erst, wenn die KI-Aufgaben fertig sind.
+    let ai = if crawled.failed {
+        crate::ai::AiEnd::default()
+    } else {
+        let work = crate::ai::run(
+            plan,
+            &crawled.path,
+            secrets.clone(),
+            execution_clock(),
+            rep,
+            signals,
+        );
+        Box::pin(work).await?
+    };
+    if ai.interrupted {
+        ai.summary.iter().for_each(|line| rep.info(line));
+        return Ok(Outcome::new(
+            Exit::Interrupted,
+            "Unterbrochen – der Crawl ist gespeichert, keine Exporte. Offene KI-Einträge bleiben „Pending“ und gehen mit \
+             einem neuen KI-Lauf hinaus",
+        )
+        .with_crawl(&crawled.path, Some(crawled.crawled)));
+    }
+
     let mut failures = 0u32;
     let mut comparison_failed = false;
     if plan.compare_with_previous && crawled.failed {
@@ -319,6 +346,7 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
         discard(&crawled.path, rep);
     }
 
+    ai.summary.iter().for_each(|line| rep.info(line));
     rep.phase("notify");
     rep.phase("done");
     let warnings = rep.warnings();
@@ -465,14 +493,23 @@ fn deps_with_apis(plan: &Plan, id: Option<CrawlId>, hook: FinishedHook) -> Engin
     let mut value = deps(id, hook);
     value.secrets = api_secrets(plan);
     // M4-D05 (08 AI-020 [M4], AI-039): KI-Warteschlange (automatische Ausführung, SIGINT und `--resume` über die
-    // Engine); ohne Schalter „KI (Vorschau)“ keine. Eigene KI-Befehle baut M4-C01.
-    value.ai_queue = os_ai::run::standalone_queue(&plan.paths.settings, "cli", value.clock.clone());
+    // Engine); ohne Schalter „KI (Vorschau)“ keine. Angeforderte KI-Aufgaben laufen nach dem Crawl (`crate::ai`).
+    value.ai_queue = crate::ai::hold_queue(
+        plan,
+        os_ai::run::standalone_queue(&plan.paths.settings, "cli", value.clock.clone()),
+    );
     value
 }
 /// 08 AI-020, Nachtrag 28.11.2026 (N01 E19): Die CLI hat in 1.1 keinen KI-Lauf nach dem Crawl; aktive Fragen mit
 /// Segment-Bereich bleiben ohne Einträge. Startet ein Crawl mit solchen Fragen (Schalter „KI (Vorschau)“ an), steht eine
 /// Warnzeile auf stderr. Sie zählt nicht für `--strict` (Exit-Code wie ohne die Frage).
+///
+/// Mit angeforderter Aufgabe `decisions` laufen sie nach dem Crawl; dann entfällt die Warnung.
 fn warn_segment_questions(plan: &Plan, rep: &Reporter) {
+    let requested = |ai: &crate::ai::AiPlan| ai.tasks.contains(&crate::ai::AiTask::Decisions);
+    if plan.ai.as_ref().is_some_and(requested) {
+        return;
+    }
     let on = os_model::settings::AppSettings::load(&plan.paths.settings)
         .is_ok_and(|s| os_ai::PreviewSwitch::from_settings(&s).is_on());
     if !on {
@@ -1142,6 +1179,27 @@ async fn export_phase(
         }
     }
 
+    if let Some(query) = &plan.export_query {
+        let result = crate::ai::query::export(
+            &file,
+            query,
+            out,
+            plan.format,
+            &labeled_writer_options(&cfg, &plan.header_labels),
+            &signals.cancel_token(),
+        );
+        match result {
+            Ok(info) => {
+                report_file(rep, &info);
+                files += 1;
+            }
+            Err(message) => {
+                failures += 1;
+                rep.error(format!("Abfrage '{}': {message}", query.name));
+            }
+        }
+    }
+
     if let Some(staging) = &staging {
         let staged: Vec<_> = rep
             .exported_files()
@@ -1218,6 +1276,24 @@ async fn export_phase(
     let out = final_out;
     if signals.is_interrupted() {
         return ExportEnd::Interrupted;
+    }
+    if plan.action_plan {
+        let name = crate::registry::ACTION_PLAN;
+        match crate::ai::export_action_plan(&file, out) {
+            Ok(Some(path)) => {
+                rep.note_export(&path);
+                rep.info(format!("Export: {}", path.display()));
+                files += 1;
+            }
+            // OUT-194: fehlende Voraussetzung ist eine Warnung.
+            Ok(None) => rep.warn(format!(
+                "report '{name}' requires an AI audit summary (--ai-tasks audit-summary)"
+            )),
+            Err(message) => {
+                failures += 1;
+                rep.error(format!("Export '{name}' fehlgeschlagen: {message}"));
+            }
+        }
     }
     for images in [false, true] {
         if if images {

@@ -357,7 +357,6 @@ async fn the_overview_names_every_kind_of_the_allow_list() {
             "canonicals",
             "configuration",
             "crawlFacts",
-            "links",
             "pageSource",
             "pages",
             "responseHeaders",
