@@ -575,6 +575,7 @@
       "enabled": false,
       "device": "mobile",
       "local": false,
+      "send_headers": false,
       "metric_groups": [],
       "limits": {
         "retries": 5,
