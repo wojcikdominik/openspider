@@ -1055,15 +1055,16 @@ async fn render_page<F: Fetch>(
                     .filter(|l| l.doc_order == u32::MAX)
                     .cloned(),
             );
-            a.extra
-                .ext
-                .extend(crate::render_glue::comparison(&raw, &dom).into_iter().map(
-                    |(key, value)| os_model::ExtWrite {
+            a.extra.ext.extend(
+                crate::render_glue::comparison(&raw, &dom)
+                    .into_iter()
+                    .chain(crate::render_glue::wait_fact(rendered.wait_result))
+                    .map(|(key, value)| os_model::ExtWrite {
                         url: item.id,
                         key,
                         value,
-                    },
-                ));
+                    }),
+            );
             a.origins = crate::render_glue::merge(&raw, &mut dom);
             // Keep raw noindex authoritative even when a script removes it (TECH-006/105).
             if !raw.effective_index {
