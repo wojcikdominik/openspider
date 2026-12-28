@@ -145,6 +145,13 @@ impl CrawlHandle {
         self.control.notify.notify_one();
     }
 
+    /// Wie [`pause`](Self::pause), aber der Prozess bleibt Besitzer und wartet auf das Fortsetzen (OUT-286): `owner_pid`
+    /// bleibt gesetzt; Heartbeat und Freigabe übernimmt danach [`crate::control::Listener`].
+    pub fn pause_and_wait(&self) {
+        self.control.hold.store(true, Ordering::SeqCst);
+        self.pause();
+    }
+
     /// Beendet den Crawl; die Warteschlange bleibt erhalten. Laufende Abrufe werden noch gespeichert.
     pub fn stop(&self) {
         self.control.stop.store(STOP_STOP, Ordering::SeqCst);
@@ -767,6 +774,7 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         memory_threads: AtomicU32::new(u32::MAX),
         stop: AtomicU8::new(STOP_NONE),
         reason: Mutex::new(None),
+        hold: Default::default(),
     });
     let render_session = crate::render_glue::Session::new(
         &init.cfg,
@@ -1380,11 +1388,19 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
     ));
     let at = clock.now().to_db();
     last.meta.push(("heartbeat_at".to_string(), at.clone()));
-    // Der Prozess besitzt den Crawl nicht mehr (F-14 des M2-Konzepts); der Determinismus-Test bleibt gültig.
-    last.meta.push(("owner_pid".to_string(), String::new()));
+    let reason_code = (state == CrawlState::Paused)
+        .then(|| ctl.reason.lock().unwrap_or_else(|p| p.into_inner()).take())
+        .flatten();
+    // OUT-286: Eine angeforderte Pause mit wartendem Prozess behält den Besitzer; eine Pause, die die Engine selbst auslöst
+    // (Speicherplatz, Arbeitsspeicher), nicht.
+    let held =
+        state == CrawlState::Paused && reason_code.is_none() && ctl.hold.load(Ordering::SeqCst);
+    if !held {
+        // Der Prozess besitzt den Crawl nicht mehr (F-14 des M2-Konzepts); der Determinismus-Test bleibt gültig.
+        last.meta.push(("owner_pid".to_string(), String::new()));
+    }
     if state == CrawlState::Paused {
         last.meta.push(("paused_at".to_string(), at));
-        let reason_code = ctl.reason.lock().unwrap_or_else(|p| p.into_inner()).take();
         last.meta.push((
             "pause_reason".to_string(),
             reason_code

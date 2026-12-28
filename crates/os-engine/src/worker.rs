@@ -69,6 +69,8 @@ pub(crate) struct Control {
     pub stop: AtomicU8,
     /// Grund einer Pause, die die Engine selbst auslöst (Speicherplatz): `(Code, Meldung)`.
     pub reason: Mutex<Option<(&'static str, String)>>,
+    /// Der Prozess behält den Crawl nach der Pause und wartet auf das Fortsetzen (OUT-286).
+    pub hold: std::sync::atomic::AtomicBool,
 }
 
 /// Kein Stopp angefordert.
