@@ -231,6 +231,7 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
             device: PsiDevice::Desktop,
             local: true,
             lighthouse_path: Some("/opt/lighthouse/cli/index.js".into()),
+            send_headers: true,
             metric_groups: vec!["crux".into(), "lab".into()],
             ..Default::default()
         },
