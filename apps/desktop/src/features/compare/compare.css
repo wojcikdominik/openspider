@@ -35,3 +35,8 @@
 .os-compare-tab-strip > .os-compare-controls > span { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .os-compare-tab-strip .os-btn { height: 24px; min-height: 24px; padding-block: 0; }
 .os-compare-tab-strip [role="alert"] { margin: 0; }
+/* UI-004: an open comparison brings a row of buttons. They stand beside the navigation only while it keeps the width it
+   needs for one row; otherwise they take a row of their own and the navigation has the full width, as without a comparison. */
+.os-compare-tab-strip-open { flex-wrap: wrap; height: auto; gap: 0 8px; }
+.os-compare-tab-strip-open > .u10-top-tabs { flex: 1 1 min(100%, 1160px); height: auto; }
+.os-compare-tab-strip-open > .os-compare-controls { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; padding: 4px 8px; }

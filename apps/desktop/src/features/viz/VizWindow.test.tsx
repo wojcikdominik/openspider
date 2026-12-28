@@ -127,6 +127,15 @@ describe("Visualisierungsfenster", () => {
   });
 
   // spec: UI-096
+  // spec: UI-091
+  it("eingeklappte Ebenen unter der Aufklapptiefe 3 melden kein erreichtes Knotenbudget", async () => {
+    core = new FakeVizCore(() => genUiLarge([1, 2, 4, 8, 16]));
+    await openWindow("crawlTree");
+    await screen.findByText("15 nodes");
+    expect(screen.queryByText(/Node budget reached/)).toBeNull();
+  });
+
+  // spec: UI-096
   it("„Teilbaum öffnen“ lädt die direkten Kinder eines gekappten Knotens nach", async () => {
     core = new FakeVizCore(() => genUiLarge([1, 30, 3000]));
     await openWindow("crawlTree");

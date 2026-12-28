@@ -278,9 +278,12 @@ impl Snapshot {
         }
         let mut visible = Vec::new();
         let mut selected = BTreeSet::new();
+        // Nur wenn das Budget die Auswahl beendet: Ebenen unter der Aufklapptiefe sind eingeklappt, nicht gekürzt (UI-096).
+        let mut budget_reached = false;
         let mut queue: VecDeque<_> = projected_roots.into_iter().map(|r| (r, 0)).collect();
         while let Some((id, depth)) = queue.pop_front() {
             if visible.len() == options.budget as usize {
+                budget_reached = true;
                 break;
             }
             selected.insert(id);
@@ -352,7 +355,7 @@ impl Snapshot {
             node.hidden_descendants = descendants[&id] - visible_descendants[&id];
             nodes.push(node);
         }
-        let truncated = selected.len() < order.len();
+        let truncated = budget_reached && selected.len() < order.len();
         Ok(Graph {
             nodes,
             edges,

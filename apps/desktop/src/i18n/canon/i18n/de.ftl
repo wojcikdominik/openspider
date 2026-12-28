@@ -588,3 +588,15 @@ status-hint-output-limit-reached = Ausgabegrenze erreicht – max_tokens erhöhe
 status-hint-image-unavailable = Bild war beim KI-Lauf nicht abrufbar – Grund in der Spalte „Status Detail“; ein neuer KI-Lauf versucht es wieder
 status-hint-input-unavailable = Für diese Frage fehlen gespeicherte Seiteninhalte – Seiten erneut crawlen
 status-hint-stored-html-missing = Für diesen Prompt fehlt gespeichertes HTML – Seiten erneut crawlen, dabei muss „HTML speichern“ an sein (bei JavaScript-Rendering „Gerendertes HTML speichern“)
+
+## Vergleichsspalten (TECH-300, UI-121): Element und Zusatz
+column-link-change = Linkänderung
+column-previous-anchor = Vorheriger Anker
+column-redirect-chain-length = Länge der Weiterleitungskette
+column-redirect-target = Weiterleitungsziel
+column-unique-type-names = Eindeutige Typnamen
+column-canonical = Canonical
+compared-column-current = { $column } (aktuell)
+compared-column-previous = { $column } (vorher)
+compared-column-change = Änderung { $column }
+compared-column-change-percent = Änderung { $column } in %
