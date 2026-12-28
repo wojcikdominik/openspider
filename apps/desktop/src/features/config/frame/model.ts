@@ -35,7 +35,7 @@ export type LockReason = "pause" | "newCrawl" | "foreign";
 
 /**
  * Felder, die zur Laufzeit wirken (F-13, Abbild von `live_field` in `os-app`): Schwellwerte/Voreinstellungen, Duplikate, Links,
- * Segmente, Crawl-Analyse, `speed.threads` und `issues.ignore_non_indexable`.
+ * Segmente, Crawl-Analyse, `speed.threads`, `issues.ignore_non_indexable` und `issues.overrides`.
  */
 export const PRESET_KEYS: readonly string[] = [
   "title.max_chars",
@@ -70,7 +70,8 @@ export function isLiveField(path: string): boolean {
     PRESET_KEYS.includes(path) ||
     ["duplicates.", "links.", "segments.", "analysis."].some((p) => path.startsWith(p)) ||
     path === "speed.threads" ||
-    path === "issues.ignore_non_indexable"
+    path === "issues.ignore_non_indexable" ||
+    path === "issues.overrides"
   );
 }
 
