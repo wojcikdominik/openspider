@@ -18,6 +18,7 @@ mod embeddings;
 pub use ai_custom::*;
 pub use embeddings::*;
 mod io;
+mod json;
 mod migrate;
 mod prepared;
 mod schema;
@@ -28,6 +29,10 @@ mod validate;
 mod w1;
 
 pub use io::{ConfigLoadError, LoadedConfig, DEFAULT_PROFILE_FILE};
+pub use json::{
+    has_comments, is_profile_file_name, profile_file_stem, ProfileFormat, JSON_PROFILE_EXTENSION,
+    JSON_SCHEMA_URL,
+};
 pub use migrate::{migrate_toml, MigrationReport};
 pub use prepared::*;
 pub use schema::{json_schema, json_schema_string};
@@ -42,6 +47,7 @@ use crate::enums::{
     RobotsUnreachablePolicy,
 };
 use crate::error::ModelError;
+use crate::issue::{IssuePriority, IssueType};
 
 /// Aktuelle Version des `.osconfig`-Formats. Version 2 (M2-F01) ergänzt die Abschnitte `rendering`, `extraction`,
 /// `limits`, `advanced`, `content`, `spelling`, `grammar`, `custom_search`, `custom_extraction`, `custom_js`,
@@ -1112,18 +1118,38 @@ impl Default for DuplicatesConfig {
     }
 }
 
-/// Issue-Berechnung (CRAWL-089).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// Issue-Berechnung (CRAWL-089) und eigene Einstufung (UI-151).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct IssuesConfig {
     /// Nicht indexierbare URLs aus Problemfiltern ausnehmen.
     pub ignore_non_indexable: bool,
+    /// Abweichungen vom Issue-Katalog (UI-151); ohne Abweichung fehlt der Abschnitt in der Datei.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub overrides: Vec<IssueOverride>,
+}
+
+/// Anpassung eines Issues: nur die Werte, die vom Katalog abweichen (UI-151).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Default)]
+pub struct IssueOverride {
+    /// Kennung im Issue-Katalog, z. B. `page-titles-duplicate`.
+    pub id: String,
+    /// Eingeschaltet; ohne Wert gilt der Katalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// Typ; ohne Wert gilt der Katalog.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub issue_type: Option<IssueType>,
+    /// Priorität; ohne Wert gilt der Katalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<IssuePriority>,
 }
 
 impl Default for IssuesConfig {
     fn default() -> Self {
         IssuesConfig {
             ignore_non_indexable: true,
+            overrides: Vec::new(),
         }
     }
 }
@@ -1352,6 +1378,27 @@ pub struct ExportConfig {
     pub line_ending: LineEnding,
     /// Inlink-Exporte für alle Filter anbieten (OUT-066).
     pub inlinks_for_all_filters: bool,
+    /// Bulk-Export „Web: All Page Markdown“ (OUT-289).
+    pub markdown: MarkdownExportConfig,
+}
+
+/// Seiten als Markdown (OUT-289).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct MarkdownExportConfig {
+    /// Nur den Inhaltsbereich (ONPAGE-140) statt des ganzen `<body>` umwandeln.
+    pub content_area: bool,
+    /// Kopfdaten (Adresse, Titel, Status, Zeitpunkt, Quelle) als YAML-Block voranstellen.
+    pub front_matter: bool,
+}
+
+impl Default for MarkdownExportConfig {
+    fn default() -> Self {
+        Self {
+            content_area: true,
+            front_matter: true,
+        }
+    }
 }
 
 impl Default for ExportConfig {
@@ -1362,6 +1409,7 @@ impl Default for ExportConfig {
 
             utf8_bom: true,
             line_ending: LineEnding::Crlf,
+            markdown: MarkdownExportConfig::default(),
         }
     }
 }

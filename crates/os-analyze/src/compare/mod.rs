@@ -546,6 +546,15 @@ impl Comparison {
         Ok(rows)
     }
 
+    /// Übernimmt die Issue-Anpassungen, die seit dem Öffnen in die Crawl-Dateien geschrieben wurden (UI-151): Sie wirken
+    /// auch in einem offenen Vergleich sofort. Zähler hängen nicht daran.
+    pub fn refresh_issue_overrides(&mut self) -> Result<(), CompareError> {
+        for side in &mut self.sides {
+            side.config.issues.overrides = side.file.config()?.issues.overrides;
+        }
+        Ok(())
+    }
+
     /// Issues im Vergleich (OUT-143): jeder Filter mit Katalogeintrag, der in mindestens einem Crawl Treffer hat;
     /// fehlt das Issue in einem Crawl, steht dort 0. Reihenfolge wie die Issues-Liste (Typ, Priorität, Name).
     pub fn issues(&mut self, cancel: &CancelToken) -> Result<Vec<IssueComparison>, CompareError> {

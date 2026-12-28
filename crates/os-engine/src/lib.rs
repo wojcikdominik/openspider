@@ -13,6 +13,7 @@ pub mod ai_input;
 pub mod ai_queue;
 pub(crate) mod budget;
 pub mod config_check;
+pub mod control;
 pub mod crawl;
 pub mod decide;
 pub mod diag;

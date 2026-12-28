@@ -71,6 +71,8 @@ pub(crate) struct Control {
     pub reason: Mutex<Option<(&'static str, String)>>,
     /// Eingriffe des Nutzers bei pausierten Hosts (CRAWL-149).
     pub host_actions: Mutex<Vec<(String, crate::host_pause::HostAction)>>,
+    /// Der Prozess behält den Crawl nach der Pause und wartet auf das Fortsetzen (OUT-286).
+    pub hold: std::sync::atomic::AtomicBool,
 }
 
 /// Kein Stopp angefordert.

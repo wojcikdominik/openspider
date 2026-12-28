@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use os_model::budget::MicroUsd;
-use os_model::Progress;
+use os_model::{CrawlId, Progress};
 use serde_json::json;
 
 /// Gemeinsame Ausgabe des Laufs.
@@ -28,6 +28,8 @@ pub struct Reporter {
     exported: Mutex<Vec<PathBuf>>,
     /// Kosten bezahlter Dienste und Budget für die JSON-Zeilen (05 UI-013).
     cost: Mutex<Option<(MicroUsd, Option<MicroUsd>)>>,
+    /// Crawl dieses Laufs und ob er auf das Fortsetzen wartet (für die Laufhistorie, OUT-286).
+    run: Mutex<(Option<CrawlId>, bool)>,
 }
 
 /// Höchstzahl gemerkter Warnungen.
@@ -57,6 +59,7 @@ impl Reporter {
             kept_warnings: Mutex::new(Vec::new()),
             exported: Mutex::new(Vec::new()),
             cost: Mutex::new(None),
+            run: Mutex::new((None, false)),
         })
     }
 
@@ -179,7 +182,25 @@ impl Reporter {
         self.warnings.load(Ordering::SeqCst)
     }
 
-    /// Beginn einer Phase (`validate`, `crawl`, `analysis`, `ai`, `export`, `send`, `notify`, `done`), nur mit
+    /// Der Crawl dieses Laufs hat begonnen.
+    pub fn run_started(&self, id: CrawlId) {
+        self.run.lock().unwrap_or_else(|p| p.into_inner()).0 = Some(id);
+    }
+
+    /// Der Crawl wartet auf das Fortsetzen bzw. läuft wieder (OUT-286).
+    pub fn paused(&self, paused: bool) {
+        self.run.lock().unwrap_or_else(|p| p.into_inner()).1 = paused;
+        if paused {
+            self.phase("paused");
+        }
+    }
+
+    /// Crawl dieses Laufs und ob er auf das Fortsetzen wartet.
+    pub fn run_state(&self) -> (Option<CrawlId>, bool) {
+        *self.run.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Beginn einer Phase (`validate`, `crawl`, `paused`, `analysis`, `ai`, `export`, `send`, `notify`, `done`), nur mit
     /// `--json-progress`.
     pub fn phase(&self, name: &str) {
         if self.json && !self.quiet {

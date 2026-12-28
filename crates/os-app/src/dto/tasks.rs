@@ -100,6 +100,9 @@ pub struct TaskExecution {
     pub run_if_missed: bool,
     /// Mit dem vorherigen Crawl der Aufgabe vergleichen (OUT-152).
     pub auto_compare: bool,
+    /// Pausierte Läufe beenden nach (h); 0 = unbegrenzt, nicht gesetzt = 24 (OUT-286).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_pause_h: Option<u32>,
 }
 
 /// Art eines Exports der Aufgabe.
@@ -251,6 +254,8 @@ pub struct TaskEvnxtRun {
 pub enum TaskRunState {
     /// Läuft.
     Running,
+    /// Pausiert; der Prozess wartet auf das Fortsetzen (OUT-286).
+    Paused,
     /// Erfolgreich.
     Succeeded,
     /// Fehlgeschlagen.

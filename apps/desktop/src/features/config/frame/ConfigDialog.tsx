@@ -10,12 +10,13 @@ import { crawl as crawlApi } from "../../../ipc/crawl";
 import { toCmdError } from "../../../ipc/errors";
 import { profile as profileApi } from "../../../ipc/profile";
 import { finishingShown, useSession } from "../../../state/session";
+import { useTabs } from "../../../state/tabs";
 import { Banner, Button, DialogFooter, IconButton, SearchField, Select, useTopmostEscape, type BannerKind } from "../../../ui/primitives";
 import { ConfigProvider, messageText, useConfig as useConfigContext, type ConfigContextValue } from "./context";
 import { DiffPanel } from "./DiffPanel";
 import { useConfigDraft } from "./draft";
 import { focusAnchor } from "./focus";
-import { deviations, pageForAnchor, runModeOf, type ConfigJson } from "./model";
+import { changedPaths, deviations, pageForAnchor, runModeOf, type ConfigJson } from "./model";
 import { checkProfileLoad, useProfileList } from "./profiles";
 import { navigation, resolvePages, type ResolvedPage } from "./registry";
 import { searchPages } from "./search";
@@ -148,8 +149,11 @@ export function ConfigDialog() {
       closeConfig();
       return;
     }
+    const reclassified = changedPaths(draft.saved, draft.cfg).includes("issues.overrides");
     const result = await draft.save();
     if (!result) return;
+    // UI-151: the type symbols of the filter bar are part of the tab catalog; counts and lists refresh with the next tick.
+    if (reclassified) void useTabs.getState().load();
     if (result.deferred.length > 0) {
       setNotice({ kind: "info", text: t("config-deferred", { fields: result.deferred.join(", ") }) });
       return;

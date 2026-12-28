@@ -1,0 +1,3 @@
+.os-cfg-issues td { white-space:nowrap; }
+.os-cfg-issues tr[data-off="true"] th { color:var(--os-text-muted); }
+.os-cfg-issues-tools { display:flex; flex-wrap:wrap; align-items:end; gap:var(--os-size-8); margin-block:var(--os-size-8); }

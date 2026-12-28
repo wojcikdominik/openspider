@@ -13,6 +13,7 @@ export function managementFixture() {
   let rows = structuredClone(fixtureRows);
   let ps = structuredClone(data.projects);
   let nextOp = 0;
+  let generation = 1;
   let lastHandle: OpHandle | null = null;
   const operation = (name: string) => (lastHandle = { opId: `fixture-${++nextOp}`, labelKey: name, cancellable: name !== "repair" });
   core.handlers.set("crawls.list", () => structuredClone(rows));
@@ -21,6 +22,9 @@ export function managementFixture() {
   core.handlers.set("projects.create", args => { const p = { id: `project-${ps.length}`, name: (args as { name: string }).name, locked: false, crawls: 0 }; ps.push(p); return p; });
   core.handlers.set("projects.rename", args => { const a = args as { id: string; name: string }; const p = ps.find(p => p.id === a.id)!; for (const row of rows) if (row.project === p.name) row.project = a.name; p.name = a.name; });
   core.handlers.set("projects.lock", args => { const a = args as { id: string; locked: boolean }; ps.find(p => p.id === a.id)!.locked = a.locked; });
+  core.handlers.set("projects.delete", args => { const a = args as { id: string }; const p = ps.find(p => p.id === a.id)!; rows = rows.filter(r => r.project !== p.name); ps = ps.filter(q => q !== p); generation++; return operation("delete"); });
+  core.handlers.set("crawls.generation", () => ({ count: generation }));
+  core.handlers.set("crawls.comparisons", args => (args as { ids: string[] }).ids.includes(rows[0]?.crawl.crawlId ?? "") ? ["Kunde A – Alpha vs Beta"] : []);
   for (const name of ["lock", "unlock"]) core.handlers.set(`crawls.${name}`, args => { for (const row of rows) if ((args as { ids: string[] }).ids.includes(row.crawl.crawlId)) row.locked = name === "lock"; });
   for (const name of ["move", "delete", "duplicate", "import", "export"]) core.handlers.set(`crawls.${name}`, () => operation(name));
   for (const name of ["crawls.copyIds", "crawls.reveal", "crawl.pause", "crawl.resume", "op.cancel", "config.set"]) core.handlers.set(name, () => undefined);
@@ -33,5 +37,7 @@ export function managementFixture() {
     check: async () => undefined, repair: async () => operation("repair"), configuration: async () => ({ schemaVersion: 2, generator: "fixture", config: { mode: "spider", fixture: true } }),
   };
   return { core, desktop, rows: () => rows, projects: () => ps, handle: () => lastHandle,
-    setRows(value: CrawlListing[]) { rows = value; }, setDestination(value: string | null) { destination = value; }, setPaths(value: string[] | null) { paths = value; } };
+    setRows(value: CrawlListing[]) { rows = value; },
+    /** A change made by another process: the shared index counts it. */
+    changeOutside(change: (rows: CrawlListing[]) => CrawlListing[]) { rows = change(rows); generation++; }, setDestination(value: string | null) { destination = value; }, setPaths(value: string[] | null) { paths = value; } };
 }

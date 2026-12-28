@@ -262,3 +262,40 @@ async fn stale_and_pending_segments_are_never_counted_as_zero() {
         assert!(error.contains("ausstehend"), "{error}");
     }
 }
+
+// spec: UI-151, AI-106
+// Der Plan übernimmt Einstufung und Abschalten aus dem Profil; ohne Einträge bleibt er unverändert.
+#[tokio::test]
+async fn the_plan_follows_the_issue_overrides_of_the_profile() {
+    let cfg = config();
+    let fx = crawl(&cfg).await;
+    let before = facts(&fx, &cfg, all());
+    let mut changed = cfg.clone();
+    changed.issues.overrides = vec![
+        os_model::IssueOverride {
+            id: "page-titles-duplicate".into(),
+            enabled: Some(false),
+            ..Default::default()
+        },
+        os_model::IssueOverride {
+            id: "page-titles-over-max-chars".into(),
+            issue_type: Some(os_model::IssueType::Issue),
+            priority: Some(os_model::IssuePriority::High),
+            ..Default::default()
+        },
+    ];
+    let after = facts(&fx, &changed, all());
+    assert!(before
+        .issues
+        .iter()
+        .any(|i| i.id == "page-titles-duplicate"));
+    assert!(!after.issues.iter().any(|i| i.id == "page-titles-duplicate"));
+    assert_eq!(after.total_issues, before.total_issues - 1);
+    let moved = after
+        .issues
+        .iter()
+        .find(|i| i.id == "page-titles-over-max-chars")
+        .unwrap();
+    assert_eq!(moved.priority, "High");
+    assert_order(&after);
+}

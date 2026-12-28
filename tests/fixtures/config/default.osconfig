@@ -466,6 +466,10 @@ utf8_bom = true
 line_ending = "crlf"
 inlinks_for_all_filters = true
 
+[export.markdown]
+content_area = true
+front_matter = true
+
 [spelling]
 enabled = false
 mode = "auto"

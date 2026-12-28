@@ -455,7 +455,20 @@ struct CrawlNetworks(std::sync::Mutex<std::collections::HashMap<CrawlKey, Networ
 pub async fn resume(app: &App, ctx: CallCtx) -> Result<(), CmdError> {
     let service = app.ext::<SessionService>();
     let _guard = service.mutation.lock().await;
-    let s = super::current(app, &ctx.window)?;
+    let mut s = super::current(app, &ctx.window)?;
+    // OUT-286: Der Crawl wurde nur lesend geöffnet, weil ihn ein anderer Prozess führte. Hat der ihn inzwischen
+    // freigegeben oder ist er beendet, übernimmt ihn die App hier.
+    if !s.writable
+        && feed::snapshot(app, s.key.clone())
+            .await?
+            .0
+            .owner
+            .controllable
+    {
+        app.write_queue().register(s.key.clone(), s.path.clone());
+        s.writable = true;
+        app.sessions().set_current(ctx.window.clone(), s.clone());
+    }
     ensure_idle(app, &s).await?;
     if busy_operations(app) {
         return Err(super::busy());
@@ -465,19 +478,20 @@ pub async fn resume(app: &App, ctx: CallCtx) -> Result<(), CmdError> {
     let continuation = super::protection::continuation(app, &s).await?;
     // A background WAL merge must not compete with the resumed writer (CRAWL-126).
     super::merge::cancel(app, &s.key).await;
-    let cfg = app
+    let (cfg, by_cli) = app
         .read_pool()
         .run_cached(
             s.key.clone(),
             "session-meta",
             crate::runtime::current_cancel(),
             |f, _| {
-                if f.meta()?.end_reason == Some(os_model::EndReason::Stopped) {
+                let meta = f.meta()?;
+                if meta.end_reason == Some(os_model::EndReason::Stopped) {
                     return Err(os_store::StoreError::InvalidInput(
                         "stopped crawl cannot resume".into(),
                     ));
                 }
-                f.config()
+                Ok((f.config()?, meta.owner_kind.as_deref() == Some("cli")))
             },
         )
         .await?;
@@ -534,6 +548,7 @@ pub async fn resume(app: &App, ctx: CallCtx) -> Result<(), CmdError> {
             },
         );
     }
+    let key = s.key.clone();
     attach(
         app,
         ctx,
@@ -543,6 +558,9 @@ pub async fn resume(app: &App, ctx: CallCtx) -> Result<(), CmdError> {
         h,
         CrawlEvent::Resumed(s.key),
     );
+    if by_cli {
+        crate::commands::tasks::note_resumed(app, key);
+    }
     Ok(())
 }
 

@@ -39,6 +39,10 @@ pub enum Sub {
 
 /// Optionen des Headless-Betriebs.
 #[derive(Debug, Clone, Default, clap::Args)]
+#[command(group = clap::ArgGroup::new("manage").multiple(false).conflicts_with_all([
+    "crawl", "crawl_list", "crawl_sitemap", "crawl_google_sheet", "load_crawl", "run_task", "list_crawls",
+    "convert_config", "crawl_comparison"
+]))]
 pub struct RunArgs {
     // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
     /// Die im Profil eingeschalteten KI-Prompts nach dem Crawl ausführen.
@@ -168,6 +172,77 @@ pub struct RunArgs {
     #[arg(long, help_heading = "Quelle")]
     pub list_crawls: bool,
 
+    // ---- Verwaltung (OUT-287) -----------------------------------------------------------------
+    /// [OS-Erweiterung] Löscht gespeicherte Crawls; ohne `--yes` nur nach Rückfrage am Terminal.
+    #[arg(
+        long,
+        value_name = "ID[,ID…]",
+        value_delimiter = ',',
+        num_args = 1,
+        help_heading = "Verwaltung",
+        group = "manage"
+    )]
+    pub delete_crawl: Vec<String>,
+
+    /// [OS-Erweiterung] Benennt einen gespeicherten Crawl um.
+    #[arg(long, num_args = 2, value_names = ["ID", "NAME"], help_heading = "Verwaltung", group = "manage")]
+    pub rename_crawl: Option<Vec<String>>,
+
+    /// [OS-Erweiterung] Ordnet gespeicherte Crawls einem anderen Projekt zu (mit `--to-project`).
+    #[arg(
+        long,
+        value_name = "ID[,ID…]",
+        value_delimiter = ',',
+        num_args = 1,
+        help_heading = "Verwaltung",
+        group = "manage",
+        requires = "to_project"
+    )]
+    pub move_crawl: Vec<String>,
+
+    /// [OS-Erweiterung] Vorhandenes Zielprojekt für `--move-crawl`; `""` entfernt die Zuordnung.
+    #[arg(
+        long,
+        value_name = "NAME",
+        help_heading = "Verwaltung",
+        requires = "move_crawl"
+    )]
+    pub to_project: Option<String>,
+
+    /// [OS-Erweiterung] Legt ein Projekt an.
+    #[arg(
+        long,
+        value_name = "NAME",
+        help_heading = "Verwaltung",
+        group = "manage"
+    )]
+    pub create_project: Option<String>,
+
+    /// [OS-Erweiterung] Benennt ein Projekt um.
+    #[arg(long, num_args = 2, value_names = ["ALT", "NEU"], help_heading = "Verwaltung", group = "manage")]
+    pub rename_project: Option<Vec<String>>,
+
+    /// [OS-Erweiterung] Löscht ein leeres Projekt; mit `--with-crawls` auch eines mit Crawls.
+    #[arg(
+        long,
+        value_name = "NAME",
+        help_heading = "Verwaltung",
+        group = "manage"
+    )]
+    pub delete_project: Option<String>,
+
+    /// [OS-Erweiterung] Löscht mit `--delete-project` auch alle Crawls des Projekts.
+    #[arg(long, help_heading = "Verwaltung", requires = "delete_project")]
+    pub with_crawls: bool,
+
+    /// [OS-Erweiterung] Listet alle Projekte: Name, Anzahl der Crawls, Größe, gesperrt.
+    #[arg(long, help_heading = "Verwaltung", group = "manage")]
+    pub list_projects: bool,
+
+    /// [OS-Erweiterung] Löscht ohne Rückfrage (für Skripte).
+    #[arg(long, help_heading = "Verwaltung", requires = "manage")]
+    pub yes: bool,
+
     /// [noch nicht unterstützt] Crawlt eine Google-Tabelle: `<Konto> <Tabellen-URL>`.
     #[arg(long, num_args = 0.., value_name = "KONTO URL", help_heading = "Quelle")]
     pub crawl_google_sheet: Option<Vec<String>>,
@@ -177,9 +252,21 @@ pub struct RunArgs {
     pub google_drive_account: Option<String>,
 
     // ---- Konfiguration ------------------------------------------------------------------------
-    /// Gespeicherte Crawl-Konfiguration (`.osconfig`).
+    /// Gespeicherte Crawl-Konfiguration (`.osconfig` oder `.osconfig.json`; das Format erkennt der Inhalt).
     #[arg(long, value_name = "DATEI", help_heading = "Konfiguration")]
     pub config: Option<PathBuf>,
+
+    // OUT-288
+    /// [OS-Erweiterung] Wandelt ein Konfigurationsprofil um: Endet die Ausgabe auf `.json`, entsteht JSON, sonst TOML.
+    /// Kein Crawl; eine vorhandene Ausgabe wird nur mit `--overwrite` ersetzt.
+    #[arg(
+        long,
+        num_args = 2,
+        value_names = ["EINGABE", "AUSGABE"],
+        help_heading = "Konfiguration",
+        conflicts_with_all = ["config", "run_task", "crawl", "crawl_list", "crawl_sitemap", "load_crawl", "list_crawls", "crawl_comparison"]
+    )]
+    pub convert_config: Option<Vec<PathBuf>>,
 
     /// Verschlüsseltes Authentifizierungsprofil (.osauth); Passphrase über OPENSPIDER_AUTH_PASSPHRASE.
     #[arg(long, value_name = "DATEI", help_heading = "Konfiguration")]
@@ -306,7 +393,8 @@ pub struct RunArgs {
     #[arg(long, help_heading = "Exporte")]
     pub list_reports: bool,
 
-    /// Maschinenlesbare Ausgabe für `--list-crawls`, `--list-exports`, `--list-reports` und `--help <thema>`.
+    /// Maschinenlesbare Ausgabe für `--list-crawls`, `--list-projects`, die Verwaltungsbefehle, `--list-exports`,
+    /// `--list-reports` und `--help <thema>`.
     #[arg(long, help_heading = "Exporte")]
     pub json: bool,
 
@@ -369,6 +457,16 @@ pub struct RunArgs {
     /// [OS-Erweiterung] Kurzform für `--set limits.max_urls=<n>`.
     #[arg(long, value_name = "N", help_heading = "OS-Erweiterungen")]
     pub max_urls: Option<String>,
+
+    /// [OS-Erweiterung] Wartet nach „Pausieren“ aus der App höchstens so viele Stunden auf „Fortsetzen“; danach endet der
+    /// Lauf wie nach Strg+C (Exit-Code 130, der Crawl bleibt pausiert). Standard: 24, 0 = unbegrenzt.
+    #[arg(
+        long,
+        value_name = "N",
+        help_heading = "OS-Erweiterungen",
+        conflicts_with = "run_task"
+    )]
+    pub max_pause_h: Option<u32>,
 
     /// [OS-Erweiterung] Setzt mit `--load-crawl` einen pausierten oder unterbrochenen Crawl fort.
     #[arg(long, help_heading = "OS-Erweiterungen")]

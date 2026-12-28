@@ -81,6 +81,12 @@ pub struct CrawlOwner {
     pub live: bool,
     /// Die App darf den Crawl steuern (Pause, Stopp, Fortsetzen).
     pub controllable: bool,
+    /// Der fremde Besitzerprozess ist erreichbar und nimmt „Pausieren“ und „Fortsetzen“ an (`crawls.control`, OUT-286).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reachable: Option<bool>,
+    /// Der fremde Besitzerprozess hat angehalten und wartet auf „Fortsetzen“ (OUT-286).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<bool>,
 }
 
 /// Fortschritt des Crawls (CRAWL-130, UI-013).

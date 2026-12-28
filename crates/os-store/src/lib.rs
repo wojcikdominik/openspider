@@ -14,6 +14,7 @@ pub mod ai;
 pub mod auth_profiles;
 pub(crate) mod checkpointer;
 pub mod collation;
+pub mod control;
 pub mod counters;
 pub mod error;
 pub mod files;

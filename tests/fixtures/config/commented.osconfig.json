@@ -1,0 +1,24 @@
+{
+  "$schema": "https://raw.githubusercontent.com/wojcikdominik/openspider/main/docs/spec/schemas/osconfig.schema.json",
+  "schema_version": 1,
+  "generator": "handgeschrieben",
+  "mode": "spider",
+  "scope": {
+    "include": [
+      ".*/blog/.*"
+    ],
+    "exclude": [
+      ".*/privat/.*"
+    ]
+  },
+  "speed": {
+    "threads": 8,
+    "max_urls_per_sec": 2.5
+  },
+  "limits": {
+    "max_depth": 3
+  },
+  "title": {
+    "max_chars": 65
+  }
+}

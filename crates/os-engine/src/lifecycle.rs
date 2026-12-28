@@ -413,6 +413,12 @@ fn prepare(
         .get_meta("progress_snapshot")?
         .and_then(|v| serde_json::from_str::<os_model::Progress>(&v).ok())
         .filter(|p| p.finishing);
+    // OUT-286: Der neue Besitzer meldet selbst, ob er Anforderungen annimmt; die Angabe eines früheren gilt nicht weiter.
+    if file.get_meta("control")?.is_some_and(|v| v == "1")
+        && !os_store::owner::is_own_pid(file.get_meta("owner_pid")?.as_deref(), std::process::id())
+    {
+        first.meta.push(("control".to_string(), String::new()));
+    }
     if let Some(mut progress) = stale {
         progress.finishing = false;
         first

@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Links und Bilder</title></head>
+<body>
+<h1>Links</h1>
+<p>Ein <a href="/ziel.html">relativer</a>, ein <a href="../hoch?a=1&amp;b=2" title='Der "Titel"'>mit Titel</a> und ein <a href="https://www.example.com/x_(y)">absoluter</a> Link.</p>
+<p><a href="javascript:void(0)">Skript</a>, <a name="anker">ohne href</a>, <a href="http://[kaputt">kaputt</a>, <a href="mailto:info@example.com">Mail</a>.</p>
+<p>Leer: <a href="/leer"></a>, nur Bild: <a href="/start"><img src="/logo.png" alt="Logo"></a>, Datenbild: <a href="/daten"><img src="data:image/gif;base64,R0lGOD" alt="Datenbild"></a>, Symbol: <a href="/symbol"><svg><title>Pfeil</title></svg></a>.</p>
+<p>Sprung <a href="#abschnitt">hier</a>, <a href="/links.html#oben">dort</a> und <a href="/text.html#unten">anderswo</a>. Achtung!<a href="/a">A</a><a href="/b">B</a></p>
+<p><a href="/fett"><strong>Fett</strong> im Link</a>, <strong><a href="/f2">Link in fett</a></strong>, <a href="/c"> Leerraum </a>danach.</p>
+<a href="/karte"><h2>Karte</h2><p>Text der Karte</p></a>
+<h2 id="abschnitt">Bilder</h2>
+<p><img src="/a.png" alt="Ein [Bild]"> <img src="b%20c.png"> <img src="data:image/png;base64,AAAA" alt="Nur Text"><img src="data:image/png;base64,AAAA"><img src="/d.png" alt=""></p>
+<figure><img src="/figur.jpg" alt="Figur"><figcaption>Die Unterschrift</figcaption></figure>
+</body></html>

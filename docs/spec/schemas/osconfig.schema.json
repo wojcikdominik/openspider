@@ -1960,6 +1960,14 @@
           "default": "crlf",
           "description": "Zeilenende in CSV-Dateien."
         },
+        "markdown": {
+          "$ref": "#/$defs/MarkdownExportConfig",
+          "default": {
+            "content_area": true,
+            "front_matter": true
+          },
+          "description": "Bulk-Export „Web: All Page Markdown“ (OUT-289)."
+        },
         "show_credentials": {
           "default": false,
           "description": "Zugangsdaten in Request-Header-Exporten anzeigen (OUT-048, Standard aus).",
@@ -2587,13 +2595,78 @@
       },
       "type": "object"
     },
+    "IssueOverride": {
+      "description": "Anpassung eines Issues: nur die Werte, die vom Katalog abweichen (UI-151).",
+      "properties": {
+        "enabled": {
+          "description": "Eingeschaltet; ohne Wert gilt der Katalog.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Kennung im Issue-Katalog, z. B. `page-titles-duplicate`.",
+          "type": "string"
+        },
+        "priority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IssuePriority"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Priorität; ohne Wert gilt der Katalog."
+        },
+        "type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IssueType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Typ; ohne Wert gilt der Katalog."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "IssuePriority": {
+      "enum": [
+        "High",
+        "Medium",
+        "Low"
+      ],
+      "type": "string"
+    },
+    "IssueType": {
+      "enum": [
+        "Issue",
+        "Warning",
+        "Opportunity"
+      ],
+      "type": "string"
+    },
     "IssuesConfig": {
-      "description": "Issue-Berechnung (CRAWL-089).",
+      "description": "Issue-Berechnung (CRAWL-089) und eigene Einstufung (UI-151).",
       "properties": {
         "ignore_non_indexable": {
           "default": true,
           "description": "Nicht indexierbare URLs aus Problemfiltern ausnehmen.",
           "type": "boolean"
+        },
+        "overrides": {
+          "description": "Abweichungen vom Issue-Katalog (UI-151); ohne Abweichung fehlt der Abschnitt in der Datei.",
+          "items": {
+            "$ref": "#/$defs/IssueOverride"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -3125,6 +3198,22 @@
           "default": "",
           "description": "Ersetzung mit `$1`-Gruppen.",
           "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "MarkdownExportConfig": {
+      "description": "Seiten als Markdown (OUT-289).",
+      "properties": {
+        "content_area": {
+          "default": true,
+          "description": "Nur den Inhaltsbereich (ONPAGE-140) statt des ganzen `<body>` umwandeln.",
+          "type": "boolean"
+        },
+        "front_matter": {
+          "default": true,
+          "description": "Kopfdaten (Adresse, Titel, Status, Zeitpunkt, Quelle) als YAML-Block voranstellen.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -5653,6 +5742,10 @@
       "default": {
         "inlinks_for_all_filters": true,
         "line_ending": "crlf",
+        "markdown": {
+          "content_area": true,
+          "front_matter": true
+        },
         "show_credentials": false,
         "utf8_bom": true
       },

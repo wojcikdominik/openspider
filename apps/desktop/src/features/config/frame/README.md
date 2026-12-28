@@ -35,8 +35,8 @@ bis das Modul existiert, zeigt der Rahmen einen Platzhalter. Die Seitentitel `co
 
 `lockReason(path, runMode)` in `model.ts`: fremd gestartet → alles gesperrt; `mode`, `rendering.mode`, `scope.all_subdomains`,
 `scope.subfolder_only`, `scope.crawl_outside_start_folder` → „neuer Crawl nötig“ (laufend und pausiert); während „Läuft“
-bleiben `PRESET_KEYS`, `duplicates.*`, `links.*`, `segments.*`, `analysis.*`, `speed.threads`, `issues.ignore_non_indexable`
-editierbar, der Rest ist „Crawl pausieren, um zu ändern“. Die Liste ist ein Abbild von `live_field`/`check_state` in
+bleiben `PRESET_KEYS`, `duplicates.*`, `links.*`, `segments.*`, `analysis.*`, `speed.threads`, `issues.ignore_non_indexable`,
+`issues.overrides` editierbar, der Rest ist „Crawl pausieren, um zu ändern“. Die Liste ist ein Abbild von `live_field`/`check_state` in
 `crates/os-app/src/commands/config.rs`; ändert sich dort etwas, ist `model.ts` nachzuführen.
 
 ## Testkern
