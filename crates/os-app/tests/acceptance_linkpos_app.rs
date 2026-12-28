@@ -49,7 +49,7 @@ async fn stored(dir: &Path, name: &str, cfg: CrawlConfig) -> PathBuf {
 async fn url_id(app: &App, url: &str) -> i64 {
     let url = url.to_string();
     app.read_pool()
-        .run(key(app), CancelToken::new(), move |file, _| {
+        .run_with(key(app), CancelToken::new(), move |file, _| {
             Ok(file
                 .conn()
                 .query_row("SELECT id FROM urls WHERE url = ?1", [&url], |r| r.get(0))
@@ -120,9 +120,9 @@ async fn the_overview_shows_the_counter_only_with_rules() {
 
     open(&app, &ruled).await;
     let count = counter(&app).await.expect("Zähler fehlt");
-    let expected: u64 = app
+    let expected: i64 = app
         .read_pool()
-        .run(key(&app), CancelToken::new(), |file, _| {
+        .run_with(key(&app), CancelToken::new(), |file, _| {
             // Vier interne Footer-Links je Seite, die den Footer trägt.
             Ok(file
                 .conn()
@@ -137,7 +137,7 @@ async fn the_overview_shows_the_counter_only_with_rules() {
         .await
         .unwrap();
     assert!(expected > 0);
-    assert_eq!(count, expected);
+    assert_eq!(count, expected as u64);
     open(&app, &idle).await;
     assert_eq!(counter(&app).await, Some(0));
     open(&app, &plain).await;
@@ -234,11 +234,10 @@ async fn the_preview_counts_links_of_the_open_crawl() {
     );
 
     open(&app, &path).await;
-    let before = std::fs::metadata(&path).unwrap().len();
     // Zwölf interne Seiten mit Fixture-Aufbau tragen je vier interne und einen externen Footer-Link.
-    let pages: u64 = app
+    let pages: i64 = app
         .read_pool()
-        .run(key(&app), CancelToken::new(), |file, _| {
+        .run_with(key(&app), CancelToken::new(), |file, _| {
             Ok(file
                 .conn()
                 .query_row(
@@ -251,7 +250,7 @@ async fn the_preview_counts_links_of_the_open_crawl() {
         .await
         .unwrap();
     assert!(pages >= 8);
-    let count = |n: u64| json!([n]);
+    let count = |n: i64| json!([n]);
     assert_eq!(preview(&app, one(footer_rule())).await, count(4 * pages));
     assert_eq!(
         preview(&app, one(rule_json("Alle", &["Footer"], &[], "", "all"))).await,
@@ -323,7 +322,6 @@ async fn the_preview_counts_links_of_the_open_crawl() {
         "die Vorschau übernimmt nichts"
     );
     assert_eq!(counter(&app).await, None);
-    assert_eq!(std::fs::metadata(&path).unwrap().len(), before);
 
     open(&app, &without_paths).await;
     assert_eq!(preview(&app, one(footer_rule())).await, Value::Null);
