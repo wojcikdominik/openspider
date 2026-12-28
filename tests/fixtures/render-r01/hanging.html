@@ -1,0 +1,3 @@
+<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,"><title>hanging</title><body><h1>Offene Dauerverbindungen</h1><script>
+addEventListener('load', () => { fetch('/long-poll').catch(() => {}); new EventSource('/events'); });
+</script></body>
