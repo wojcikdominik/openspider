@@ -1,0 +1,636 @@
+{
+ "de": {
+  "bilder": {
+   "befund-tabelle": {
+    "name": "befund-tabelle",
+    "breiten": [
+     1320,
+     2086
+    ],
+    "hoehe": 238,
+    "alt": "2720 × 1700",
+    "sizes": "91vw"
+   },
+   "befund-vorschau": {
+    "name": "befund-vorschau",
+    "breiten": [
+     760,
+     1392
+    ],
+    "hoehe": 578,
+    "alt": "1392 × 878",
+    "sizes": "(max-width: 899px) 91vw, 53vw",
+    "handy": {
+     "name": "handy-serp-de-780",
+     "breite": 780,
+     "hoehe": 804
+    }
+   },
+   "uebersicht": {
+    "name": "uebersicht",
+    "breiten": [
+     1320,
+     2620
+    ],
+    "hoehe": 1064,
+    "alt": "2720 × 1700",
+    "sizes": "91vw",
+    "handy": {
+     "name": "handy-uebersicht-de-778",
+     "breite": 778,
+     "hoehe": 1012
+    }
+   },
+   "erklaerung": {
+    "name": "erklaerung",
+    "breiten": [
+     531,
+     1062
+    ],
+    "hoehe": 820,
+    "alt": "3040 × 1898",
+    "sizes": "(max-width: 899px) 86vw, 38vw"
+   },
+   "links": {
+    "name": "links",
+    "breiten": [
+     482,
+     964
+    ],
+    "hoehe": 511,
+    "alt": "Die ersten acht von 13 eingehenden Links der Seite /funktionen/ in OpenSpider, mit Ankertext",
+    "sizes": "(max-width: 899px) 86vw, 40vw"
+   },
+   "vergleich-schmal": {
+    "name": "vergleich-schmal",
+    "breiten": [
+     441,
+     882
+    ],
+    "hoehe": 623,
+    "alt": "Vergleich zweier Crawls in OpenSpider, Ausschnitt mit zehn Adressen: /beta/, /handbuch/ und /neuigkeiten/ sind neu",
+    "sizes": "(max-width: 899px) 86vw, 40vw"
+   },
+   "vergleich": {
+    "name": "vergleich",
+    "breiten": [
+     1040,
+     2080
+    ],
+    "hoehe": 1072,
+    "alt": "3600 × 1616",
+    "sizes": "91vw",
+    "handy": {
+     "name": "hoch-vergleich-seiten-de-780",
+     "breite": 780,
+     "hoehe": 948
+    }
+   }
+  },
+  "knoten": {
+   "/": {
+    "serp": {
+     "name": "detail-start-serp-de",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "1392 × 878"
+    },
+    "hoch": {
+     "name": "hoch-start-serp-de",
+     "breiten": [
+      716
+     ],
+     "hoehe": 804,
+     "alt": "716 × 804"
+    },
+    "url": {
+     "name": "detail-start-url-de",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "1440 × 1144"
+    }
+   },
+   "/handbuch/": {
+    "serp": {
+     "name": "detail-handbuch-serp-de",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "1392 × 878"
+    },
+    "hoch": {
+     "name": "hoch-handbuch-serp-de",
+     "breiten": [
+      716
+     ],
+     "hoehe": 752,
+     "alt": "716 × 752"
+    },
+    "url": {
+     "name": "detail-handbuch-url-de",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "1440 × 1144"
+    }
+   },
+   "/download/": {
+    "serp": {
+     "name": "detail-download-serp-de",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "1392 × 878"
+    },
+    "hoch": {
+     "name": "hoch-download-serp-de",
+     "breiten": [
+      716
+     ],
+     "hoehe": 804,
+     "alt": "716 × 804"
+    },
+    "url": {
+     "name": "detail-download-url-de",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "1440 × 1144"
+    }
+   },
+   "/en/": {
+    "serp": {
+     "name": "detail-en-serp-de",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "1392 × 878"
+    },
+    "hoch": {
+     "name": "hoch-en-serp-de",
+     "breiten": [
+      716
+     ],
+     "hoehe": 804,
+     "alt": "716 × 804"
+    },
+    "url": {
+     "name": "detail-en-url-de",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "1440 × 1144"
+    }
+   },
+   "/funktionen/": {
+    "serp": {
+     "name": "detail-funktionen-serp-de",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "1392 × 878"
+    },
+    "hoch": {
+     "name": "hoch-funktionen-serp-de",
+     "breiten": [
+      716
+     ],
+     "hoehe": 760,
+     "alt": "716 × 760"
+    }
+   },
+   "/faq/": {
+    "serp": {
+     "name": "detail-faq-serp-de",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "1392 × 878"
+    },
+    "hoch": {
+     "name": "hoch-faq-serp-de",
+     "breiten": [
+      716
+     ],
+     "hoehe": 752,
+     "alt": "716 × 752"
+    }
+   },
+   "/neuigkeiten/": {
+    "serp": {
+     "name": "detail-neuigkeiten-serp-de",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "1392 × 878"
+    },
+    "hoch": {
+     "name": "hoch-neuigkeiten-serp-de",
+     "breiten": [
+      716
+     ],
+     "hoehe": 804,
+     "alt": "716 × 804"
+    }
+   },
+   "/beta/": {
+    "serp": {
+     "name": "detail-beta-serp-de",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "1392 × 878"
+    },
+    "hoch": {
+     "name": "hoch-beta-serp-de",
+     "breiten": [
+      716
+     ],
+     "hoehe": 760,
+     "alt": "716 × 760"
+    }
+   },
+   "/impressum/": {
+    "serp": {
+     "name": "detail-impressum-serp-de",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "1392 × 878"
+    },
+    "hoch": {
+     "name": "hoch-impressum-serp-de",
+     "breiten": [
+      716
+     ],
+     "hoehe": 708,
+     "alt": "716 × 708"
+    }
+   },
+   "/datenschutz/": {
+    "serp": {
+     "name": "detail-datenschutz-serp-de",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "1392 × 878"
+    },
+    "hoch": {
+     "name": "hoch-datenschutz-serp-de",
+     "breiten": [
+      716
+     ],
+     "hoehe": 752,
+     "alt": "716 × 752"
+    }
+   }
+  }
+ },
+ "en": {
+  "bilder": {
+   "befund-tabelle": {
+    "name": "befund-tabelle-en",
+    "breiten": [
+     1320,
+     2096
+    ],
+    "hoehe": 238,
+    "alt": "OpenSpider mit der englischen Startseite im Filter „Über 155 Zeichen“ und ihrer Suchergebnis-Vorschau",
+    "sizes": "91vw"
+   },
+   "befund-vorschau": {
+    "name": "befund-vorschau-en",
+    "breiten": [
+     760,
+     1392
+    ],
+    "hoehe": 578,
+    "alt": "Suchergebnis-Vorschau der Seite /en/ von openspider.de mit Titel (45 Zeichen) und Beschreibung (165 Zeichen)",
+    "sizes": "(max-width: 899px) 91vw, 53vw",
+    "handy": {
+     "name": "hoch-en-serp-en-716",
+     "breite": 716,
+     "hoehe": 804
+    }
+   },
+   "uebersicht": {
+    "name": "uebersicht-en",
+    "breiten": [
+     1320,
+     2620
+    ],
+    "hoehe": 1064,
+    "alt": "OpenSpider nach dem Crawl von openspider.de: 44 gefundene und 36 gecrawlte URLs, Statusverteilung und Top-Probleme",
+    "sizes": "91vw",
+    "handy": {
+     "name": "handy-uebersicht-en-778",
+     "breite": 778,
+     "hoehe": 1068
+    }
+   },
+   "erklaerung": {
+    "name": "erklaerung-en",
+    "breiten": [
+     531,
+     1059
+    ],
+    "hoehe": 790,
+    "alt": "Befundliste in OpenSpider mit der Erklärung, was eine zu lange Meta-Beschreibung bedeutet, warum sie wichtig ist und wie man sie behebt",
+    "sizes": "(max-width: 899px) 86vw, 38vw"
+   },
+   "links": {
+    "name": "links-en",
+    "breiten": [
+     482,
+     964
+    ],
+    "hoehe": 511,
+    "alt": "The first eight of 13 inlinks of the page /funktionen/ in OpenSpider, with anchor text",
+    "sizes": "(max-width: 899px) 86vw, 40vw"
+   },
+   "vergleich-schmal": {
+    "name": "vergleich-schmal-en",
+    "breiten": [
+     441,
+     882
+    ],
+    "hoehe": 623,
+    "alt": "Comparison of two crawls in OpenSpider, showing ten addresses: /beta/, /handbuch/ and /neuigkeiten/ are new",
+    "sizes": "(max-width: 899px) 86vw, 40vw"
+   },
+   "vergleich": {
+    "name": "vergleich-en",
+    "breiten": [
+     1040,
+     2080
+    ],
+    "hoehe": 1072,
+    "alt": "Vergleich zweier Crawls von openspider.de in OpenSpider: sechs Seiten sind neu, zwölf waren schon vorhanden",
+    "sizes": "91vw",
+    "handy": {
+     "name": "hoch-vergleich-seiten-en-780",
+     "breite": 780,
+     "hoehe": 948
+    }
+   }
+  },
+  "knoten": {
+   "/": {
+    "serp": {
+     "name": "detail-start-serp-en",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Suchergebnis-Vorschau der Startseite / von openspider.de mit Titel (45 Zeichen) und Beschreibung (177 Zeichen)"
+    },
+    "hoch": {
+     "name": "hoch-start-serp-en",
+     "breiten": [
+      716
+     ],
+     "hoehe": 804,
+     "alt": "Suchergebnis-Vorschau der Seite / von openspider.de mit Titel (45 Zeichen) und Beschreibung (177 Zeichen)"
+    },
+    "url": {
+     "name": "detail-start-url-en",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "URL-Details der Startseite / von openspider.de in OpenSpider: Statuscode 200, 12 eingehende Links"
+    }
+   },
+   "/handbuch/": {
+    "serp": {
+     "name": "detail-handbuch-serp-en",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Suchergebnis-Vorschau der Seite /handbuch/ von openspider.de mit Titel (29 Zeichen) und Beschreibung (137 Zeichen)"
+    },
+    "hoch": {
+     "name": "hoch-handbuch-serp-en",
+     "breiten": [
+      716
+     ],
+     "hoehe": 752,
+     "alt": "Suchergebnis-Vorschau der Seite /handbuch/ von openspider.de mit Titel (29 Zeichen) und Beschreibung (137 Zeichen)"
+    },
+    "url": {
+     "name": "detail-handbuch-url-en",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "URL-Details der Seite /handbuch/ von openspider.de in OpenSpider: Statuscode 200, 55 eingehende Links"
+    }
+   },
+   "/download/": {
+    "serp": {
+     "name": "detail-download-serp-en",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Suchergebnis-Vorschau der Seite /download/ von openspider.de mit Titel (36 Zeichen) und Beschreibung (137 Zeichen)"
+    },
+    "hoch": {
+     "name": "hoch-download-serp-en",
+     "breiten": [
+      716
+     ],
+     "hoehe": 804,
+     "alt": "Suchergebnis-Vorschau der Seite /download/ von openspider.de mit Titel (36 Zeichen) und Beschreibung (137 Zeichen)"
+    },
+    "url": {
+     "name": "detail-download-url-en",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "URL-Details der Seite /download/ von openspider.de in OpenSpider: Statuscode 200, 18 eingehende Links"
+    }
+   },
+   "/en/": {
+    "serp": {
+     "name": "detail-en-serp-en",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Suchergebnis-Vorschau der Seite /en/ von openspider.de mit Titel (45 Zeichen) und Beschreibung (165 Zeichen)"
+    },
+    "hoch": {
+     "name": "hoch-en-serp-en",
+     "breiten": [
+      716
+     ],
+     "hoehe": 804,
+     "alt": "Suchergebnis-Vorschau der Seite /en/ von openspider.de mit Titel (45 Zeichen) und Beschreibung (165 Zeichen)"
+    },
+    "url": {
+     "name": "detail-en-url-en",
+     "breiten": [
+      720,
+      1440
+     ],
+     "hoehe": 922,
+     "alt": "URL-Details der Seite /en/ von openspider.de in OpenSpider: Statuscode 200, 12 eingehende Links"
+    }
+   },
+   "/funktionen/": {
+    "serp": {
+     "name": "detail-funktionen-serp-en",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Suchergebnis-Vorschau der Seite /funktionen/ von openspider.de mit Titel (42 Zeichen) und Beschreibung (121 Zeichen)"
+    },
+    "hoch": {
+     "name": "hoch-funktionen-serp-en",
+     "breiten": [
+      716
+     ],
+     "hoehe": 760,
+     "alt": "Suchergebnis-Vorschau der Seite /funktionen/ von openspider.de mit Titel (42 Zeichen) und Beschreibung (121 Zeichen)"
+    }
+   },
+   "/faq/": {
+    "serp": {
+     "name": "detail-faq-serp-en",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Suchergebnis-Vorschau der Seite /faq/ von openspider.de mit Titel (27 Zeichen) und Beschreibung (131 Zeichen)"
+    },
+    "hoch": {
+     "name": "hoch-faq-serp-en",
+     "breiten": [
+      716
+     ],
+     "hoehe": 752,
+     "alt": "Suchergebnis-Vorschau der Seite /faq/ von openspider.de mit Titel (27 Zeichen) und Beschreibung (131 Zeichen)"
+    }
+   },
+   "/neuigkeiten/": {
+    "serp": {
+     "name": "detail-neuigkeiten-serp-en",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Suchergebnis-Vorschau der Seite /neuigkeiten/ von openspider.de mit Titel (38 Zeichen) und Beschreibung (126 Zeichen)"
+    },
+    "hoch": {
+     "name": "hoch-neuigkeiten-serp-en",
+     "breiten": [
+      716
+     ],
+     "hoehe": 804,
+     "alt": "Suchergebnis-Vorschau der Seite /neuigkeiten/ von openspider.de mit Titel (38 Zeichen) und Beschreibung (126 Zeichen)"
+    }
+   },
+   "/beta/": {
+    "serp": {
+     "name": "detail-beta-serp-en",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Suchergebnis-Vorschau der Seite /beta/ von openspider.de mit Titel (35 Zeichen) und Beschreibung (123 Zeichen)"
+    },
+    "hoch": {
+     "name": "hoch-beta-serp-en",
+     "breiten": [
+      716
+     ],
+     "hoehe": 760,
+     "alt": "Suchergebnis-Vorschau der Seite /beta/ von openspider.de mit Titel (35 Zeichen) und Beschreibung (123 Zeichen)"
+    }
+   },
+   "/impressum/": {
+    "serp": {
+     "name": "detail-impressum-serp-en",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Suchergebnis-Vorschau der Seite /impressum/ von openspider.de mit Titel (22 Zeichen) und Beschreibung (109 Zeichen)"
+    },
+    "hoch": {
+     "name": "hoch-impressum-serp-en",
+     "breiten": [
+      716
+     ],
+     "hoehe": 708,
+     "alt": "Suchergebnis-Vorschau der Seite /impressum/ von openspider.de mit Titel (22 Zeichen) und Beschreibung (109 Zeichen)"
+    }
+   },
+   "/datenschutz/": {
+    "serp": {
+     "name": "detail-datenschutz-serp-en",
+     "breiten": [
+      696,
+      1392
+     ],
+     "hoehe": 878,
+     "alt": "Suchergebnis-Vorschau der Seite /datenschutz/ von openspider.de mit Titel (24 Zeichen) und Beschreibung (133 Zeichen)"
+    },
+    "hoch": {
+     "name": "hoch-datenschutz-serp-en",
+     "breiten": [
+      716
+     ],
+     "hoehe": 752,
+     "alt": "Suchergebnis-Vorschau der Seite /datenschutz/ von openspider.de mit Titel (24 Zeichen) und Beschreibung (133 Zeichen)"
+    }
+   }
+  }
+ }
+}
