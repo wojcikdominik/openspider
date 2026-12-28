@@ -39,6 +39,7 @@ use crate::diag;
 use crate::error::EngineError;
 use crate::frontier::{Cand, Core, CrawlScope, FoundVia, Pop, Purpose};
 use crate::list_input::{self, ListOutcome};
+use crate::position_rules::PositionRules;
 use crate::progress::ProgressTracker;
 use crate::sitemaps::SitemapSeed;
 use crate::social::Next;
@@ -316,6 +317,7 @@ fn prepare_fresh(
         cfg.scope.regex_partial_match,
     )
     .map_err(|e| EngineError::Invalid(e.to_string()))?;
+    PositionRules::compile(&cfg)?;
     let now = deps.clock.now();
     Ok(Fresh {
         cfg: Arc::new(cfg),
@@ -774,6 +776,11 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         init.fetcher.target_protection(),
         init.fetcher.target_guard(),
     );
+    // Start, Fortsetzen, Übernehmen und „Neu crawlen“ weisen ungültige Regeln vorher ab; hier endet der Lauf sofort.
+    let (position_rules, rule_error) = match PositionRules::compile(&init.cfg) {
+        Ok(rules) => (rules, None),
+        Err(e) => (PositionRules::default(), Some(e)),
+    };
     let sh = Arc::new(Shared {
         render_session,
         sitemap_ingest_lock: Default::default(),
@@ -784,12 +791,13 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         clock: init.clock,
         scope: init.scope,
         rules: init.rules,
+        position_rules,
         core: Mutex::new(init.core),
         ctl: Arc::clone(&control),
         writer: init.writer,
         progress: Mutex::new(init.tracker),
-        abort: AtomicBool::new(false),
-        error: Mutex::new(None),
+        abort: AtomicBool::new(rule_error.is_some()),
+        error: Mutex::new(rule_error),
         host_pacer: crate::host_pace::HostPacer::new(init.cfg.speed.max_per_host),
         start_url: init.start_encoded,
         cfg: init.cfg,

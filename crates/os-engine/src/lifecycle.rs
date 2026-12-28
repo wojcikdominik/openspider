@@ -42,6 +42,7 @@ use os_url::{RuleDecision, RuleSet, Scope};
 use crate::crawl::{self, CrawlHandle, Setup, MAX_THREADS};
 use crate::error::EngineError;
 use crate::frontier::{CrawlScope, COUNTER_EXCLUDED, COUNTER_NOT_INCLUDED};
+use crate::position_rules::PositionRules;
 use crate::resume::{self, PrimedFetch};
 use crate::types::{CrawlSummary, EngineDeps};
 
@@ -237,6 +238,7 @@ pub fn apply_paused_config(
     let old = handle.config()?;
     check_config_change(&old, new)?;
     crawl::check_rendering(new)?;
+    PositionRules::compile(new)?;
     let mut cfg = new.clone();
     cfg.speed.threads = cfg.speed.threads.clamp(1, MAX_THREADS);
     // ungültige Regeln vor dem Speichern abweisen
@@ -318,6 +320,7 @@ fn prepare(
     cfg.mode = meta.mode;
     cfg.speed.threads = cfg.speed.threads.clamp(1, MAX_THREADS);
     crawl::check_rendering(&cfg)?;
+    PositionRules::compile(&cfg)?;
     let rules = RuleSet::compile(
         &cfg.scope.include,
         &cfg.scope.exclude,
