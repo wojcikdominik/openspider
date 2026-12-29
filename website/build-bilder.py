@@ -2,7 +2,7 @@
 """Schneidet die App-Bilder zu und legt sie als WebP nach website/site/assets/app/; schreibt dazu website/demo/app-bilder.json.
 
 Aufruf: python3 website/build-bilder.py <ordner>     (braucht cwebp)
-Der Ordner enthält die Aufnahmen als PNG und liste.md mit den Alternativtexten (Spalten: Datei, Inhalt, Größe, deutsch, englisch).
+Der Ordner enthält die Aufnahmen als PNG und liste.md mit den Alternativtexten (Spalten „Datei“, „Alternativtext Deutsch“ und „Alternativtext Englisch“).
 Beschneiden und verkleinern ist erlaubt, retuschieren nicht. Nur Aufnahmen von openspider.de verwenden.
 """
 import json
@@ -39,6 +39,8 @@ BILDER = {"de": {
 
 # Wo der Ausschnitt weniger zeigt als die Aufnahme, passt deren Alternativtext aus liste.md nicht.
 ALT = {
+    ("de", "befund-tabelle"): "Tabelle in OpenSpider: zwei Seiten mit einer Meta-Beschreibung über 155 Zeichen, / mit 177 und /en/ mit 165",
+    ("en", "befund-tabelle"): "Table in OpenSpider: two pages with a meta description over 155 characters, / with 177 and /en/ with 165",
     ("de", "links"): "Die ersten acht von 13 eingehenden Links der Seite /funktionen/ in OpenSpider, mit Ankertext",
     ("en", "links"): "The first eight of 13 inlinks of the page /funktionen/ in OpenSpider, with anchor text",
     ("de", "vergleich-schmal"): "Vergleich zweier Crawls in OpenSpider, Ausschnitt mit zehn Adressen: /beta/, /handbuch/ und /neuigkeiten/ sind neu",
@@ -52,11 +54,14 @@ def size(png):
 
 def main():
     src = Path(sys.argv[1]).expanduser()
-    alt = {"de": {}, "en": {}}
+    alt, spalten = {"de": {}, "en": {}}, None
     for line in (src / "liste.md").read_text(encoding="utf-8").splitlines():
         c = [x.strip() for x in line.strip().strip("|").split("|")]
-        if len(c) >= 5 and c[0].startswith("`"):
-            alt["de"][c[0].strip("`").removesuffix(".png")], alt["en"][c[0].strip("`").removesuffix(".png")] = c[3], c[4]
+        if c[0] == "Datei":
+            spalten = [c.index("Alternativtext Deutsch"), c.index("Alternativtext Englisch")]
+        elif spalten and c[0].startswith("`"):
+            shot = c[0].strip("`").removesuffix(".png")
+            alt["de"][shot], alt["en"][shot] = (c[i] for i in spalten)
     OUT.mkdir(parents=True, exist_ok=True)
     kept = set()
 

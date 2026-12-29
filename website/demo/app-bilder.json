@@ -8,7 +8,7 @@
      2086
     ],
     "hoehe": 238,
-    "alt": "2720 × 1700",
+    "alt": "Tabelle in OpenSpider: zwei Seiten mit einer Meta-Beschreibung über 155 Zeichen, / mit 177 und /en/ mit 165",
     "sizes": "91vw"
    },
    "befund-vorschau": {
@@ -18,7 +18,7 @@
      1392
     ],
     "hoehe": 578,
-    "alt": "1392 × 878",
+    "alt": "Suchergebnis-Vorschau der Startseite / von openspider.de mit Titel (45 Zeichen) und Beschreibung (177 Zeichen)",
     "sizes": "(max-width: 899px) 91vw, 53vw",
     "handy": {
      "name": "handy-serp-de-780",
@@ -33,7 +33,7 @@
      2620
     ],
     "hoehe": 1064,
-    "alt": "2720 × 1700",
+    "alt": "OpenSpider nach dem Crawl von openspider.de: 44 gefundene und 36 gecrawlte URLs, Statusverteilung und Top-Probleme",
     "sizes": "91vw",
     "handy": {
      "name": "handy-uebersicht-de-778",
@@ -48,7 +48,7 @@
      1062
     ],
     "hoehe": 820,
-    "alt": "3040 × 1898",
+    "alt": "Befundliste in OpenSpider mit der Erklärung, was eine zu lange Meta-Beschreibung bedeutet, warum sie wichtig ist und wie man sie behebt",
     "sizes": "(max-width: 899px) 86vw, 38vw"
    },
    "links": {
@@ -78,7 +78,7 @@
      2080
     ],
     "hoehe": 1072,
-    "alt": "3600 × 1616",
+    "alt": "Vergleich zweier Crawls von openspider.de in OpenSpider: sechs Seiten sind neu, zwölf waren schon vorhanden",
     "sizes": "91vw",
     "handy": {
      "name": "hoch-vergleich-seiten-de-780",
@@ -96,7 +96,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "1392 × 878"
+     "alt": "Suchergebnis-Vorschau der Startseite / von openspider.de mit Titel (45 Zeichen) und Beschreibung (177 Zeichen)"
     },
     "hoch": {
      "name": "hoch-start-serp-de",
@@ -104,7 +104,7 @@
       716
      ],
      "hoehe": 804,
-     "alt": "716 × 804"
+     "alt": "Suchergebnis-Vorschau der Seite / von openspider.de mit Titel (45 Zeichen) und Beschreibung (177 Zeichen)"
     },
     "url": {
      "name": "detail-start-url-de",
@@ -113,7 +113,7 @@
       1440
      ],
      "hoehe": 922,
-     "alt": "1440 × 1144"
+     "alt": "URL-Details der Startseite / von openspider.de in OpenSpider: Statuscode 200, 12 eingehende Links"
     }
    },
    "/handbuch/": {
@@ -124,7 +124,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "1392 × 878"
+     "alt": "Suchergebnis-Vorschau der Seite /handbuch/ von openspider.de mit Titel (29 Zeichen) und Beschreibung (137 Zeichen)"
     },
     "hoch": {
      "name": "hoch-handbuch-serp-de",
@@ -132,7 +132,7 @@
       716
      ],
      "hoehe": 752,
-     "alt": "716 × 752"
+     "alt": "Suchergebnis-Vorschau der Seite /handbuch/ von openspider.de mit Titel (29 Zeichen) und Beschreibung (137 Zeichen)"
     },
     "url": {
      "name": "detail-handbuch-url-de",
@@ -141,7 +141,7 @@
       1440
      ],
      "hoehe": 922,
-     "alt": "1440 × 1144"
+     "alt": "URL-Details der Seite /handbuch/ von openspider.de in OpenSpider: Statuscode 200, 55 eingehende Links"
     }
    },
    "/download/": {
@@ -152,7 +152,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "1392 × 878"
+     "alt": "Suchergebnis-Vorschau der Seite /download/ von openspider.de mit Titel (36 Zeichen) und Beschreibung (137 Zeichen)"
     },
     "hoch": {
      "name": "hoch-download-serp-de",
@@ -160,7 +160,7 @@
       716
      ],
      "hoehe": 804,
-     "alt": "716 × 804"
+     "alt": "Suchergebnis-Vorschau der Seite /download/ von openspider.de mit Titel (36 Zeichen) und Beschreibung (137 Zeichen)"
     },
     "url": {
      "name": "detail-download-url-de",
@@ -169,7 +169,7 @@
       1440
      ],
      "hoehe": 922,
-     "alt": "1440 × 1144"
+     "alt": "URL-Details der Seite /download/ von openspider.de in OpenSpider: Statuscode 200, 18 eingehende Links"
     }
    },
    "/en/": {
@@ -180,7 +180,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "1392 × 878"
+     "alt": "Suchergebnis-Vorschau der Seite /en/ von openspider.de mit Titel (45 Zeichen) und Beschreibung (165 Zeichen)"
     },
     "hoch": {
      "name": "hoch-en-serp-de",
@@ -188,7 +188,7 @@
       716
      ],
      "hoehe": 804,
-     "alt": "716 × 804"
+     "alt": "Suchergebnis-Vorschau der Seite /en/ von openspider.de mit Titel (45 Zeichen) und Beschreibung (165 Zeichen)"
     },
     "url": {
      "name": "detail-en-url-de",
@@ -197,7 +197,7 @@
       1440
      ],
      "hoehe": 922,
-     "alt": "1440 × 1144"
+     "alt": "URL-Details der Seite /en/ von openspider.de in OpenSpider: Statuscode 200, 12 eingehende Links"
     }
    },
    "/funktionen/": {
@@ -208,7 +208,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "1392 × 878"
+     "alt": "Suchergebnis-Vorschau der Seite /funktionen/ von openspider.de mit Titel (42 Zeichen) und Beschreibung (121 Zeichen)"
     },
     "hoch": {
      "name": "hoch-funktionen-serp-de",
@@ -216,7 +216,7 @@
       716
      ],
      "hoehe": 760,
-     "alt": "716 × 760"
+     "alt": "Suchergebnis-Vorschau der Seite /funktionen/ von openspider.de mit Titel (42 Zeichen) und Beschreibung (121 Zeichen)"
     }
    },
    "/faq/": {
@@ -227,7 +227,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "1392 × 878"
+     "alt": "Suchergebnis-Vorschau der Seite /faq/ von openspider.de mit Titel (27 Zeichen) und Beschreibung (131 Zeichen)"
     },
     "hoch": {
      "name": "hoch-faq-serp-de",
@@ -235,7 +235,7 @@
       716
      ],
      "hoehe": 752,
-     "alt": "716 × 752"
+     "alt": "Suchergebnis-Vorschau der Seite /faq/ von openspider.de mit Titel (27 Zeichen) und Beschreibung (131 Zeichen)"
     }
    },
    "/neuigkeiten/": {
@@ -246,7 +246,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "1392 × 878"
+     "alt": "Suchergebnis-Vorschau der Seite /neuigkeiten/ von openspider.de mit Titel (38 Zeichen) und Beschreibung (126 Zeichen)"
     },
     "hoch": {
      "name": "hoch-neuigkeiten-serp-de",
@@ -254,7 +254,7 @@
       716
      ],
      "hoehe": 804,
-     "alt": "716 × 804"
+     "alt": "Suchergebnis-Vorschau der Seite /neuigkeiten/ von openspider.de mit Titel (38 Zeichen) und Beschreibung (126 Zeichen)"
     }
    },
    "/beta/": {
@@ -265,7 +265,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "1392 × 878"
+     "alt": "Suchergebnis-Vorschau der Seite /beta/ von openspider.de mit Titel (35 Zeichen) und Beschreibung (123 Zeichen)"
     },
     "hoch": {
      "name": "hoch-beta-serp-de",
@@ -273,7 +273,7 @@
       716
      ],
      "hoehe": 760,
-     "alt": "716 × 760"
+     "alt": "Suchergebnis-Vorschau der Seite /beta/ von openspider.de mit Titel (35 Zeichen) und Beschreibung (123 Zeichen)"
     }
    },
    "/impressum/": {
@@ -284,7 +284,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "1392 × 878"
+     "alt": "Suchergebnis-Vorschau der Seite /impressum/ von openspider.de mit Titel (22 Zeichen) und Beschreibung (109 Zeichen)"
     },
     "hoch": {
      "name": "hoch-impressum-serp-de",
@@ -292,7 +292,7 @@
       716
      ],
      "hoehe": 708,
-     "alt": "716 × 708"
+     "alt": "Suchergebnis-Vorschau der Seite /impressum/ von openspider.de mit Titel (22 Zeichen) und Beschreibung (109 Zeichen)"
     }
    },
    "/datenschutz/": {
@@ -303,7 +303,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "1392 × 878"
+     "alt": "Suchergebnis-Vorschau der Seite /datenschutz/ von openspider.de mit Titel (24 Zeichen) und Beschreibung (133 Zeichen)"
     },
     "hoch": {
      "name": "hoch-datenschutz-serp-de",
@@ -311,7 +311,7 @@
       716
      ],
      "hoehe": 752,
-     "alt": "716 × 752"
+     "alt": "Suchergebnis-Vorschau der Seite /datenschutz/ von openspider.de mit Titel (24 Zeichen) und Beschreibung (133 Zeichen)"
     }
    }
   }
@@ -325,7 +325,7 @@
      2096
     ],
     "hoehe": 238,
-    "alt": "OpenSpider mit der englischen Startseite im Filter „Über 155 Zeichen“ und ihrer Suchergebnis-Vorschau",
+    "alt": "Table in OpenSpider: two pages with a meta description over 155 characters, / with 177 and /en/ with 165",
     "sizes": "91vw"
    },
    "befund-vorschau": {
@@ -335,7 +335,7 @@
      1392
     ],
     "hoehe": 578,
-    "alt": "Suchergebnis-Vorschau der Seite /en/ von openspider.de mit Titel (45 Zeichen) und Beschreibung (165 Zeichen)",
+    "alt": "Search result preview of the page /en/ on openspider.de with title (45 characters) and description (165 characters)",
     "sizes": "(max-width: 899px) 91vw, 53vw",
     "handy": {
      "name": "hoch-en-serp-en-716",
@@ -350,7 +350,7 @@
      2620
     ],
     "hoehe": 1064,
-    "alt": "OpenSpider nach dem Crawl von openspider.de: 44 gefundene und 36 gecrawlte URLs, Statusverteilung und Top-Probleme",
+    "alt": "OpenSpider after crawling openspider.de: 44 URLs encountered, 36 crawled, status distribution and top issues",
     "sizes": "91vw",
     "handy": {
      "name": "handy-uebersicht-en-778",
@@ -365,7 +365,7 @@
      1059
     ],
     "hoehe": 790,
-    "alt": "Befundliste in OpenSpider mit der Erklärung, was eine zu lange Meta-Beschreibung bedeutet, warum sie wichtig ist und wie man sie behebt",
+    "alt": "Issues list in OpenSpider explaining what an overlong meta description means, why it matters and how to fix it",
     "sizes": "(max-width: 899px) 86vw, 38vw"
    },
    "links": {
@@ -395,7 +395,7 @@
      2080
     ],
     "hoehe": 1072,
-    "alt": "Vergleich zweier Crawls von openspider.de in OpenSpider: sechs Seiten sind neu, zwölf waren schon vorhanden",
+    "alt": "Comparison of two crawls of openspider.de in OpenSpider: six pages are new, twelve were already there",
     "sizes": "91vw",
     "handy": {
      "name": "hoch-vergleich-seiten-en-780",
@@ -413,7 +413,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "Suchergebnis-Vorschau der Startseite / von openspider.de mit Titel (45 Zeichen) und Beschreibung (177 Zeichen)"
+     "alt": "Search result preview of the home page / on openspider.de with title (45 characters) and description (177 characters)"
     },
     "hoch": {
      "name": "hoch-start-serp-en",
@@ -421,7 +421,7 @@
       716
      ],
      "hoehe": 804,
-     "alt": "Suchergebnis-Vorschau der Seite / von openspider.de mit Titel (45 Zeichen) und Beschreibung (177 Zeichen)"
+     "alt": "Search result preview of the page / on openspider.de with title (45 characters) and description (177 characters)"
     },
     "url": {
      "name": "detail-start-url-en",
@@ -430,7 +430,7 @@
       1440
      ],
      "hoehe": 922,
-     "alt": "URL-Details der Startseite / von openspider.de in OpenSpider: Statuscode 200, 12 eingehende Links"
+     "alt": "URL details of the home page / on openspider.de in OpenSpider: status code 200, 12 inlinks"
     }
    },
    "/handbuch/": {
@@ -441,7 +441,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "Suchergebnis-Vorschau der Seite /handbuch/ von openspider.de mit Titel (29 Zeichen) und Beschreibung (137 Zeichen)"
+     "alt": "Search result preview of the page /handbuch/ on openspider.de with title (29 characters) and description (137 characters)"
     },
     "hoch": {
      "name": "hoch-handbuch-serp-en",
@@ -449,7 +449,7 @@
       716
      ],
      "hoehe": 752,
-     "alt": "Suchergebnis-Vorschau der Seite /handbuch/ von openspider.de mit Titel (29 Zeichen) und Beschreibung (137 Zeichen)"
+     "alt": "Search result preview of the page /handbuch/ on openspider.de with title (29 characters) and description (137 characters)"
     },
     "url": {
      "name": "detail-handbuch-url-en",
@@ -458,7 +458,7 @@
       1440
      ],
      "hoehe": 922,
-     "alt": "URL-Details der Seite /handbuch/ von openspider.de in OpenSpider: Statuscode 200, 55 eingehende Links"
+     "alt": "URL details of the page /handbuch/ on openspider.de in OpenSpider: status code 200, 55 inlinks"
     }
    },
    "/download/": {
@@ -469,7 +469,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "Suchergebnis-Vorschau der Seite /download/ von openspider.de mit Titel (36 Zeichen) und Beschreibung (137 Zeichen)"
+     "alt": "Search result preview of the page /download/ on openspider.de with title (36 characters) and description (137 characters)"
     },
     "hoch": {
      "name": "hoch-download-serp-en",
@@ -477,7 +477,7 @@
       716
      ],
      "hoehe": 804,
-     "alt": "Suchergebnis-Vorschau der Seite /download/ von openspider.de mit Titel (36 Zeichen) und Beschreibung (137 Zeichen)"
+     "alt": "Search result preview of the page /download/ on openspider.de with title (36 characters) and description (137 characters)"
     },
     "url": {
      "name": "detail-download-url-en",
@@ -486,7 +486,7 @@
       1440
      ],
      "hoehe": 922,
-     "alt": "URL-Details der Seite /download/ von openspider.de in OpenSpider: Statuscode 200, 18 eingehende Links"
+     "alt": "URL details of the page /download/ on openspider.de in OpenSpider: status code 200, 18 inlinks"
     }
    },
    "/en/": {
@@ -497,7 +497,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "Suchergebnis-Vorschau der Seite /en/ von openspider.de mit Titel (45 Zeichen) und Beschreibung (165 Zeichen)"
+     "alt": "Search result preview of the page /en/ on openspider.de with title (45 characters) and description (165 characters)"
     },
     "hoch": {
      "name": "hoch-en-serp-en",
@@ -505,7 +505,7 @@
       716
      ],
      "hoehe": 804,
-     "alt": "Suchergebnis-Vorschau der Seite /en/ von openspider.de mit Titel (45 Zeichen) und Beschreibung (165 Zeichen)"
+     "alt": "Search result preview of the page /en/ on openspider.de with title (45 characters) and description (165 characters)"
     },
     "url": {
      "name": "detail-en-url-en",
@@ -514,7 +514,7 @@
       1440
      ],
      "hoehe": 922,
-     "alt": "URL-Details der Seite /en/ von openspider.de in OpenSpider: Statuscode 200, 12 eingehende Links"
+     "alt": "URL details of the page /en/ on openspider.de in OpenSpider: status code 200, 12 inlinks"
     }
    },
    "/funktionen/": {
@@ -525,7 +525,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "Suchergebnis-Vorschau der Seite /funktionen/ von openspider.de mit Titel (42 Zeichen) und Beschreibung (121 Zeichen)"
+     "alt": "Search result preview of the page /funktionen/ on openspider.de with title (42 characters) and description (121 characters)"
     },
     "hoch": {
      "name": "hoch-funktionen-serp-en",
@@ -533,7 +533,7 @@
       716
      ],
      "hoehe": 760,
-     "alt": "Suchergebnis-Vorschau der Seite /funktionen/ von openspider.de mit Titel (42 Zeichen) und Beschreibung (121 Zeichen)"
+     "alt": "Search result preview of the page /funktionen/ on openspider.de with title (42 characters) and description (121 characters)"
     }
    },
    "/faq/": {
@@ -544,7 +544,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "Suchergebnis-Vorschau der Seite /faq/ von openspider.de mit Titel (27 Zeichen) und Beschreibung (131 Zeichen)"
+     "alt": "Search result preview of the page /faq/ on openspider.de with title (27 characters) and description (131 characters)"
     },
     "hoch": {
      "name": "hoch-faq-serp-en",
@@ -552,7 +552,7 @@
       716
      ],
      "hoehe": 752,
-     "alt": "Suchergebnis-Vorschau der Seite /faq/ von openspider.de mit Titel (27 Zeichen) und Beschreibung (131 Zeichen)"
+     "alt": "Search result preview of the page /faq/ on openspider.de with title (27 characters) and description (131 characters)"
     }
    },
    "/neuigkeiten/": {
@@ -563,7 +563,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "Suchergebnis-Vorschau der Seite /neuigkeiten/ von openspider.de mit Titel (38 Zeichen) und Beschreibung (126 Zeichen)"
+     "alt": "Search result preview of the page /neuigkeiten/ on openspider.de with title (38 characters) and description (126 characters)"
     },
     "hoch": {
      "name": "hoch-neuigkeiten-serp-en",
@@ -571,7 +571,7 @@
       716
      ],
      "hoehe": 804,
-     "alt": "Suchergebnis-Vorschau der Seite /neuigkeiten/ von openspider.de mit Titel (38 Zeichen) und Beschreibung (126 Zeichen)"
+     "alt": "Search result preview of the page /neuigkeiten/ on openspider.de with title (38 characters) and description (126 characters)"
     }
    },
    "/beta/": {
@@ -582,7 +582,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "Suchergebnis-Vorschau der Seite /beta/ von openspider.de mit Titel (35 Zeichen) und Beschreibung (123 Zeichen)"
+     "alt": "Search result preview of the page /beta/ on openspider.de with title (35 characters) and description (123 characters)"
     },
     "hoch": {
      "name": "hoch-beta-serp-en",
@@ -590,7 +590,7 @@
       716
      ],
      "hoehe": 760,
-     "alt": "Suchergebnis-Vorschau der Seite /beta/ von openspider.de mit Titel (35 Zeichen) und Beschreibung (123 Zeichen)"
+     "alt": "Search result preview of the page /beta/ on openspider.de with title (35 characters) and description (123 characters)"
     }
    },
    "/impressum/": {
@@ -601,7 +601,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "Suchergebnis-Vorschau der Seite /impressum/ von openspider.de mit Titel (22 Zeichen) und Beschreibung (109 Zeichen)"
+     "alt": "Search result preview of the page /impressum/ on openspider.de with title (22 characters) and description (109 characters)"
     },
     "hoch": {
      "name": "hoch-impressum-serp-en",
@@ -609,7 +609,7 @@
       716
      ],
      "hoehe": 708,
-     "alt": "Suchergebnis-Vorschau der Seite /impressum/ von openspider.de mit Titel (22 Zeichen) und Beschreibung (109 Zeichen)"
+     "alt": "Search result preview of the page /impressum/ on openspider.de with title (22 characters) and description (109 characters)"
     }
    },
    "/datenschutz/": {
@@ -620,7 +620,7 @@
       1392
      ],
      "hoehe": 878,
-     "alt": "Suchergebnis-Vorschau der Seite /datenschutz/ von openspider.de mit Titel (24 Zeichen) und Beschreibung (133 Zeichen)"
+     "alt": "Search result preview of the page /datenschutz/ on openspider.de with title (24 characters) and description (133 characters)"
     },
     "hoch": {
      "name": "hoch-datenschutz-serp-en",
@@ -628,7 +628,7 @@
       716
      ],
      "hoehe": 752,
-     "alt": "Suchergebnis-Vorschau der Seite /datenschutz/ von openspider.de mit Titel (24 Zeichen) und Beschreibung (133 Zeichen)"
+     "alt": "Search result preview of the page /datenschutz/ on openspider.de with title (24 characters) and description (133 characters)"
     }
    }
   }

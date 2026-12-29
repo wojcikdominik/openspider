@@ -77,6 +77,7 @@ for(const [file,text] of texts){
         if(t.a.srcset)for(const candidate of t.a.srcset.split(',')){const ref=candidate.trim().split(/\s+/)[0];checkExternal(ref,file);await resolve(ref,file);}
         if(t.a.style&&/url\s*\(|@import/i.test(t.a.style))fail(file,'put resource styles in checked CSS');
         if(t.name==='img'&&!Object.hasOwn(t.a,'alt'))fail(file,'img missing alt');
+        if(t.name==='img'&&/^\d+ ?[×x] ?\d+$/.test(t.a.alt??''))fail(file,'img alt is only a size');
         if(t.name==='script'&&t.a.type!=='application/ld+json'&&!allowedScripts.has(t.a.src?.replace(/\?v=\d+$/,'')))fail(file,'unexpected executable script');
         if(t.name==='form'&&!t.a.action)fail(file,'form without action');
     }
