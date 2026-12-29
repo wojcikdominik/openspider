@@ -272,6 +272,23 @@ impl Net {
         self.requests(host).into_iter().filter(|r| !r.ok).collect()
     }
 
+    /// URLs von [`DOWN`], die der Crawl bei der Website [`Site`] bis jetzt kennt und die noch keine Antwort haben.
+    pub fn waiting_down(&self) -> BTreeSet<String> {
+        let answered: BTreeSet<_> = self
+            .requests(DOWN)
+            .into_iter()
+            .filter(|r| r.ok)
+            .map(|r| r.url)
+            .collect();
+        let mut known: BTreeSet<_> = (1..=20).map(|n| down(&format!("/d{n}.html"))).collect();
+        for n in (1..=20).step_by(2) {
+            if answered.contains(&down(&format!("/d{n}.html"))) {
+                known.insert(down(&format!("/t{n}.html")));
+            }
+        }
+        known.difference(&answered).cloned().collect()
+    }
+
     /// Adressen, die mehr als einmal beantwortet wurden.
     pub fn answered_twice(&self) -> Vec<String> {
         let mut n = BTreeMap::<String, usize>::new();
@@ -348,6 +365,19 @@ impl Fetch for Net {
             self.state().log[seq].end = end;
             result
         })
+    }
+}
+
+/// Langsamer Wiederanlauf nach einer Pause: Parallelität 1 und Mindestabstand 1 s.
+pub fn assert_slow_start(requests: &[Req]) {
+    assert!(requests.len() >= 6, "zu wenige Abrufe: {requests:?}");
+    for pair in requests[..6].windows(2) {
+        let gap = pair[1].start - pair[0].start;
+        assert!(
+            gap + Duration::from_millis(5) >= secs(1),
+            "{gap:?}: {pair:?}"
+        );
+        assert!(pair[1].start >= pair[0].end, "gleichzeitig: {pair:?}");
     }
 }
 
