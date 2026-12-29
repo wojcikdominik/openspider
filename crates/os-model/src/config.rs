@@ -252,9 +252,19 @@ impl CrawlConfig {
     }
 
     /// Schreibt alle Werte (Reihenfolge = Felddeklaration, daher stabil). Nicht gesetzte optionale Werte
-    /// (`None`) erscheinen nicht; beim Laden ergeben sie wieder `None`.
+    /// (`None`) erscheinen nicht; beim Laden ergeben sie wieder `None`. Ausnahme: `serp.mobile` und `serp.tablet` haben
+    /// eigene Standardgrenzen, dort steht statt der Kopplung (`None`) die wirksame Grenze (ONPAGE-194).
     pub fn to_toml_string(&self) -> Result<String, ModelError> {
-        toml::to_string_pretty(self).map_err(|e| ModelError::Config(e.to_string()))
+        let mut written = self.clone();
+        // Der Wertebereich von `serp.*_max_px`; die allgemeinen Grenzen haben keinen.
+        let limit = |px: u32| Some(px.clamp(1, 4000));
+        for device in [&mut written.serp.mobile, &mut written.serp.tablet] {
+            device.title_max_px = device.title_max_px.or(limit(self.title.max_px));
+            device.description_max_px = device
+                .description_max_px
+                .or(limit(self.meta_description.max_px));
+        }
+        toml::to_string_pretty(&written).map_err(|e| ModelError::Config(e.to_string()))
     }
 }
 

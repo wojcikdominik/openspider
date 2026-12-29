@@ -201,6 +201,17 @@ fn word_or_int(root: &Value, node: &Value) -> Option<Kind> {
     Some(Kind::WordOrInt { words, min, max })
 }
 
+/// Ob an der Stelle `path` feste Namen zur Auswahl stehen (auch als Listeneinträge oder neben einer Ganzzahl).
+pub(super) fn is_choice(path: &str, node: &'static Value) -> bool {
+    matches!(
+        classify(path, node),
+        Resolved::Leaf(Leaf {
+            kind: Kind::Enum(_) | Kind::EnumList(_) | Kind::WordOrInt { .. },
+            ..
+        })
+    )
+}
+
 /// Was an der Stelle `path` stehen darf, für Fehlermeldungen beim Laden; `None`, wenn das Schema es nicht benennt.
 pub(super) fn expectation(path: &str, node: &'static Value) -> Option<String> {
     let kind = match classify(path, node) {

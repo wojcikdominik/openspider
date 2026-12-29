@@ -24,7 +24,7 @@ use toml::de::{DeTable, DeValue};
 
 use crate::config::json::{self, ProfileFormat};
 use crate::config::schema::{array_items, deref, json_schema, object_properties};
-use crate::config::set::expectation;
+use crate::config::set::{expectation, is_choice};
 use crate::config::validate::{ConfigIssue, ConfigIssueKind, ValidationReport};
 use crate::config::{CrawlConfig, CONFIG_SCHEMA_VERSION};
 use crate::error::ModelError;
@@ -323,7 +323,8 @@ pub(super) fn syntax_error(src: &str, e: &toml::de::Error) -> ConfigLoadError {
 }
 
 /// Typfehler. Die Meldung von `serde` zitiert den Wert, und der kann ein Geheimnis am falschen Ort sein (OUT-225).
-/// Deshalb entsteht sie neu aus Dokument und Schema: gefundener und erwarteter Typ, nie der Wert.
+/// Deshalb entsteht sie neu aus Dokument und Schema: gefundener und erwarteter Typ; den Wert nennt nur
+/// [`Place::may_quote`].
 fn type_error(src: &str, doc: &Document<'_>, e: &toml::de::Error) -> ConfigLoadError {
     let place = e
         .span()
@@ -365,18 +366,33 @@ impl Place<'_, '_> {
             }
         }
         let found = match self.value {
-            DeValue::String(_) => "Text",
-            DeValue::Integer(_) => "Ganzzahl",
-            DeValue::Float(_) => "Dezimalzahl",
-            DeValue::Boolean(_) => "Wahrheitswert",
-            DeValue::Datetime(_) => "Datum",
-            DeValue::Array(_) => "Liste",
-            DeValue::Table(_) => "Abschnitt",
+            DeValue::String(s) if self.may_quote(s) => format!("\"{s}\""),
+            DeValue::String(_) => "Text".to_string(),
+            DeValue::Integer(_) => "Ganzzahl".to_string(),
+            DeValue::Float(_) => "Dezimalzahl".to_string(),
+            DeValue::Boolean(_) => "Wahrheitswert".to_string(),
+            DeValue::Datetime(_) => "Datum".to_string(),
+            DeValue::Array(_) => "Liste".to_string(),
+            DeValue::Table(_) => "Abschnitt".to_string(),
         };
         match self.schema.and_then(|node| expectation(&self.path, node)) {
             Some(expected) => format!("{found} gefunden, erwartet: {expected}"),
             None => format!("ungültiger Wert ({found})"),
         }
+    }
+
+    /// Bei Auswahlfeldern hilft der getippte Name („turbo“). Genannt wird er nur, wenn er wie ein Name aussieht, und nie
+    /// dort, wo Zugangsdaten stehen; freie Dokumente haben keinen Schemaknoten.
+    fn may_quote(&self, text: &str) -> bool {
+        const LONGEST_NAME: usize = 24;
+        let private = ["auth", "http.headers"].iter().any(|section| {
+            let rest = self.path.strip_prefix(section);
+            rest.is_some_and(|r| r.is_empty() || r.starts_with(['.', '[']))
+        });
+        !private
+            && (1..=LONGEST_NAME).contains(&text.len())
+            && text.bytes().all(|b| b.is_ascii_alphabetic() || b == b'_')
+            && self.schema.is_some_and(|node| is_choice(&self.path, node))
     }
 }
 
