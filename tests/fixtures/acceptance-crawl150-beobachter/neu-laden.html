@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Neu laden</title>
+<script>function da(name){const p=document.createElement("p");p.id="da-"+name;document.body.append(p)}</script></head>
+<body><h1>Neu laden</h1>
+<script>
+  // Lädt sich 300 ms nach load einmal neu; erst die zweite Fassung bekommt 1,5 s nach ihrem load Inhalt.
+  const zweite = sessionStorage.getItem("zweite");
+  addEventListener("load", () => {
+    if (zweite) setTimeout(() => da("zweite"), 1500);
+    else setTimeout(() => { sessionStorage.setItem("zweite", "1"); location.reload(); }, 300);
+  });
+</script>
+</body></html>
