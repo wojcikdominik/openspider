@@ -1069,3 +1069,29 @@ async fn check_now_by_hand_also_leaves_only_one_pause() {
     assert_eq!(codes(&file), ["host_paused", "host_resumed"]);
     assert_eq!(dead_rows(&file), HUNDREDS);
 }
+
+// Punkte 7 und 9: Wer auf den Abstand wartet und zurückgestellt wird, belegt keinen Startplatz; es bremst nur die URL-Rate.
+// spec: CRAWL-149
+// spec: CRAWL-113
+#[tokio::test(start_paused = true)]
+async fn urls_held_back_for_a_counter_probe_take_no_start_slot() {
+    let mut cfg = without_retries();
+    cfg.speed.threads = 8;
+    cfg.speed.max_urls_per_sec = Some(0.5);
+    let run = launch_at(cfg, None, "/tote-hunderte.html").await;
+    let (net, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+    assert_eq!(codes(&file), ["host_paused", "host_resumed"]);
+    assert_eq!(dead_rows(&file), HUNDREDS);
+    let requests = net.requests(HOST);
+    let known = requests.iter().enumerate();
+    let mut known = known.filter(|(_, r)| r.0.contains("/tote-"));
+    // Startseite, Prüfabruf, erste Gegenprobe.
+    let (first, _) = known.nth(2).unwrap();
+    let after = &requests[first..];
+    assert!(after.len() > 250, "{}", after.len());
+    for pair in after.windows(2) {
+        let gap = (pair[1].1 - pair[0].1).as_millis();
+        assert!((1_990..=2_200).contains(&gap), "{gap} ms: {pair:?}");
+    }
+}

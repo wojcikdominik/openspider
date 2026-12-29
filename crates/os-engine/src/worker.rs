@@ -308,14 +308,17 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<boo
         sh.lock_core().requeue(item.clone());
         return Ok(false);
     }
-    sh.host_pacer
-        .before_fetch(
-            &url,
-            sh.gate.crawl_delay(&url.origin().ascii_serialization()),
-            cfg,
-            &*sh.clock,
-        )
-        .await;
+    // Wer beim Warten auf den Abstand zurückgestellt wird, belegt keinen Startplatz (CRAWL-149).
+    let go = sh.host_pacer.before_fetch_unless(
+        &url,
+        sh.gate.crawl_delay(&url.origin().ascii_serialization()),
+        cfg,
+        &*sh.clock,
+        || crate::host_pause::hold_back(sh, item),
+    );
+    if !go.await {
+        return Ok(false);
+    }
     if sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE {
         sh.lock_core().requeue(item.clone());
         return Ok(false);

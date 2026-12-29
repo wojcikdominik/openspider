@@ -377,6 +377,19 @@ impl HostPacer {
         cfg: &CrawlConfig,
         clock: &dyn Clock,
     ) {
+        self.before_fetch_unless(url, crawl_delay, cfg, clock, || false)
+            .await;
+    }
+    /// Wie [`before_fetch`](Self::before_fetch). `held` wird nach jedem Warten gefragt, bevor ein Startplatz belegt ist:
+    /// Bei `true` endet das Warten ohne Abruf und ohne Startplatz, und das Ergebnis ist `false` (CRAWL-149).
+    pub(crate) async fn before_fetch_unless(
+        &self,
+        url: &Url,
+        crawl_delay: Option<f64>,
+        cfg: &CrawlConfig,
+        clock: &dyn Clock,
+        held: impl Fn() -> bool,
+    ) -> bool {
         let host = self.host(url);
         let capped = cfg.robots.respect_crawl_delay && crawl_delay.is_some_and(|n| n > 60.0);
         let crawl_delay = if cfg.robots.respect_crawl_delay {
@@ -441,9 +454,12 @@ impl HostPacer {
                 }
             };
             if wait.is_zero() {
-                return;
+                return true;
             }
-            tokio::select! { _ = tokio::time::sleep(wait) => {}, _ = self.cancellation.cancelled() => return }
+            tokio::select! { _ = tokio::time::sleep(wait) => {}, _ = self.cancellation.cancelled() => return true }
+            if held() {
+                return false;
+            }
         }
     }
     pub fn on_result(&self, url: &Url, result: &FetchResult, cfg: &CrawlConfig, clock: &dyn Clock) {
