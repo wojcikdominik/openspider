@@ -888,8 +888,13 @@ jobs:
   # Spec-Abdeckung (A2, A9): alle Tests laufen, danach wird der Status je Spec-ID aus den Tags und den Ergebnissen ermittelt.
   # Die Testausgabe muss stdout UND stderr enthalten (cargo schreibt die `Running`-Zeilen nach stderr). Der Job schlägt
   # fehl, wenn eine M1-ID den Status `open` hat; `--strict` zusätzlich bei ignorierten Tests ohne gültigen Grund.
-  spec-coverage:
-    name: spec-coverage
+  # 29.12.2026: Die Tests für spec-coverage laufen in zwei Jobs statt in einem (Entscheidungen des Nutzers vom 17.12. und
+  # 21.12.2026: Job teilen statt Grenzen anheben). Mit dem Stand für 1.2 brach der ungeteilte Job nach 150 min mitten in den
+  # Tests ab (Lauf 52471385408). Teil `app`: os-app in den beiden Hälften; Teil `rest`: der übrige Workspace. Zusammen sind
+  # das genau die bisherigen Aufrufe, Umfang und Erwartungen der Tests sind unverändert (K2-63). Ausgewertet wird die
+  # zusammengefügte Ausgabe im Job `spec-coverage`; rote Tests meldet erst er, dieser Job bricht dafür nicht ab.
+  spec-coverage-tests:
+    name: spec-coverage-tests (${{ matrix.teil }})
     # Nächtlich nicht noch einmal, wenn der Push-Lauf desselben Commits sie schon bestanden hat (Job `plan`).
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.abdeckung != 'true' }}
@@ -903,6 +908,10 @@ jobs:
     # Integration Teil 5: ohne Debuginfo (macOS-arm64: "No space left on device" im Post-Schritt von rust-cache, wie bei build).
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
+    strategy:
+      fail-fast: false
+      matrix:
+        teil: [app, rest]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -917,7 +926,7 @@ jobs:
           toolchain: "1.99.1"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: spec-coverage
+          key: spec-coverage${{ matrix.teil == 'rest' && '-rest' || '' }}
 
       # 29.11.2026: Der Job scheiterte dreimal an einem Tag am Plattenplatz des Runners (int/n01, int/m4-plan6): vier
       # os-store-Testprogramme rot und danach `target/debug/os-parity: cannot execute binary file`. Die Testprogramme des
@@ -929,39 +938,83 @@ jobs:
       # os-app selbst läuft in zwei Hälften aus scripts/ci/os-app-haelften.sh (A: lib, bins, jedes zweite
       # Integrationstest-Ziel; B: die übrigen und die Doctests), je mit eigener Zeitbudget-Spur und anschließendem Löschen.
       # Zusammen sind das genau die Tests von `cargo test -p os-app`; der Prüfmodus bricht vorher ab, falls nicht.
-      - name: cargo test (Ausgabe in out.txt)
+      - name: cargo test (Ausgabe in out-<Teil>.txt)
+        env:
+          TEIL: ${{ matrix.teil }}
         run: |
           status=0
+          out="out-$TEIL.txt"
           free() { df -k /System/Volumes/Data | tail -n 1; }
           drop_test_binaries() {
             find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.dylib' ! -name '*.so' -delete || true
             sleep 20
             free
           }
-          scripts/ci/os-app-haelften.sh --check
-          os_app_a="$(scripts/ci/os-app-haelften.sh --cargo-args A)"
-          os_app_b="$(scripts/ci/os-app-haelften.sh --cargo-args B)"
           free
           # fix-budget-lane: je Teil erst der Hauptlauf ohne, dann die Zeitbudget-Spur (seriell) vor dem Löschen der
-          # Testprogramme; alle Ausgaben gehen in out.txt, damit os-parity coverage jeden Test weiter sieht.
-          # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
-          cargo test -p os-app $os_app_a --no-fail-fast --locked -- --skip zeitbudget:: > out.txt 2>&1 || status=$?
-          scripts/ci/zeitbudget.sh -p os-app --nur-ziele "$os_app_a" >> out.txt 2>&1 || status=$?
+          # Testprogramme; alle Ausgaben gehen in die Datei, damit os-parity coverage jeden Test weiter sieht.
+          if [ "$TEIL" = app ]; then
+            scripts/ci/os-app-haelften.sh --check
+            os_app_a="$(scripts/ci/os-app-haelften.sh --cargo-args A)"
+            os_app_b="$(scripts/ci/os-app-haelften.sh --cargo-args B)"
+            # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+            cargo test -p os-app $os_app_a --no-fail-fast --locked -- --skip zeitbudget:: > "$out" 2>&1 || status=$?
+            scripts/ci/zeitbudget.sh -p os-app --nur-ziele "$os_app_a" >> "$out" 2>&1 || status=$?
+            free
+            drop_test_binaries
+            # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+            cargo test -p os-app $os_app_b --no-fail-fast --locked -- --skip zeitbudget:: >> "$out" 2>&1 || status=$?
+            cargo test -p os-app --doc --no-fail-fast --locked -- --skip zeitbudget:: >> "$out" 2>&1 || status=$?
+            scripts/ci/zeitbudget.sh -p os-app --nur-ziele "$os_app_b" >> "$out" 2>&1 || status=$?
+          else
+            cargo test --workspace --exclude openspider-desktop --exclude os-app --no-fail-fast --locked -- --skip zeitbudget:: > "$out" 2>&1 || status=$?
+            scripts/ci/zeitbudget.sh --workspace --exclude openspider-desktop --exclude os-app >> "$out" 2>&1 || status=$?
+          fi
           free
           drop_test_binaries
-          # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
-          cargo test -p os-app $os_app_b --no-fail-fast --locked -- --skip zeitbudget:: >> out.txt 2>&1 || status=$?
-          cargo test -p os-app --doc --no-fail-fast --locked -- --skip zeitbudget:: >> out.txt 2>&1 || status=$?
-          scripts/ci/zeitbudget.sh -p os-app --nur-ziele "$os_app_b" >> out.txt 2>&1 || status=$?
-          free
-          drop_test_binaries
-          cargo test --workspace --exclude openspider-desktop --exclude os-app --no-fail-fast --locked -- --skip zeitbudget:: >> out.txt 2>&1 || status=$?
-          scripts/ci/zeitbudget.sh --workspace --exclude openspider-desktop --exclude os-app >> out.txt 2>&1 || status=$?
-          free
-          drop_test_binaries
-          tail -n 30 out.txt
-          echo "cargo-test-exit=$status" >> "$GITHUB_STEP_SUMMARY"
+          tail -n 30 "$out"
+          echo "cargo-test-exit ($TEIL)=$status" >> "$GITHUB_STEP_SUMMARY"
           exit 0
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: spec-coverage-out-${{ matrix.teil }}
+          path: out-${{ matrix.teil }}.txt
+          if-no-files-found: error
+
+      # Diagnose am Jobende wie im Job `ci` (21.12.2026).
+      - *df-lowpoint
+      - *io-diagnose
+
+  # Wertet die Ausgaben beider Teile aus. Fehlt eine (Teil abgebrochen oder ohne Runner), scheitert das Laden und damit der
+  # Job. Der Name bleibt `spec-coverage` (scripts/ci/schon-geprueft.py).
+  spec-coverage:
+    name: spec-coverage
+    needs: [plan, spec-coverage-tests]
+    if: ${{ !cancelled() && needs.plan.outputs.abdeckung != 'true' }}
+    runs-on: macos-15
+    timeout-minutes: 150
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - *macos-cleanup
+      - *df-monitor
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: "1.99.1"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: spec-coverage-bericht
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: spec-coverage-out-*
+          merge-multiple: true
+          path: spec-coverage-out
+      - name: Ausgaben zusammenfügen (out.txt)
+        run: cat spec-coverage-out/out-app.txt spec-coverage-out/out-rest.txt > out.txt
 
       # Paritätsbericht für den Status `verified` (A9); Abweichungen sind hier kein Fehler (dafür gibt es den Job parity).
       - name: Paritätsbericht erzeugen
