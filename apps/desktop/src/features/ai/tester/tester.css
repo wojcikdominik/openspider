@@ -6,3 +6,4 @@
 .os-ai-tester-result dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--os-space-4) var(--os-space-8); margin: 0; }
 .os-ai-tester-result dd { margin: 0; overflow-wrap: anywhere; }
 .os-ai-tester-result pre { max-height: var(--os-size-240); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.os-ai-tester-result h3 { margin: var(--os-space-12) 0 var(--os-space-4); font-size: var(--os-font-small); }
