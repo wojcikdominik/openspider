@@ -22,8 +22,10 @@ use os_store::{CrawlFile, OpenMode};
 
 pub const UP: &str = "site.test";
 pub const DOWN: &str = "down.site.test";
-/// Seiten von [`DOWN`]: Startseite, 20 Unterseiten, unter jeder zweiten eine tiefere.
-pub const DOWN_PAGES: usize = 31;
+/// Unterseiten der Startseite von [`DOWN`]; genug, dass ein Prüfabruf im Regelfall eine noch nicht versuchte URL findet.
+pub const DOWN_CHILDREN: usize = 40;
+/// Alle Seiten von [`DOWN`]: Startseite, Unterseiten, unter jeder zweiten eine tiefere.
+pub const DOWN_PAGES: usize = 1 + DOWN_CHILDREN + DOWN_CHILDREN / 2;
 /// Wartepunkt auf den Writer (Wanduhr, sonst Abbruch), kein Budget.
 const WRITER_WAIT: Duration = Duration::from_secs(60);
 
@@ -103,9 +105,9 @@ impl Site {
                 page(&format!("Kette {n}"), &next, self.up_delay),
             );
         }
-        let children: Vec<String> = (1..=20).map(|n| format!("/d{n}.html")).collect();
+        let children: Vec<String> = (1..=DOWN_CHILDREN).map(|n| format!("/d{n}.html")).collect();
         site = site.with(&down("/"), page("Unten", &children, self.down_delay));
-        for n in 1..=20 {
+        for n in 1..=DOWN_CHILDREN {
             let deeper: Vec<String> = (n % 2 == 1)
                 .then(|| format!("/t{n}.html"))
                 .into_iter()
@@ -280,8 +282,10 @@ impl Net {
             .filter(|r| r.ok)
             .map(|r| r.url)
             .collect();
-        let mut known: BTreeSet<_> = (1..=20).map(|n| down(&format!("/d{n}.html"))).collect();
-        for n in (1..=20).step_by(2) {
+        let mut known: BTreeSet<_> = (1..=DOWN_CHILDREN)
+            .map(|n| down(&format!("/d{n}.html")))
+            .collect();
+        for n in (1..=DOWN_CHILDREN).step_by(2) {
             if answered.contains(&down(&format!("/d{n}.html"))) {
                 known.insert(down(&format!("/t{n}.html")));
             }

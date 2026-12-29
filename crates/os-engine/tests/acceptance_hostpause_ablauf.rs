@@ -57,8 +57,8 @@ async fn when_no_host_answers_the_whole_crawl_waits_and_continues_by_itself() {
     let stored: BTreeSet<_> = facts(&run.path).into_iter().map(|f| f.0).collect();
     assert_eq!(stored.len(), 13, "8 + 5 beantwortete Seiten");
     assert!(stored.is_disjoint(&waiting));
-    // Bekannt: 31 Seiten von site.test, 21 von down.site.test und die tieferen Seiten der beantworteten d1 und d3.
-    assert_eq!(waiting.len(), 31 + 21 + 2 - 13);
+    // Bekannt: 31 Seiten von site.test, 41 von down.site.test und die tieferen Seiten der beantworteten d1 und d3.
+    assert_eq!(waiting.len(), 31 + 41 + 2 - 13);
     let remaining = manifest(&run.path, "queue_remaining");
     assert_eq!(remaining, Some(waiting.len().to_string()));
 
