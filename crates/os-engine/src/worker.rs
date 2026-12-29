@@ -69,6 +69,8 @@ pub(crate) struct Control {
     pub stop: AtomicU8,
     /// Grund einer Pause, die die Engine selbst auslöst (Speicherplatz): `(Code, Meldung)`.
     pub reason: Mutex<Option<(&'static str, String)>>,
+    /// Der Prozess behält den Crawl nach der Pause und wartet auf das Fortsetzen (OUT-286).
+    pub hold: std::sync::atomic::AtomicBool,
 }
 
 /// Kein Stopp angefordert.
@@ -107,6 +109,8 @@ pub(crate) struct Shared<F: Fetch> {
     pub clock: Arc<dyn Clock>,
     pub scope: CrawlScope,
     pub rules: os_url::RuleSet,
+    /// „Nicht verfolgen“ nach Link-Position (INTEG-085).
+    pub position_rules: crate::position_rules::PositionRules,
     pub gate: Arc<RobotsGate>,
     pub pcfg: ParseConfig,
     pub core: Mutex<Core>,
@@ -1053,15 +1057,16 @@ async fn render_page<F: Fetch>(
                     .filter(|l| l.doc_order == u32::MAX)
                     .cloned(),
             );
-            a.extra
-                .ext
-                .extend(crate::render_glue::comparison(&raw, &dom).into_iter().map(
-                    |(key, value)| os_model::ExtWrite {
+            a.extra.ext.extend(
+                crate::render_glue::comparison(&raw, &dom)
+                    .into_iter()
+                    .chain(crate::render_glue::wait_fact(rendered.wait_result))
+                    .map(|(key, value)| os_model::ExtWrite {
                         url: item.id,
                         key,
                         value,
-                    },
-                ));
+                    }),
+            );
             a.origins = crate::render_glue::merge(&raw, &mut dom);
             // Keep raw noindex authoritative even when a script removes it (TECH-006/105).
             if !raw.effective_index {
@@ -1363,6 +1368,8 @@ struct Ref {
     row: bool,
     norm: Option<usize>,
     decision: LinkDecision,
+    /// Regel „Nicht verfolgen“, die den Link trifft (INTEG-085).
+    position_rule: Option<usize>,
     /// Security outlinks remain inspectable without enabling srcset discovery.
     captured_only: bool,
 }
@@ -1567,12 +1574,20 @@ async fn assemble<F: Fetch>(
                 Some(true) => ScopeClass::Internal,
                 _ => ScopeClass::External,
             };
-            let decision = decide::decide(&ext, scope, cfg, page_follow);
+            let mut decision = decide::decide(&ext, scope, cfg, page_follow);
+            let position_rule = norm.and_then(|i| {
+                let (target, internal) = &targets.list[i];
+                sh.position_rules.find(&ext, &target.encoded, *internal)
+            });
+            if position_rule.is_some() {
+                decision = crate::position_rules::apply(decision);
+            }
             refs.push(Ref {
                 ext,
                 row,
                 norm,
                 decision,
+                position_rule,
                 captured_only: false,
             });
             refs.len() - 1
@@ -1963,6 +1978,8 @@ async fn assemble<F: Fetch>(
     let store_link_paths = cfg.link_positions.store;
     let mut links: Vec<LinkRow> = Vec::new();
     let mut position = 0u32;
+    // INTEG-085: Hyperlink-Zeilen mit ihrer Regel „Nicht verfolgen“.
+    let mut marks: Vec<(u32, Option<usize>)> = Vec::new();
     let mut push_row = |links: &mut Vec<LinkRow>, r: &Ref, id: Option<UrlId>, follow: bool| {
         let e = &r.ext;
         links.push(LinkRow {
@@ -1988,6 +2005,9 @@ async fn assemble<F: Fetch>(
             uncrawlable_reason: e.uncrawlable_reason,
             pdf_page: e.pdf_page,
         });
+        if e.link_type == LinkType::Hyperlink && !sh.position_rules.is_empty() {
+            marks.push((position, r.position_rule));
+        }
         position += 1;
     };
     // Mobile Alternates ergänzen die Seitenmetadaten, ohne die Positionen bestehender Rohlinks
@@ -2062,6 +2082,8 @@ async fn assemble<F: Fetch>(
             ..Default::default()
         });
     }
+
+    batch.ext.extend(sh.position_rules.facts(item.id, &marks));
 
     let images: Vec<ImageRow> = parsed
         .as_ref()

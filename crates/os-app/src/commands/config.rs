@@ -45,6 +45,7 @@ pub(super) fn issues(cfg: &CrawlConfig) -> Vec<ValidationIssue> {
         report.errors.iter().map(|i| i.path.clone()).collect();
     let extra: Vec<_> = os_engine::config_check::validate(cfg)
         .into_iter()
+        .chain(os_analyze::issues::override_warnings(cfg))
         .filter(|i| !known.contains(&i.path))
         .collect();
     report
@@ -90,7 +91,8 @@ pub(super) fn valid(cfg: &CrawlConfig) -> Result<(), CmdError> {
 }
 
 pub(super) fn warn_loaded(app: &App, loaded: &os_model::LoadedConfig) {
-    for issue in &loaded.warnings {
+    let unknown = os_analyze::issues::override_warnings(&loaded.config);
+    for issue in loaded.warnings.iter().chain(&unknown) {
         app.push_notice(Notice {
             level: NoticeLevel::Warning,
             code: "notice-config-warning".into(),
@@ -178,7 +180,10 @@ fn live_field(path: &str) -> bool {
         || ["duplicates.", "links.", "segments.", "analysis."]
             .iter()
             .any(|p| path.starts_with(p))
-        || matches!(path, "speed.threads" | "issues.ignore_non_indexable")
+        || matches!(
+            path,
+            "speed.threads" | "issues.ignore_non_indexable" | "issues.overrides"
+        )
 }
 
 fn check_state(state: CrawlState, paths: &[String]) -> Result<(), CmdError> {
@@ -217,6 +222,14 @@ fn check_state(state: CrawlState, paths: &[String]) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// `link_positions` ohne „Nicht verfolgen“: Diese Regeln ändern keine gespeicherten Daten (INTEG-085).
+fn stored_positions(cfg: &CrawlConfig) -> os_model::LinkPositionsConfig {
+    os_model::LinkPositionsConfig {
+        exclude: Vec::new(),
+        ..cfg.link_positions.clone()
+    }
+}
+
 fn invalidated(old: &CrawlConfig, new: &CrawlConfig) -> Vec<AnalysisStep> {
     AnalysisStep::ALL
         .iter()
@@ -225,14 +238,16 @@ fn invalidated(old: &CrawlConfig, new: &CrawlConfig) -> Vec<AnalysisStep> {
             os_analyze::state::step_config_hash(*s, old)
                 != os_analyze::state::step_config_hash(*s, new)
                 || old.analysis.step_enabled(*s) != new.analysis.step_enabled(*s)
-                || (*s == AnalysisStep::Links && old.link_positions != new.link_positions)
+                || (*s == AnalysisStep::Links && stored_positions(old) != stored_positions(new))
         })
         .collect()
 }
 
 fn set<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
-        let cfg = Arc::new(decode(parse_args(args)?)?);
+        let mut cfg = decode(parse_args(args)?)?;
+        os_analyze::issues::normalize_overrides(&mut cfg);
+        let cfg = Arc::new(cfg);
         valid(&cfg)?;
         let lock = app.ext::<ConfigLock>();
         let _guard = lock.0.lock().await;
@@ -250,7 +265,7 @@ fn set<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> 
             if session.state == CrawlState::Running {
                 deferred = paths
                     .iter()
-                    .filter(|p| p.as_str() != "speed.threads")
+                    .filter(|p| !matches!(p.as_str(), "speed.threads" | "issues.overrides"))
                     .cloned()
                     .collect();
             }
@@ -384,6 +399,10 @@ fn set<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> 
                     .await?;
             }
             app.sessions().update_config(&session.key, cfg.clone());
+            // UI-151: neue Einstufung der Issues, dieselben Zähler; die Ansichten laden mit dem nächsten Tick neu.
+            if old.issues.overrides != cfg.issues.overrides {
+                super::sidebar::counts::announce(app);
+            }
             app.crawl_events().emit(
                 app,
                 CrawlEvent::ConfigChanged {
@@ -403,6 +422,27 @@ fn set<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> 
             invalidated_steps: steps.iter().map(ToString::to_string).collect(),
             deferred,
         })
+    })
+}
+/// Alle Issues, die sich im Profil anpassen lassen (UI-151), mit den Standardwerten des Katalogs.
+fn issue_catalog<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdResult> {
+    Box::pin(async move {
+        let cfg = current(app, &ctx.window).await?;
+        let preview = super::ai_preview::switch(app);
+        let rows: Vec<IssueCatalogEntry> = os_analyze::issues::Issues::new(&cfg)
+            .standard()
+            .filter(|e| super::ai_preview::shows_name(preview, &e.tab))
+            .map(|e| IssueCatalogEntry {
+                id: e.id.clone(),
+                tab: e.tab.clone(),
+                filter: os_analyze::names::label(&e.filter, &cfg),
+                label_template: e.filter.clone(),
+                issue_type: super::catalog::issue_type(e.issue_type),
+                priority: super::catalog::priority(e.priority),
+                enabled: e.default_enabled,
+            })
+            .collect();
+        to_json(&rows)
     })
 }
 fn schema<'a>(_: &'a App, _: CallCtx, _: Value) -> BoxFuture<'a, CmdResult> {
@@ -578,6 +618,33 @@ fn test_rules<'a>(_: &'a App, _: CallCtx, args: Value) -> BoxFuture<'a, CmdResul
     })
 }
 
+/// INTEG-085: Trefferzahl der Regeln „Nicht verfolgen“ im geöffneten Crawl, mit dem Entwurf des Dialogs gerechnet.
+fn position_rule_preview<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
+    Box::pin(async move {
+        let cfg = decode(parse_args(args)?)?;
+        let Some(session) = app.sessions().current(&ctx.window) else {
+            return to_json(&PositionRulePreview { links: None });
+        };
+        let links = app
+            .read_pool()
+            .run_cached(
+                session.key.clone(),
+                "position-rule-preview",
+                ctx.cancel.clone(),
+                move |file, cancel| Ok(os_engine::position_rules::preview(file, &cfg, cancel)),
+            )
+            .await?
+            .map_err(|e| match e {
+                os_engine::EngineError::Cancelled => {
+                    CmdError::new(ErrorCode::Cancelled, "err-cancelled")
+                }
+                os_engine::EngineError::Store(e) => store_error(&e),
+                _ => CmdError::invalid_input("err-rule-pattern", "link_positions.exclude"),
+            })?;
+        to_json(&PositionRulePreview { links })
+    })
+}
+
 /// Unveränderter IPC-Katalog.
 pub fn register(r: &mut Registry) {
     for (name, args, ret, handler) in [
@@ -597,6 +664,18 @@ pub fn register(r: &mut Registry) {
         ("config.schema", "void", "JsonValue", schema),
         ("config.diff", "ConfigDiffArgs", "DiffRow[]", diff),
         ("config.testRules", "TestRulesArgs", "RuleTrace", test_rules),
+        (
+            "config.issueCatalog",
+            "void",
+            "IssueCatalogEntry[]",
+            issue_catalog,
+        ),
+        (
+            "config.positionRulePreview",
+            "CrawlConfigDto",
+            "PositionRulePreview",
+            position_rule_preview,
+        ),
     ] {
         r.register(
             CommandMeta {

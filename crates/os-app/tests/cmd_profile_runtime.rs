@@ -95,6 +95,64 @@ async fn profile_commands_roundtrip_import_export_default_delete() {
     assert_eq!(call(&app, "profile.list", Value::Null).await, json!([]));
 }
 
+// spec: OUT-288
+#[tokio::test]
+async fn a_profile_travels_as_json_through_export_and_import() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = common::new_app(dir.path());
+    let mut cfg = CrawlConfig::default();
+    cfg.speed.threads = 11;
+    cfg.speed.max_urls_per_sec = Some(2.0);
+    call(
+        &app,
+        "profile.save",
+        json!({"name":"Kunde","config":dto(&cfg),"overwrite":false}),
+    )
+    .await;
+    // Die Endung des Ziels wählt das Format.
+    let path = dir.path().join("Export.osconfig.json");
+    call(&app, "profile.export", json!({"name":"Kunde","path":path})).await;
+    let text = std::fs::read_to_string(&path).unwrap();
+    let raw: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(raw["speed"]["threads"], 11);
+    assert!(raw["$schema"].is_string());
+    // Der Profilname entsteht ohne beide Endungen; verwaltet wird das Profil als TOML.
+    let info = call(&app, "profile.import", json!({"path":path})).await;
+    assert_eq!(info["name"], "Export");
+    let managed = std::fs::read_to_string(info["path"].as_str().unwrap()).unwrap();
+    assert_eq!(managed, cfg.to_osconfig_string().unwrap());
+    assert_eq!(
+        call(&app, "profile.load", json!({"name":"Export"})).await,
+        dto(&cfg)
+    );
+    // Die aktuellen Einstellungen gehen ohne Umweg über ein gespeichertes Profil in beide Formate.
+    for file in ["Aktuell.osconfig", "Aktuell.osconfig.json"] {
+        let path = dir.path().join(file);
+        let args = json!({"name":"","path":path,"config":dto(&cfg)});
+        call(&app, "profile.export", args).await;
+        assert_eq!(CrawlConfig::load_file(&path).unwrap().config, cfg);
+        let json = std::fs::read(&path).unwrap().starts_with(b"{");
+        assert_eq!(json, file.ends_with(".json"));
+    }
+    // Ein Typfehler nennt Feld und Stelle, es entsteht kein Profil.
+    let broken = dir.path().join("Kaputt.osconfig.json");
+    std::fs::write(&broken, "{\n  \"speed\": { \"threads\": \"viele\" }\n}").unwrap();
+    let err = app
+        .dispatch(common::ctx(), "profile.import", json!({"path":broken}))
+        .await
+        .unwrap_err();
+    assert_eq!(err.field.as_deref(), Some("speed.threads"));
+    assert_eq!(err.args["line"], 2);
+    assert_eq!(
+        call(&app, "profile.list", Value::Null)
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
 // spec: OUT-220 [M2]
 // spec: CRAWL-126 [M2]
 #[tokio::test]

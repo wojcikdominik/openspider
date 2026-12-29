@@ -12,9 +12,10 @@
 # Aufruf:  scripts/ci/zeitbudget-release.sh [--list] [-- <weitere libtest-Argumente>]
 #   --list        statt auszuführen nur die cargo-Argumente ausgeben
 #
-# Heute zwei Budgets: 08 AI-037 (Schwellwertänderung bei 100.000 Zeilen < 3 s, Weg der App) in
+# Heute drei Budgets: 08 AI-037 (Schwellwertänderung bei 100.000 Zeilen < 3 s, Weg der App) in
 # crates/os-app/tests/ai037_zeitbudget.rs und 04 INTEG-186 (Cluster-Diagramm, 10.000 Punkte in höchstens 30 s) in
-# crates/os-analyze/tests/semantic_cluster.rs. Der Release-Bau legt `target/release` an (rund 3 GB); wer ihn nur für diese Messung
+# crates/os-analyze/tests/semantic_cluster.rs, dazu 06 OUT-289 (5-MB-Seite als Markdown in höchstens 1 s) in
+# crates/os-parse/tests/markdown.rs und crates/os-export/tests/acceptance_markdown_export.rs. Der Release-Bau legt `target/release` an (rund 3 GB); wer ihn nur für diese Messung
 # braucht, entfernt ihn danach wieder.
 
 set -euo pipefail
@@ -33,7 +34,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-args=(test --release --locked -p os-app -p os-analyze --test ai037_zeitbudget --test semantic_cluster -- zeitbudget:: --test-threads=1 ${extra[@]+"${extra[@]}"})
+args=(test --release --locked -p os-app -p os-analyze -p os-parse -p os-export --test ai037_zeitbudget --test semantic_cluster --test markdown --test acceptance_markdown_export -- zeitbudget:: --test-threads=1 ${extra[@]+"${extra[@]}"})
 echo "Zeitbudgets im Release-Profil: cargo ${args[*]}"
 if [ "$list" -eq 1 ]; then exit 0; fi
 exec cargo "${args[@]}"

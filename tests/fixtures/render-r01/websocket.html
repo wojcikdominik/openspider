@@ -1,0 +1,4 @@
+<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,"><title>websocket</title><body><h1>Offene WebSocket-Verbindung</h1><script>
+const socket = new WebSocket(new URLSearchParams(location.search).get('ws'));
+socket.onopen = () => { document.body.dataset.socket = 'open'; };
+</script></body>

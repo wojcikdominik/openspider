@@ -41,3 +41,4 @@
 
 .os-sidebar button { font-family: inherit; font-size: inherit; line-height: inherit; }
 .os-sidebar-filters input, .os-sidebar-filters select { height: var(--os-toolbar-control); padding-inline: var(--os-space-4); border: var(--os-line) solid var(--os-border-strong); border-radius: var(--os-radius); background: var(--os-bg-surface); color: var(--os-text); font: inherit; }
+.os-sidebar-table tr.os-sidebar-off, .os-sidebar-table tr.os-sidebar-off button { color:var(--os-text-muted); }

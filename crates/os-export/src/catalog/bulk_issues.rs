@@ -9,7 +9,7 @@
 //!   Treffer im Standard-Linkformat (OUT-031, über `export_detail`),
 //! * `issues_overview.<ext>` mit den Spalten `Issue Name`, `Issue Type`, `Issue Priority`, `URLs`, `% of
 //!   Total`, `Description`, `How To Fix` und – **[OS-Erweiterung]**, hinter den Referenzspalten – `Why It
-//!   Matters`.
+//!   Matters`; mit Anpassungen im Profil zuletzt `Customised` (UI-151).
 //!
 //! Die Zeilen sind genau die des Issues-Panels (`issues::issues_from_counts`: nur Filter im Zustand „bereit“
 //! mit Treffern). `issues.ignore_non_indexable` wirkt, weil Zähler und Dateien aus denselben Plänen stammen
@@ -74,19 +74,49 @@ fn detects(catalog: &issues::Issues, tabs: &[TabDef]) -> bool {
 /// Kopfzeile der Übersicht für Kataloge, die Kopf und Zeilen getrennt schreiben (Panel-Export „Sidebar:Issues“).
 pub(crate) fn table_header(job: &crate::catalog::TableJob<'_>) -> Result<Vec<String>, ExportError> {
     let catalog = issues::Issues::new(job.cfg);
-    Ok(overview_header(detects(&catalog, job.tabs)))
+    Ok(overview_header(extras(&catalog, job.tabs)))
 }
 
-fn overview_header(detection: bool) -> Vec<String> {
+/// Kopf der Spalte „vom Katalog abweichend eingestuft“ (UI-151): `Yes`/`No`.
+const CUSTOMISED: &str = "Customised";
+
+/// Zusätzliche Spalten der Übersicht. Ohne Anpassung im Profil fehlt `Customised`, damit die Datei gleich bleibt.
+#[derive(Clone, Copy)]
+struct Extras {
+    detection: bool,
+    customised: bool,
+}
+
+fn extras(catalog: &issues::Issues, tabs: &[TabDef]) -> Extras {
+    Extras {
+        detection: detects(catalog, tabs),
+        customised: catalog.has_overrides(),
+    }
+}
+
+impl Extras {
+    fn push(self, values: &mut Vec<Value>, catalog: &issues::Issues, entry: &CatalogEntry) {
+        if self.detection {
+            values.push(detection_value(entry));
+        }
+        if self.customised {
+            let customised = catalog.is_customised(&entry.id);
+            values.push(Value::Text(if customised { "Yes" } else { "No" }.into()));
+        }
+    }
+}
+
+fn overview_header(extras: Extras) -> Vec<String> {
     OVERVIEW_HEADER
         .iter()
         .copied()
-        .chain(detection.then_some(issues::DETECTION))
+        .chain(extras.detection.then_some(issues::DETECTION))
+        .chain(extras.customised.then_some(CUSTOMISED))
         .map(str::to_string)
         .collect()
 }
 
-fn overview_kinds(detection: bool) -> Vec<ColumnKind> {
+fn overview_kinds(extras: Extras) -> Vec<ColumnKind> {
     let mut kinds = vec![
         ColumnKind::Text,
         ColumnKind::Text,
@@ -97,9 +127,8 @@ fn overview_kinds(detection: bool) -> Vec<ColumnKind> {
         ColumnKind::Text,
         ColumnKind::Text,
     ];
-    if detection {
-        kinds.push(ColumnKind::Text);
-    }
+    let more = usize::from(extras.detection) + usize::from(extras.customised);
+    kinds.extend(std::iter::repeat_n(ColumnKind::Text, more));
     kinds
 }
 
@@ -360,7 +389,7 @@ pub fn export_in_with_options(
     let counts = filter_counts_in(tabs, file, cfg)?;
     let catalog = issues::Issues::new(cfg);
     let rows = catalog.from_counts(&counts);
-    let detection = detects(&catalog, tabs);
+    let extras = extras(&catalog, tabs);
     let dir = out_dir.join(DIR_NAME);
     let ext = format.extension();
     let mut out = IssuesExport::default();
@@ -442,17 +471,15 @@ pub fn export_in_with_options(
             Value::Text(texts.fix),
             Value::Text(texts.why),
         ];
-        if detection {
-            values.push(detection_value(entry));
-        }
+        extras.push(&mut values, &catalog, entry);
         overview.push(values);
     }
 
     // Übersicht.
     let overview_name = names.claim(&format!("{OVERVIEW_STEM}.{ext}"), OVERVIEW_STEM);
     let mut writer = open_writer(&dir.join(&overview_name), format, "Issues Overview", opts)?;
-    writer.header(&overview_header(detection))?;
-    let kinds = overview_kinds(detection);
+    writer.header(&overview_header(extras))?;
+    let kinds = overview_kinds(extras);
     for values in &overview {
         writer.row(&kinds, values)?;
     }
@@ -478,10 +505,10 @@ pub fn export_to(
     let counts = filter_counts_in(job.tabs, job.file, job.cfg)?;
     let catalog = issues::Issues::new(job.cfg);
     let rows = catalog.from_counts(&counts);
-    let detection = detects(&catalog, job.tabs);
+    let extras = extras(&catalog, job.tabs);
     let cfg_json = serde_json::to_value(job.cfg).unwrap_or_default();
-    writer.header(&overview_header(detection))?;
-    let kinds = overview_kinds(detection);
+    writer.header(&overview_header(extras))?;
+    let kinds = overview_kinds(extras);
     let mut written = 0;
     for row in rows {
         ctx.checkpoint()?;
@@ -524,9 +551,7 @@ pub fn export_to(
             Value::Text(texts.fix),
             Value::Text(texts.why),
         ];
-        if detection {
-            values.push(detection_value(entry));
-        }
+        extras.push(&mut values, &catalog, entry);
         writer.row(&kinds, &values)?;
         written += 1;
         (ctx.progress)(written);

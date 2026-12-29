@@ -15,14 +15,14 @@ import { ChartPane } from "../overview-chart/ChartPane";
 import { OverviewChartArea } from "../overview-chart/OverviewChart";
 import { highlighted, NoMatches, OverviewSearch, writeHighlighted } from "./OverviewSearch";
 import { filterName, highlightOf, searchOverview, tabName, useOverviewSearch } from "./search";
-import { entryKey, SUMMARY_KEYS, useOverviewSelection, type EntryRef } from "./selection";
+import { entryKey, LINK_SUMMARY_KEY, SUMMARY_KEYS, useOverviewSelection, type EntryRef } from "./selection";
 
 export { SUMMARY_KEYS };
 
 export function overviewRows(data: OverviewDto, t: TFn): (string | number)[][] {
   const encountered = data.summary.find(r => r.key === SUMMARY_KEYS[0])?.count ?? 0;
   return [[t("sidebar-name"), t("sidebar-urls"), t("sidebar-percent-total")],
-    ...SUMMARY_KEYS.flatMap(key => data.summary.filter(r => r.key === key).map(r => [r.key, r.count, `${(encountered ? r.count / encountered * 100 : 0).toFixed(1)} %`])),
+    ...SUMMARY_KEYS.flatMap(key => data.summary.filter(r => r.key === key).map(r => [r.key, r.count, r.key === LINK_SUMMARY_KEY ? "–" : `${(encountered ? r.count / encountered * 100 : 0).toFixed(1)} %`])),
     ...data.tabs.flatMap(tab => tab.filters.map(f => [`${tab.tab}: ${f.id}`, hasCount(f.state) ? f.count ?? "–" : "–", hasCount(f.state) && f.pct != null ? `${f.pct.toFixed(1)} %` : "–"]))];
 }
 
@@ -283,7 +283,7 @@ function OverviewContent({ data, collapsed, toggle, startAnalysis, staleSteps = 
         const row = data.summary.find(r => r.key === key); if (!row || (matches && !matches.summary.has(key))) return null;
         const tab = SUMMARY_NAVIGATION[key]; const label = highlighted(t(`sidebar-summary-${i}`), search, lang);
         const go = tab ? () => navigate(tab, "All") : undefined;
-        return <tr key={key} className={go ? "os-ovc-row" : undefined} onClick={go && rowClick(go)}><th scope="row">{go ? <button type="button" onClick={go}>{label}</button> : label}</th><td>{f.integer(row.count)}</td><td>{percent(f, encountered ? row.count / encountered * 100 : 0)}</td></tr>;
+        return <tr key={key} className={go ? "os-ovc-row" : undefined} onClick={go && rowClick(go)}><th scope="row">{go ? <button type="button" onClick={go}>{label}</button> : label}</th><td>{f.integer(row.count)}</td><td>{key === LINK_SUMMARY_KEY ? "–" : percent(f, encountered ? row.count / encountered * 100 : 0)}</td></tr>;
       })}
     </tbody></table>}
     {data.tabs.map(tab => {

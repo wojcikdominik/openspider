@@ -18,6 +18,7 @@ mod embeddings;
 pub use ai_custom::*;
 pub use embeddings::*;
 mod io;
+mod json;
 mod migrate;
 mod prepared;
 mod schema;
@@ -28,6 +29,10 @@ mod validate;
 mod w1;
 
 pub use io::{ConfigLoadError, LoadedConfig, DEFAULT_PROFILE_FILE};
+pub use json::{
+    has_comments, is_profile_file_name, profile_file_stem, ProfileFormat, JSON_PROFILE_EXTENSION,
+    JSON_SCHEMA_URL,
+};
 pub use migrate::{migrate_toml, MigrationReport};
 pub use prepared::*;
 pub use schema::{json_schema, json_schema_string};
@@ -38,10 +43,11 @@ pub use validate::{ConfigIssue, ConfigIssueKind, ValidationReport};
 pub use w1::*;
 
 use crate::enums::{
-    CookieMode, CrawlMode, HreflangOverLimit, LineEnding, RenderingMode, RobotsMode,
-    RobotsUnreachablePolicy,
+    CookieMode, CrawlMode, HreflangOverLimit, LineEnding, RenderWaitStrategy, RenderingMode,
+    RobotsMode, RobotsUnreachablePolicy,
 };
 use crate::error::ModelError;
+use crate::issue::{IssuePriority, IssueType};
 
 /// Aktuelle Version des `.osconfig`-Formats. Version 2 (M2-F01) ergänzt die Abschnitte `rendering`, `extraction`,
 /// `limits`, `advanced`, `content`, `spelling`, `grammar`, `custom_search`, `custom_extraction`, `custom_js`,
@@ -741,6 +747,14 @@ pub struct RenderingConfig {
     pub mode: RenderingMode,
     /// AJAX-Timeout in Sekunden, 0 – 60 (CRAWL-080, ab v2).
     pub ajax_timeout_s: f64,
+    /// Warten nach `load`: feste Zeit (`fixed`, CRAWL-080) oder bis die Seite ruhig ist (`network_idle`, CRAWL-150).
+    pub wait_strategy: RenderWaitStrategy,
+    /// Netzwerkruhe: so lange muss die Seite ruhig sein, in Millisekunden (CRAWL-150).
+    pub idle_window_ms: u32,
+    /// Netzwerkruhe: spätestens so viele Sekunden nach `load` wird das DOM übernommen (CRAWL-150).
+    pub idle_max_s: u32,
+    /// Netzwerkruhe: Anfragen, die länger als so viele Sekunden offen sind, zählen nicht mehr als offen (CRAWL-150).
+    pub idle_ignore_open_s: u32,
     /// JavaScript-Fehlerberichte und Konsolen-Log mitschneiden (CRAWL-084, `rendering.js_error_reporting`, ab v2).
     pub js_error_reporting: bool,
     /// Fenstergröße und Gerät (CRAWL-081, ab v2).
@@ -764,6 +778,10 @@ impl Default for RenderingConfig {
         RenderingConfig {
             mode: RenderingMode::Text,
             ajax_timeout_s: 5.0,
+            wait_strategy: RenderWaitStrategy::Fixed,
+            idle_window_ms: 500,
+            idle_max_s: 10,
+            idle_ignore_open_s: 2,
             js_error_reporting: true,
             viewport: ViewportConfig::default(),
             screenshots: ScreenshotConfig::default(),
@@ -1078,18 +1096,38 @@ impl Default for DuplicatesConfig {
     }
 }
 
-/// Issue-Berechnung (CRAWL-089).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// Issue-Berechnung (CRAWL-089) und eigene Einstufung (UI-151).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct IssuesConfig {
     /// Nicht indexierbare URLs aus Problemfiltern ausnehmen.
     pub ignore_non_indexable: bool,
+    /// Abweichungen vom Issue-Katalog (UI-151); ohne Abweichung fehlt der Abschnitt in der Datei.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub overrides: Vec<IssueOverride>,
+}
+
+/// Anpassung eines Issues: nur die Werte, die vom Katalog abweichen (UI-151).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Default)]
+pub struct IssueOverride {
+    /// Kennung im Issue-Katalog, z. B. `page-titles-duplicate`.
+    pub id: String,
+    /// Eingeschaltet; ohne Wert gilt der Katalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// Typ; ohne Wert gilt der Katalog.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub issue_type: Option<IssueType>,
+    /// Priorität; ohne Wert gilt der Katalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<IssuePriority>,
 }
 
 impl Default for IssuesConfig {
     fn default() -> Self {
         IssuesConfig {
             ignore_non_indexable: true,
+            overrides: Vec::new(),
         }
     }
 }
@@ -1318,6 +1356,27 @@ pub struct ExportConfig {
     pub line_ending: LineEnding,
     /// Inlink-Exporte für alle Filter anbieten (OUT-066).
     pub inlinks_for_all_filters: bool,
+    /// Bulk-Export „Web: All Page Markdown“ (OUT-289).
+    pub markdown: MarkdownExportConfig,
+}
+
+/// Seiten als Markdown (OUT-289).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct MarkdownExportConfig {
+    /// Nur den Inhaltsbereich (ONPAGE-140) statt des ganzen `<body>` umwandeln.
+    pub content_area: bool,
+    /// Kopfdaten (Adresse, Titel, Status, Zeitpunkt, Quelle) als YAML-Block voranstellen.
+    pub front_matter: bool,
+}
+
+impl Default for MarkdownExportConfig {
+    fn default() -> Self {
+        Self {
+            content_area: true,
+            front_matter: true,
+        }
+    }
 }
 
 impl Default for ExportConfig {
@@ -1328,6 +1387,7 @@ impl Default for ExportConfig {
 
             utf8_bom: true,
             line_ending: LineEnding::Crlf,
+            markdown: MarkdownExportConfig::default(),
         }
     }
 }

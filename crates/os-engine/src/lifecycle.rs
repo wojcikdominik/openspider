@@ -42,6 +42,7 @@ use os_url::{RuleDecision, RuleSet, Scope};
 use crate::crawl::{self, CrawlHandle, Setup, MAX_THREADS};
 use crate::error::EngineError;
 use crate::frontier::{CrawlScope, COUNTER_EXCLUDED, COUNTER_NOT_INCLUDED};
+use crate::position_rules::PositionRules;
 use crate::resume::{self, PrimedFetch};
 use crate::types::{CrawlSummary, EngineDeps};
 
@@ -237,6 +238,7 @@ pub fn apply_paused_config(
     let old = handle.config()?;
     check_config_change(&old, new)?;
     crawl::check_rendering(new)?;
+    PositionRules::compile(new)?;
     let mut cfg = new.clone();
     cfg.speed.threads = cfg.speed.threads.clamp(1, MAX_THREADS);
     // ungültige Regeln vor dem Speichern abweisen
@@ -262,7 +264,8 @@ struct Prepared {
     restored: resume::Restored,
     scope: CrawlScope,
     start_encoded: String,
-    start_url: Option<url::Url>,
+    seeds: Vec<crate::sitemaps::SitemapSeed>,
+    rejected_sitemaps: Vec<crate::sitemaps::RejectedSitemap>,
     crawl_id: os_model::CrawlId,
     started_at: Timestamp,
     elapsed: Duration,
@@ -318,6 +321,7 @@ fn prepare(
     cfg.mode = meta.mode;
     cfg.speed.threads = cfg.speed.threads.clamp(1, MAX_THREADS);
     crawl::check_rendering(&cfg)?;
+    PositionRules::compile(&cfg)?;
     let rules = RuleSet::compile(
         &cfg.scope.include,
         &cfg.scope.exclude,
@@ -412,6 +416,12 @@ fn prepare(
         .get_meta("progress_snapshot")?
         .and_then(|v| serde_json::from_str::<os_model::Progress>(&v).ok())
         .filter(|p| p.finishing);
+    // OUT-286: Der neue Besitzer meldet selbst, ob er Anforderungen annimmt; die Angabe eines früheren gilt nicht weiter.
+    if file.get_meta("control")?.is_some_and(|v| v == "1")
+        && !os_store::owner::is_own_pid(file.get_meta("owner_pid")?.as_deref(), std::process::id())
+    {
+        first.meta.push(("control".to_string(), String::new()));
+    }
     if let Some(mut progress) = stale {
         progress.finishing = false;
         first
@@ -428,6 +438,23 @@ fn prepare(
         let resource = restored.core.resource_limits.kind_of(*id).is_some();
         crate::external_checks::mark(&mut first, *id, resource);
     }
+    // CRAWL-148: Verworfene Sitemap-Angaben stehen je Datei einmal im Crawl-Log; neu ist nur, was in der Pause dazukam.
+    let (seeds, rejected) = crawl::initial_sitemap_seeds(&cfg, start_url.as_ref());
+    let mut rejected_sitemaps = Vec::new();
+    for entry in rejected {
+        let known: bool = file
+            .conn()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM crawl_events WHERE code = ?1 AND message = ?2)",
+                [crate::sitemaps::ENTRY_REJECTED, &entry.message()],
+                |r| r.get(0),
+            )
+            .map_err(os_store::StoreError::from)?;
+        if !known {
+            first.events.push(entry.event(now));
+            rejected_sitemaps.push(entry);
+        }
+    }
     if let Some(message) = crate::disk_guard::start_warning(path) {
         first.events.push(os_model::CrawlEvent {
             at: now,
@@ -443,7 +470,8 @@ fn prepare(
         restored,
         scope,
         start_encoded,
-        start_url,
+        seeds,
+        rejected_sitemaps,
         crawl_id: meta.crawl_id,
         started_at,
         elapsed,
@@ -480,7 +508,8 @@ pub async fn resume_crawl<F: Fetch>(
         mut restored,
         scope,
         start_encoded,
-        start_url,
+        mut seeds,
+        rejected_sitemaps,
         crawl_id,
         started_at,
         elapsed,
@@ -497,7 +526,6 @@ pub async fn resume_crawl<F: Fetch>(
 
     // Sitemaps: bereits abgerufene Dateien überspringt der Ingest (`Core::sitemap_keys`); noch fehlende
     // (neu konfigurierte, durch einen Abbruch verlorene) werden jetzt geholt.
-    let mut seeds = crawl::initial_sitemap_seeds(&setup_cfg, start_url.as_ref());
     if mode == CrawlMode::List {
         for s in std::mem::take(&mut restored.list_sitemaps) {
             if let Ok(norm) = os_url::parse_start_url(&s) {
@@ -539,6 +567,7 @@ pub async fn resume_crawl<F: Fetch>(
         paused_total,
         primed_origins,
         seeds,
+        rejected_sitemaps,
     }))
 }
 

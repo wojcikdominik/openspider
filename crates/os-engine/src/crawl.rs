@@ -39,8 +39,9 @@ use crate::diag;
 use crate::error::EngineError;
 use crate::frontier::{Cand, Core, CrawlScope, FoundVia, Pop, Purpose};
 use crate::list_input::{self, ListOutcome};
+use crate::position_rules::PositionRules;
 use crate::progress::ProgressTracker;
-use crate::sitemaps::SitemapSeed;
+use crate::sitemaps::{RejectedSitemap, SitemapSeed};
 use crate::social::Next;
 use crate::types::{CrawlRequest, CrawlSource, CrawlSummary, EngineDeps, FinishedHook};
 use crate::worker::{self, Control, Shared, STOP_NONE, STOP_PAUSE, STOP_STOP};
@@ -145,6 +146,19 @@ impl CrawlHandle {
         self.control.notify.notify_one();
     }
 
+    /// Wie [`pause`](Self::pause), aber der Prozess bleibt Besitzer und wartet auf das Fortsetzen (OUT-286): `owner_pid`
+    /// bleibt gesetzt; Heartbeat und Freigabe übernimmt danach [`crate::control::Listener`].
+    pub fn pause_and_wait(&self) {
+        self.control.hold.store(true, Ordering::SeqCst);
+        self.pause();
+    }
+
+    /// „Fortsetzen“ aus einem anderen Prozess (OUT-286), solange die Engine noch arbeitet. `false`: Eine Pause oder ein
+    /// Stopp ist schon angefordert, der Lauf endet gleich; fortsetzen muss dann, wer auf sein Ende wartet.
+    pub fn resume_request(&self) -> bool {
+        self.control.stop.load(Ordering::SeqCst) == STOP_NONE
+    }
+
     /// Beendet den Crawl; die Warteschlange bleibt erhalten. Laufende Abrufe werden noch gespeichert.
     pub fn stop(&self) {
         self.control.stop.store(STOP_STOP, Ordering::SeqCst);
@@ -220,9 +234,13 @@ fn parse_config(cfg: &CrawlConfig) -> ParseConfig {
     p
 }
 
-/// Ausgangspunkte für Sitemaps beim Start: `sitemaps.urls` und eine Start-URL, die auf `.xml`/`.xml.gz` endet.
-pub(crate) fn initial_sitemap_seeds(cfg: &CrawlConfig, start: Option<&Url>) -> Vec<SitemapSeed> {
-    let mut seeds = crate::sitemaps::configured_seeds(cfg);
+/// Ausgangspunkte für Sitemaps beim Start: `sitemaps.urls` und eine Start-URL, die auf `.xml`/`.xml.gz` endet; dazu die
+/// verworfenen Einträge (CRAWL-148).
+pub(crate) fn initial_sitemap_seeds(
+    cfg: &CrawlConfig,
+    start: Option<&Url>,
+) -> (Vec<SitemapSeed>, Vec<RejectedSitemap>) {
+    let (mut seeds, rejected) = crate::sitemaps::configured_seeds(cfg, start);
     if let Some(start) = start {
         if list_input::is_sitemap_url(start) {
             seeds.push(SitemapSeed {
@@ -231,7 +249,7 @@ pub(crate) fn initial_sitemap_seeds(cfg: &CrawlConfig, start: Option<&Url>) -> V
             });
         }
     }
-    seeds
+    (seeds, rejected)
 }
 
 /// Rückfall `JavaScript-Rendering` → Fehler (CRAWL-077: kein stiller Rückfall auf den Textmodus).
@@ -316,6 +334,7 @@ fn prepare_fresh(
         cfg.scope.regex_partial_match,
     )
     .map_err(|e| EngineError::Invalid(e.to_string()))?;
+    PositionRules::compile(&cfg)?;
     let now = deps.clock.now();
     Ok(Fresh {
         cfg: Arc::new(cfg),
@@ -395,7 +414,7 @@ async fn start_spider<F: Fetch>(
 
     // Start-URL und Metadaten. Ist die Start-URL eine Sitemap-Datei, holt sie ausschließlich der Sitemap-Ingest
     // (K-41a); ihre URL-Zeile entsteht mit dem Ergebnis des Abrufs, nicht als Crawl-URL.
-    let seeds = initial_sitemap_seeds(&cfg, Some(&start.url));
+    let (seeds, rejected_sitemaps) = initial_sitemap_seeds(&cfg, Some(&start.url));
     let start_is_sitemap = seeds.iter().any(|s| s.found_via == "start");
     let mut first = WriteBatch::default();
     if !start_is_sitemap {
@@ -423,6 +442,9 @@ async fn start_spider<F: Fetch>(
     }
     first.meta = start_meta(&deps, &cfg, now);
     first.events.extend(start_disk_event(&req.file, &deps));
+    first
+        .events
+        .extend(rejected_sitemaps.iter().map(|r| r.event(now)));
     if writer.sender().send(first).await.is_err() {
         return Err(writer_error(writer.finish().err()));
     }
@@ -443,6 +465,7 @@ async fn start_spider<F: Fetch>(
         paused_total: Duration::ZERO,
         primed_origins: HashSet::new(),
         seeds,
+        rejected_sitemaps,
     }))
 }
 
@@ -517,7 +540,7 @@ async fn start_list<F: Fetch>(
     }
 
     let mut first = WriteBatch::default();
-    let mut seeds = initial_sitemap_seeds(&cfg, None);
+    let (mut seeds, rejected_sitemaps) = initial_sitemap_seeds(&cfg, None);
     let mut rows: Vec<(u64, String, Option<i64>, &'static str)> = Vec::new();
     for e in &plan.entries {
         let id = match (&e.url, e.outcome) {
@@ -609,6 +632,9 @@ async fn start_list<F: Fetch>(
     }
     first.meta = start_meta(&deps, &cfg, now);
     first.events.extend(start_disk_event(&req.file, &deps));
+    first
+        .events
+        .extend(rejected_sitemaps.iter().map(|r| r.event(now)));
     let writer = WriterThread::spawn(open_sink(&deps, &req.file)?);
     if writer.sender().send(first).await.is_err() {
         return Err(writer_error(writer.finish().err()));
@@ -630,6 +656,7 @@ async fn start_list<F: Fetch>(
         paused_total: Duration::ZERO,
         primed_origins: HashSet::new(),
         seeds,
+        rejected_sitemaps,
     }))
 }
 
@@ -700,6 +727,7 @@ async fn start_serp<F: Fetch>(
         paused_total: Duration::ZERO,
         primed_origins: HashSet::new(),
         seeds: Vec::new(),
+        rejected_sitemaps: Vec::new(),
     }))
 }
 
@@ -729,6 +757,8 @@ pub(crate) struct Setup<F: Fetch> {
     pub paused_total: Duration,
     pub primed_origins: HashSet<String>,
     pub seeds: Vec<SitemapSeed>,
+    /// Verworfene Einträge aus `sitemaps.urls`, einmalig für App und Kommandozeile gemeldet (CRAWL-148).
+    pub rejected_sitemaps: Vec<RejectedSitemap>,
 }
 
 /// Bausteine für den gemeinsamen Zustand (auch für „Neu crawlen“ benutzt).
@@ -767,6 +797,7 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         memory_threads: AtomicU32::new(u32::MAX),
         stop: AtomicU8::new(STOP_NONE),
         reason: Mutex::new(None),
+        hold: Default::default(),
     });
     let render_session = crate::render_glue::Session::new(
         &init.cfg,
@@ -774,6 +805,11 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         init.fetcher.target_protection(),
         init.fetcher.target_guard(),
     );
+    // Start, Fortsetzen, Übernehmen und „Neu crawlen“ weisen ungültige Regeln vorher ab; hier endet der Lauf sofort.
+    let (position_rules, rule_error) = match PositionRules::compile(&init.cfg) {
+        Ok(rules) => (rules, None),
+        Err(e) => (PositionRules::default(), Some(e)),
+    };
     let sh = Arc::new(Shared {
         render_session,
         sitemap_ingest_lock: Default::default(),
@@ -784,12 +820,13 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         clock: init.clock,
         scope: init.scope,
         rules: init.rules,
+        position_rules,
         core: Mutex::new(init.core),
         ctl: Arc::clone(&control),
         writer: init.writer,
         progress: Mutex::new(init.tracker),
-        abort: AtomicBool::new(false),
-        error: Mutex::new(None),
+        abort: AtomicBool::new(rule_error.is_some()),
+        error: Mutex::new(rule_error),
         host_pacer: crate::host_pace::HostPacer::new(init.cfg.speed.max_per_host),
         start_url: init.start_encoded,
         cfg: init.cfg,
@@ -838,6 +875,7 @@ pub(crate) fn launch<F: Fetch>(setup: Setup<F>) -> CrawlHandle {
         paused_total,
         primed_origins,
         seeds,
+        rejected_sitemaps,
     } = setup;
     let deps = crate::memory::resource_deps(deps);
     // Nur Kennung und Betriebsparameter loggen: URLs und Konfiguration können Geheimnisse enthalten.
@@ -900,6 +938,7 @@ pub(crate) fn launch<F: Fetch>(setup: Setup<F>) -> CrawlHandle {
         .snapshot(deps.clock.monotonic(), queued, discovered, 0);
     crate::memory::guard_start(&sh);
     let (progress_tx, progress_rx) = watch::channel(initial);
+    sh.host_pacer.report_rejected_sitemaps(rejected_sitemaps);
     let network_notices = sh.host_pacer.notices();
     let network_waits = sh.host_pacer.cancellation();
     let counted = writer.sender().downgrade();
@@ -1380,11 +1419,19 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
     ));
     let at = clock.now().to_db();
     last.meta.push(("heartbeat_at".to_string(), at.clone()));
-    // Der Prozess besitzt den Crawl nicht mehr (F-14 des M2-Konzepts); der Determinismus-Test bleibt gültig.
-    last.meta.push(("owner_pid".to_string(), String::new()));
+    let reason_code = (state == CrawlState::Paused)
+        .then(|| ctl.reason.lock().unwrap_or_else(|p| p.into_inner()).take())
+        .flatten();
+    // OUT-286: Eine angeforderte Pause mit wartendem Prozess behält den Besitzer; eine Pause, die die Engine selbst auslöst
+    // (Speicherplatz, Arbeitsspeicher), nicht.
+    let held =
+        state == CrawlState::Paused && reason_code.is_none() && ctl.hold.load(Ordering::SeqCst);
+    if !held {
+        // Der Prozess besitzt den Crawl nicht mehr (F-14 des M2-Konzepts); der Determinismus-Test bleibt gültig.
+        last.meta.push(("owner_pid".to_string(), String::new()));
+    }
     if state == CrawlState::Paused {
         last.meta.push(("paused_at".to_string(), at));
-        let reason_code = ctl.reason.lock().unwrap_or_else(|p| p.into_inner()).take();
         last.meta.push((
             "pause_reason".to_string(),
             reason_code

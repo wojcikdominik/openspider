@@ -11,6 +11,7 @@ export-name-all-image-inlinks = All Image Inlinks
 export-name-all-inlinks = All Inlinks
 export-name-all-issues = All Issues
 export-name-all-outlinks = All Outlinks
+export-name-all-page-markdown = All Page Markdown
 export-name-all-page-source = All Page Source
 export-name-all-page-text = All Page Text
 export-name-all-redirects = All Redirects

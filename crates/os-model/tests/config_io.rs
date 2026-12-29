@@ -568,6 +568,10 @@ fn random_config(
         rendering: RenderingConfig {
             mode: pick!(RenderingMode::Text, RenderingMode::JavaScript),
             ajax_timeout_s: f64::from(n!()),
+            wait_strategy: pick!(RenderWaitStrategy::Fixed, RenderWaitStrategy::NetworkIdle),
+            idle_window_ms: n!(),
+            idle_max_s: n!(),
+            idle_ignore_open_s: n!(),
             js_error_reporting: b!(),
             viewport: ViewportConfig {
                 preset: s!(),
@@ -671,6 +675,15 @@ fn random_config(
         },
         issues: IssuesConfig {
             ignore_non_indexable: b!(),
+            overrides: list!()
+                .into_iter()
+                .map(|id| IssueOverride {
+                    id,
+                    enabled: opt!(b!()),
+                    issue_type: opt!(pick!(IssueType::Issue, IssueType::Opportunity)),
+                    priority: opt!(pick!(IssuePriority::High, IssuePriority::Low)),
+                })
+                .collect(),
         },
         pdf: PdfConfig {
             store: b!(),
@@ -781,6 +794,15 @@ fn random_config(
                 .map(|_| LinkPositionRule {
                     position: s!(),
                     contains: list!(),
+                })
+                .collect(),
+            exclude: (0..(l.next().unwrap() % 3))
+                .map(|_| LinkPositionExclude {
+                    name: s!(),
+                    positions: list!(),
+                    path_contains: list!(),
+                    allow_url: s!(),
+                    scope: pick!(LinkPositionScope::Internal, LinkPositionScope::All),
                 })
                 .collect(),
         },
@@ -990,6 +1012,31 @@ proptest! {
         // und die Datei auf der Platte verhält sich genauso
         prop_assert!(text.starts_with("schema_version = 2\ngenerator = "));
         prop_assert!(!text.to_lowercase().contains("password"));
+    }
+
+    // spec: OUT-288
+    #[test]
+    fn random_configs_survive_the_way_through_the_other_format(
+        bits in proptest::collection::vec(any::<bool>(), 1..64),
+        nums in proptest::collection::vec(any::<u32>(), 1..48),
+        bigs in proptest::collection::vec(any::<u64>(), 1..8),
+        floats in proptest::collection::vec(
+            proptest::num::f64::NORMAL | proptest::num::f64::SUBNORMAL | proptest::num::f64::ZERO, 1..4),
+        picks in proptest::collection::vec(any::<u8>(), 1..16),
+        strs in proptest::collection::vec(any::<String>(), 1..16),
+        lens in proptest::collection::vec(any::<u8>(), 1..16),
+    ) {
+        let cfg = random_config(bits, nums, bigs, floats, picks, strs, lens);
+        let toml = cfg.to_profile_string(ProfileFormat::Toml).unwrap();
+        let json = cfg.to_profile_string(ProfileFormat::Json).unwrap();
+        prop_assert!(serde_json::from_str::<serde_json::Value>(&json).is_ok(), "{}", json);
+        let from_toml = CrawlConfig::load_str(&toml).unwrap();
+        let from_json = CrawlConfig::load_str(&json).unwrap();
+        prop_assert!(from_json.warnings.is_empty(), "{:?}\n{}", from_json.warnings, json);
+        prop_assert_eq!(&from_json.config, &from_toml.config);
+        // TOML → JSON → TOML und JSON → TOML → JSON
+        prop_assert_eq!(from_json.config.to_profile_string(ProfileFormat::Toml).unwrap(), toml);
+        prop_assert_eq!(from_toml.config.to_profile_string(ProfileFormat::Json).unwrap(), json);
     }
 }
 

@@ -15,7 +15,7 @@ and per-installation availability; disabled classes/tools are omitted.
 | `list_issues` | `read` | Issue priorities, counts, explanations, examples and query references. |
 | `sql_query` | `read` | Bounded, read-only SQL when tab queries cannot answer the question. |
 | `list_catalog` | `read` | Canonical tabs/filters, columns, reports, bulk exports and export formats. |
-| `url_content` | `read` | Saved HTML or extracted text of a crawled URL (untrusted data). |
+| `url_content` | `read` | Saved HTML, extracted text or Markdown of a crawled URL (untrusted data). |
 | `url_screenshot` | `read` | Saved render screenshot of a URL as image content. |
 | `diagnose_crawl` | `read` | Main causes of an incomplete or failing crawl with numbers, explanation, settings to change and query references. |
 | `start_crawl` | `crawl` | Start a spider/list crawl with a saved profile and safe overrides. |
