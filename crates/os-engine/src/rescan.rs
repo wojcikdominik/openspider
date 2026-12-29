@@ -89,6 +89,7 @@ fn prepare_recrawl(
     let mut cfg = file.config()?;
     cfg.mode = meta.mode;
     crawl::check_rendering(&cfg)?;
+    crate::position_rules::PositionRules::compile(&cfg)?;
     let rules = os_url::RuleSet::compile(
         &cfg.scope.include,
         &cfg.scope.exclude,

@@ -33,6 +33,8 @@ export interface DetailPanelProps {
   htmlStored: boolean;
   storeUncrawlable: boolean;
   positions: readonly string[];
+  /** Der Crawl hat Regeln „Nicht verfolgen“ (INTEG-085): Spalte `Position Rule` und Filteroption. */
+  positionRules?: boolean;
   listMode: boolean;
 }
 export interface DetailPlugin { id: DetailTabId; Component: FC<DetailPanelProps> }

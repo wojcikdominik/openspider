@@ -50,7 +50,8 @@ const ENTRIES: &[TableEntry] = &[
         header_fn: None,
         // Es zählt allein, ob die Crawl-Datei HTML enthält (OUT-289): `availability_warnings`.
         requires: &[],
-        owner: "OUT-289",
+        // Eigene Paketkennung gibt es nicht; geführt wird der Eintrag (OUT-289) wie die übrigen Web-Exporte.
+        owner: "M2-D18",
         run: page_index,
     },
     TableEntry {

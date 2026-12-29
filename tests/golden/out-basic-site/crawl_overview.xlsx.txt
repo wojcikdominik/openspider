@@ -261,6 +261,7 @@ JavaScript,Page Title Only In Rendered HTML,,
 JavaScript,Page Title Updated By JavaScript,,
 JavaScript,Pages With Blocked Resources,,
 JavaScript,Pages With JavaScript Errors,,
+JavaScript,Render Wait Limit Reached,,
 Link Metrics,All,13,100
 Links,All,12,100
 Links,Follow & Nofollow Internal Inlinks To Page,0,0

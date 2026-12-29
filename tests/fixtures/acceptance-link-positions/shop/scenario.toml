@@ -1,0 +1,159 @@
+# Unabhängige Abnahme INTEG-085: kleiner Shop. Jede Seite trägt Navigation, Mega-Menü (`div#mega-menu`, zweites `div` im Body) und
+# Footer; die Kategorien /schuhe und /hosen dazu eine Filterleiste (`div.facets`) mit 40 Links (8 Farben, 32 Kombinationen aus Farbe
+# und Größe). /sale?farbe=… steht mit denselben URL-Formen in der Navigation. Routen vergleichen ohne Query: Alle Filter-URLs einer
+# Kategorie liefern die Kategorieseite.
+#
+#   nur im Footer:       /nur-footer, /land/at, /land/ch, http://extern.test/partner
+#   Footer und Content:  /beides (Content-Link nur auf /ratgeber)
+#   nur im Mega-Menü:    /mega/1, /mega/2;  Mega-Menü und Content der Startseite: /ratgeber
+
+[[route]]
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = '''
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Start</title></head><body>
+<nav><ul><li><a href="/">Start</a></li><li><a href="/schuhe">Schuhe</a></li><li><a href="/hosen">Hosen</a></li><li><a href="/sale?farbe=rot">Sale rot</a></li><li><a href="/sale?farbe=rot&amp;groesse=m">Sale rot M</a></li></ul></nav>
+<div class="teaser">Neu im Shop</div><div id="mega-menu"><ul><li><a href="/mega/1">Mega 1</a></li><li><a href="/mega/2">Mega 2</a></li><li><a href="/ratgeber">Ratgeber</a></li></ul></div>
+
+<main><h1>Start</h1><p><a href="/ratgeber">Zum Ratgeber</a></p></main>
+<footer><ul><li><a href="/nur-footer">Nur Footer</a></li><li><a href="/beides">Beides</a></li><li><a href="/land/at">Österreich</a></li><li><a href="/land/ch">Schweiz</a></li><li><a href="http://extern.test/partner">Partner</a></li></ul></footer>
+</body></html>
+'''
+
+[[route]]
+path = "/schuhe"
+content_type = "text/html; charset=utf-8"
+body = '''
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Schuhe</title></head><body>
+<nav><ul><li><a href="/">Start</a></li><li><a href="/schuhe">Schuhe</a></li><li><a href="/hosen">Hosen</a></li><li><a href="/sale?farbe=rot">Sale rot</a></li><li><a href="/sale?farbe=rot&amp;groesse=m">Sale rot M</a></li></ul></nav>
+<div class="teaser">Neu im Shop</div><div id="mega-menu"><ul><li><a href="/mega/1">Mega 1</a></li><li><a href="/mega/2">Mega 2</a></li><li><a href="/ratgeber">Ratgeber</a></li></ul></div>
+<div class="facets"><ul><li><a href="/schuhe?farbe=rot">rot</a></li><li><a href="/schuhe?farbe=blau">blau</a></li><li><a href="/schuhe?farbe=gruen">gruen</a></li><li><a href="/schuhe?farbe=gelb">gelb</a></li><li><a href="/schuhe?farbe=schwarz">schwarz</a></li><li><a href="/schuhe?farbe=weiss">weiss</a></li><li><a href="/schuhe?farbe=grau">grau</a></li><li><a href="/schuhe?farbe=braun">braun</a></li><li><a href="/schuhe?farbe=rot&amp;groesse=s">rot s</a></li><li><a href="/schuhe?farbe=rot&amp;groesse=m">rot m</a></li><li><a href="/schuhe?farbe=rot&amp;groesse=l">rot l</a></li><li><a href="/schuhe?farbe=rot&amp;groesse=xl">rot xl</a></li><li><a href="/schuhe?farbe=blau&amp;groesse=s">blau s</a></li><li><a href="/schuhe?farbe=blau&amp;groesse=m">blau m</a></li><li><a href="/schuhe?farbe=blau&amp;groesse=l">blau l</a></li><li><a href="/schuhe?farbe=blau&amp;groesse=xl">blau xl</a></li><li><a href="/schuhe?farbe=gruen&amp;groesse=s">gruen s</a></li><li><a href="/schuhe?farbe=gruen&amp;groesse=m">gruen m</a></li><li><a href="/schuhe?farbe=gruen&amp;groesse=l">gruen l</a></li><li><a href="/schuhe?farbe=gruen&amp;groesse=xl">gruen xl</a></li><li><a href="/schuhe?farbe=gelb&amp;groesse=s">gelb s</a></li><li><a href="/schuhe?farbe=gelb&amp;groesse=m">gelb m</a></li><li><a href="/schuhe?farbe=gelb&amp;groesse=l">gelb l</a></li><li><a href="/schuhe?farbe=gelb&amp;groesse=xl">gelb xl</a></li><li><a href="/schuhe?farbe=schwarz&amp;groesse=s">schwarz s</a></li><li><a href="/schuhe?farbe=schwarz&amp;groesse=m">schwarz m</a></li><li><a href="/schuhe?farbe=schwarz&amp;groesse=l">schwarz l</a></li><li><a href="/schuhe?farbe=schwarz&amp;groesse=xl">schwarz xl</a></li><li><a href="/schuhe?farbe=weiss&amp;groesse=s">weiss s</a></li><li><a href="/schuhe?farbe=weiss&amp;groesse=m">weiss m</a></li><li><a href="/schuhe?farbe=weiss&amp;groesse=l">weiss l</a></li><li><a href="/schuhe?farbe=weiss&amp;groesse=xl">weiss xl</a></li><li><a href="/schuhe?farbe=grau&amp;groesse=s">grau s</a></li><li><a href="/schuhe?farbe=grau&amp;groesse=m">grau m</a></li><li><a href="/schuhe?farbe=grau&amp;groesse=l">grau l</a></li><li><a href="/schuhe?farbe=grau&amp;groesse=xl">grau xl</a></li><li><a href="/schuhe?farbe=braun&amp;groesse=s">braun s</a></li><li><a href="/schuhe?farbe=braun&amp;groesse=m">braun m</a></li><li><a href="/schuhe?farbe=braun&amp;groesse=l">braun l</a></li><li><a href="/schuhe?farbe=braun&amp;groesse=xl">braun xl</a></li></ul></div>
+<main><h1>Schuhe</h1><p>Alle Schuhe.</p></main>
+<footer><ul><li><a href="/nur-footer">Nur Footer</a></li><li><a href="/beides">Beides</a></li><li><a href="/land/at">Österreich</a></li><li><a href="/land/ch">Schweiz</a></li><li><a href="http://extern.test/partner">Partner</a></li></ul></footer>
+</body></html>
+'''
+
+[[route]]
+path = "/hosen"
+content_type = "text/html; charset=utf-8"
+body = '''
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Hosen</title></head><body>
+<nav><ul><li><a href="/">Start</a></li><li><a href="/schuhe">Schuhe</a></li><li><a href="/hosen">Hosen</a></li><li><a href="/sale?farbe=rot">Sale rot</a></li><li><a href="/sale?farbe=rot&amp;groesse=m">Sale rot M</a></li></ul></nav>
+<div class="teaser">Neu im Shop</div><div id="mega-menu"><ul><li><a href="/mega/1">Mega 1</a></li><li><a href="/mega/2">Mega 2</a></li><li><a href="/ratgeber">Ratgeber</a></li></ul></div>
+<div class="facets"><ul><li><a href="/hosen?farbe=rot">rot</a></li><li><a href="/hosen?farbe=blau">blau</a></li><li><a href="/hosen?farbe=gruen">gruen</a></li><li><a href="/hosen?farbe=gelb">gelb</a></li><li><a href="/hosen?farbe=schwarz">schwarz</a></li><li><a href="/hosen?farbe=weiss">weiss</a></li><li><a href="/hosen?farbe=grau">grau</a></li><li><a href="/hosen?farbe=braun">braun</a></li><li><a href="/hosen?farbe=rot&amp;groesse=s">rot s</a></li><li><a href="/hosen?farbe=rot&amp;groesse=m">rot m</a></li><li><a href="/hosen?farbe=rot&amp;groesse=l">rot l</a></li><li><a href="/hosen?farbe=rot&amp;groesse=xl">rot xl</a></li><li><a href="/hosen?farbe=blau&amp;groesse=s">blau s</a></li><li><a href="/hosen?farbe=blau&amp;groesse=m">blau m</a></li><li><a href="/hosen?farbe=blau&amp;groesse=l">blau l</a></li><li><a href="/hosen?farbe=blau&amp;groesse=xl">blau xl</a></li><li><a href="/hosen?farbe=gruen&amp;groesse=s">gruen s</a></li><li><a href="/hosen?farbe=gruen&amp;groesse=m">gruen m</a></li><li><a href="/hosen?farbe=gruen&amp;groesse=l">gruen l</a></li><li><a href="/hosen?farbe=gruen&amp;groesse=xl">gruen xl</a></li><li><a href="/hosen?farbe=gelb&amp;groesse=s">gelb s</a></li><li><a href="/hosen?farbe=gelb&amp;groesse=m">gelb m</a></li><li><a href="/hosen?farbe=gelb&amp;groesse=l">gelb l</a></li><li><a href="/hosen?farbe=gelb&amp;groesse=xl">gelb xl</a></li><li><a href="/hosen?farbe=schwarz&amp;groesse=s">schwarz s</a></li><li><a href="/hosen?farbe=schwarz&amp;groesse=m">schwarz m</a></li><li><a href="/hosen?farbe=schwarz&amp;groesse=l">schwarz l</a></li><li><a href="/hosen?farbe=schwarz&amp;groesse=xl">schwarz xl</a></li><li><a href="/hosen?farbe=weiss&amp;groesse=s">weiss s</a></li><li><a href="/hosen?farbe=weiss&amp;groesse=m">weiss m</a></li><li><a href="/hosen?farbe=weiss&amp;groesse=l">weiss l</a></li><li><a href="/hosen?farbe=weiss&amp;groesse=xl">weiss xl</a></li><li><a href="/hosen?farbe=grau&amp;groesse=s">grau s</a></li><li><a href="/hosen?farbe=grau&amp;groesse=m">grau m</a></li><li><a href="/hosen?farbe=grau&amp;groesse=l">grau l</a></li><li><a href="/hosen?farbe=grau&amp;groesse=xl">grau xl</a></li><li><a href="/hosen?farbe=braun&amp;groesse=s">braun s</a></li><li><a href="/hosen?farbe=braun&amp;groesse=m">braun m</a></li><li><a href="/hosen?farbe=braun&amp;groesse=l">braun l</a></li><li><a href="/hosen?farbe=braun&amp;groesse=xl">braun xl</a></li></ul></div>
+<main><h1>Hosen</h1><p>Alle Hosen.</p></main>
+<footer><ul><li><a href="/nur-footer">Nur Footer</a></li><li><a href="/beides">Beides</a></li><li><a href="/land/at">Österreich</a></li><li><a href="/land/ch">Schweiz</a></li><li><a href="http://extern.test/partner">Partner</a></li></ul></footer>
+</body></html>
+'''
+
+[[route]]
+path = "/sale"
+content_type = "text/html; charset=utf-8"
+body = '''
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Sale</title></head><body>
+<nav><ul><li><a href="/">Start</a></li><li><a href="/schuhe">Schuhe</a></li><li><a href="/hosen">Hosen</a></li><li><a href="/sale?farbe=rot">Sale rot</a></li><li><a href="/sale?farbe=rot&amp;groesse=m">Sale rot M</a></li></ul></nav>
+<div class="teaser">Neu im Shop</div><div id="mega-menu"><ul><li><a href="/mega/1">Mega 1</a></li><li><a href="/mega/2">Mega 2</a></li><li><a href="/ratgeber">Ratgeber</a></li></ul></div>
+
+<main><h1>Sale</h1><p>Reduziert.</p></main>
+<footer><ul><li><a href="/nur-footer">Nur Footer</a></li><li><a href="/beides">Beides</a></li><li><a href="/land/at">Österreich</a></li><li><a href="/land/ch">Schweiz</a></li><li><a href="http://extern.test/partner">Partner</a></li></ul></footer>
+</body></html>
+'''
+
+[[route]]
+path = "/ratgeber"
+content_type = "text/html; charset=utf-8"
+body = '''
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Ratgeber</title></head><body>
+<nav><ul><li><a href="/">Start</a></li><li><a href="/schuhe">Schuhe</a></li><li><a href="/hosen">Hosen</a></li><li><a href="/sale?farbe=rot">Sale rot</a></li><li><a href="/sale?farbe=rot&amp;groesse=m">Sale rot M</a></li></ul></nav>
+<div class="teaser">Neu im Shop</div><div id="mega-menu"><ul><li><a href="/mega/1">Mega 1</a></li><li><a href="/mega/2">Mega 2</a></li><li><a href="/ratgeber">Ratgeber</a></li></ul></div>
+
+<main><h1>Ratgeber</h1><p><a href="/beides">Beides</a></p></main>
+<footer><ul><li><a href="/nur-footer">Nur Footer</a></li><li><a href="/beides">Beides</a></li><li><a href="/land/at">Österreich</a></li><li><a href="/land/ch">Schweiz</a></li><li><a href="http://extern.test/partner">Partner</a></li></ul></footer>
+</body></html>
+'''
+
+[[route]]
+path = "/beides"
+content_type = "text/html; charset=utf-8"
+body = '''
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Beides</title></head><body>
+<nav><ul><li><a href="/">Start</a></li><li><a href="/schuhe">Schuhe</a></li><li><a href="/hosen">Hosen</a></li><li><a href="/sale?farbe=rot">Sale rot</a></li><li><a href="/sale?farbe=rot&amp;groesse=m">Sale rot M</a></li></ul></nav>
+<div class="teaser">Neu im Shop</div><div id="mega-menu"><ul><li><a href="/mega/1">Mega 1</a></li><li><a href="/mega/2">Mega 2</a></li><li><a href="/ratgeber">Ratgeber</a></li></ul></div>
+
+<main><h1>Beides</h1><p>Im Footer und im Content verlinkt.</p></main>
+<footer><ul><li><a href="/nur-footer">Nur Footer</a></li><li><a href="/beides">Beides</a></li><li><a href="/land/at">Österreich</a></li><li><a href="/land/ch">Schweiz</a></li><li><a href="http://extern.test/partner">Partner</a></li></ul></footer>
+</body></html>
+'''
+
+[[route]]
+path = "/nur-footer"
+content_type = "text/html; charset=utf-8"
+body = '''
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Nur Footer</title></head><body>
+<nav><ul><li><a href="/">Start</a></li><li><a href="/schuhe">Schuhe</a></li><li><a href="/hosen">Hosen</a></li><li><a href="/sale?farbe=rot">Sale rot</a></li><li><a href="/sale?farbe=rot&amp;groesse=m">Sale rot M</a></li></ul></nav>
+<div class="teaser">Neu im Shop</div><div id="mega-menu"><ul><li><a href="/mega/1">Mega 1</a></li><li><a href="/mega/2">Mega 2</a></li><li><a href="/ratgeber">Ratgeber</a></li></ul></div>
+
+<main><h1>Nur Footer</h1><p>Nur im Footer verlinkt.</p></main>
+<footer><ul><li><a href="/nur-footer">Nur Footer</a></li><li><a href="/beides">Beides</a></li><li><a href="/land/at">Österreich</a></li><li><a href="/land/ch">Schweiz</a></li><li><a href="http://extern.test/partner">Partner</a></li></ul></footer>
+</body></html>
+'''
+
+[[route]]
+path = "/land/at"
+content_type = "text/html; charset=utf-8"
+body = '''
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Österreich</title></head><body>
+<nav><ul><li><a href="/">Start</a></li><li><a href="/schuhe">Schuhe</a></li><li><a href="/hosen">Hosen</a></li><li><a href="/sale?farbe=rot">Sale rot</a></li><li><a href="/sale?farbe=rot&amp;groesse=m">Sale rot M</a></li></ul></nav>
+<div class="teaser">Neu im Shop</div><div id="mega-menu"><ul><li><a href="/mega/1">Mega 1</a></li><li><a href="/mega/2">Mega 2</a></li><li><a href="/ratgeber">Ratgeber</a></li></ul></div>
+
+<main><h1>Österreich</h1><p>AT</p></main>
+<footer><ul><li><a href="/nur-footer">Nur Footer</a></li><li><a href="/beides">Beides</a></li><li><a href="/land/at">Österreich</a></li><li><a href="/land/ch">Schweiz</a></li><li><a href="http://extern.test/partner">Partner</a></li></ul></footer>
+</body></html>
+'''
+
+[[route]]
+path = "/land/ch"
+content_type = "text/html; charset=utf-8"
+body = '''
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Schweiz</title></head><body>
+<nav><ul><li><a href="/">Start</a></li><li><a href="/schuhe">Schuhe</a></li><li><a href="/hosen">Hosen</a></li><li><a href="/sale?farbe=rot">Sale rot</a></li><li><a href="/sale?farbe=rot&amp;groesse=m">Sale rot M</a></li></ul></nav>
+<div class="teaser">Neu im Shop</div><div id="mega-menu"><ul><li><a href="/mega/1">Mega 1</a></li><li><a href="/mega/2">Mega 2</a></li><li><a href="/ratgeber">Ratgeber</a></li></ul></div>
+
+<main><h1>Schweiz</h1><p>CH</p></main>
+<footer><ul><li><a href="/nur-footer">Nur Footer</a></li><li><a href="/beides">Beides</a></li><li><a href="/land/at">Österreich</a></li><li><a href="/land/ch">Schweiz</a></li><li><a href="http://extern.test/partner">Partner</a></li></ul></footer>
+</body></html>
+'''
+
+[[route]]
+path = "/mega/1"
+content_type = "text/html; charset=utf-8"
+body = '''
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Mega 1</title></head><body>
+<nav><ul><li><a href="/">Start</a></li><li><a href="/schuhe">Schuhe</a></li><li><a href="/hosen">Hosen</a></li><li><a href="/sale?farbe=rot">Sale rot</a></li><li><a href="/sale?farbe=rot&amp;groesse=m">Sale rot M</a></li></ul></nav>
+<div class="teaser">Neu im Shop</div><div id="mega-menu"><ul><li><a href="/mega/1">Mega 1</a></li><li><a href="/mega/2">Mega 2</a></li><li><a href="/ratgeber">Ratgeber</a></li></ul></div>
+
+<main><h1>Mega 1</h1><p>1</p></main>
+<footer><ul><li><a href="/nur-footer">Nur Footer</a></li><li><a href="/beides">Beides</a></li><li><a href="/land/at">Österreich</a></li><li><a href="/land/ch">Schweiz</a></li><li><a href="http://extern.test/partner">Partner</a></li></ul></footer>
+</body></html>
+'''
+
+[[route]]
+path = "/mega/2"
+content_type = "text/html; charset=utf-8"
+body = '''
+<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Mega 2</title></head><body>
+<nav><ul><li><a href="/">Start</a></li><li><a href="/schuhe">Schuhe</a></li><li><a href="/hosen">Hosen</a></li><li><a href="/sale?farbe=rot">Sale rot</a></li><li><a href="/sale?farbe=rot&amp;groesse=m">Sale rot M</a></li></ul></nav>
+<div class="teaser">Neu im Shop</div><div id="mega-menu"><ul><li><a href="/mega/1">Mega 1</a></li><li><a href="/mega/2">Mega 2</a></li><li><a href="/ratgeber">Ratgeber</a></li></ul></div>
+
+<main><h1>Mega 2</h1><p>2</p></main>
+<footer><ul><li><a href="/nur-footer">Nur Footer</a></li><li><a href="/beides">Beides</a></li><li><a href="/land/at">Österreich</a></li><li><a href="/land/ch">Schweiz</a></li><li><a href="http://extern.test/partner">Partner</a></li></ul></footer>
+</body></html>
+'''
+
+[[route]]
+host = "extern.test"
+path = "/partner"
+content_type = "text/html; charset=utf-8"
+body = '''
+<!doctype html><html><head><title>Partner</title></head><body>Partner</body></html>
+'''

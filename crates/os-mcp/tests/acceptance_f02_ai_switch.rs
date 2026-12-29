@@ -143,7 +143,7 @@ fn the_default_lists_the_built_ai_tools_with_cost_allowed() {
 // spec: AGENT-042
 // spec: UI-004 [M4]
 // Die gebauten KI-Werkzeuge erscheinen nur bei Schalter an, der Platzhalter nie (PLUGIN-N1); sonst ist die Liste gleich
-// (17 Werkzeuge).
+// (18 Werkzeuge).
 #[test]
 fn the_switch_adds_exactly_the_built_ai_tools() {
     let on_home = home_with(Some(true));
@@ -156,7 +156,7 @@ fn the_switch_adds_exactly_the_built_ai_tools() {
         on.into_iter().partition(|n| AI_TOOLS.contains(&&n[..]));
     assert_eq!(ai, BUILT_AI_TOOLS);
     assert_eq!(rest, off, "sonst dieselbe Werkzeugliste");
-    assert_eq!(off.len(), 17, "{off:?}");
+    assert_eq!(off.len(), 18, "{off:?}");
 }
 
 // spec: AGENT-030

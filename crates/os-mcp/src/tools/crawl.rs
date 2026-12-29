@@ -304,6 +304,25 @@ fn start(ctx: &ToolContext, args: &Value) -> Result<Value, ToolError> {
     }
 }
 
+/// Der tatsächliche Zustand eines Crawls: erst der laufende Crawl der App oder dieses Prozesses, dann die Datei.
+pub(crate) fn live_state(
+    ctx: &ToolContext,
+    id: &str,
+    file: &os_store::CrawlFile,
+) -> Result<os_model::CrawlState, ToolError> {
+    Ok(match ctx.session.as_ref().and_then(|s| s.status(id)) {
+        Some(live) => live.state,
+        // Der Lauf dieses Prozesses kennt seinen Zustand: Nach `resume_crawl` steht in der Datei noch kurz „Pausiert“, und
+        // einen Endzustand meldet er erst, wenn er dauerhaft ist (CRAWL-130).
+        None => match ctx.crawls.state(id) {
+            Some(live) => live,
+            None => file
+                .effective_state(&os_model::SystemClock)
+                .map_err(internal)?,
+        },
+    })
+}
+
 fn status(ctx: &ToolContext, id: &str) -> Result<Value, ToolError> {
     let crawl = open_crawl(ctx, &json!({"crawl_id":id}))?;
     let errors: i64 = crawl
@@ -322,18 +341,7 @@ fn status(ctx: &ToolContext, id: &str) -> Result<Value, ToolError> {
         .map(|s| json!({"crawl_id":id,"progress":s.progress}))
         .or_else(|| ctx.crawls.status(id))
         .unwrap_or_else(|| json!({"crawl_id":id}));
-    let state = match ctx.session.as_ref().and_then(|s| s.status(id)) {
-        Some(live) => live.state,
-        // Der Lauf dieses Prozesses kennt seinen Zustand: Nach `resume_crawl` steht in der Datei noch kurz „Pausiert“, und
-        // einen Endzustand meldet er erst, wenn er dauerhaft ist (CRAWL-130).
-        None => match ctx.crawls.state(id) {
-            Some(live) => live,
-            None => crawl
-                .file
-                .effective_state(&os_model::SystemClock)
-                .map_err(internal)?,
-        },
-    };
+    let state = live_state(ctx, id, &crawl.file)?;
     status["state"] = json!(state.as_str());
     status["errors"] = json!(errors);
     // Der letzte Fortschritt eines beendeten Laufs gilt nicht mehr, wenn ein anderer Prozess den Crawl weitergeführt hat.

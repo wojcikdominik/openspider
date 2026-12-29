@@ -13,7 +13,9 @@ use os_model::{UrlId, Value};
 use os_store::CrawlFile;
 
 use crate::error::ExportError;
-use crate::links_export::{link_header, link_kinds, sql, stream_links, LinkOrder};
+use crate::links_export::{
+    link_header_of, link_kinds_of, sql, stream_links, LinkOrder, LINK_COLUMNS,
+};
 use crate::types::{DetailKind, ExportCtx, ExportFileInfo, Format};
 
 /// Exportiert Inlinks bzw. Outlinks der angegebenen URLs im Standard-Linkformat (ONPAGE-192).
@@ -116,8 +118,8 @@ fn export_detail_impl(
         };
         let cancel = ctx.cancel.clone();
         crate::output::write_table(out, format, sheet, opts, ctx, |writer| {
-            let kinds = link_kinds();
-            writer.header(&link_header())?;
+            let kinds = link_kinds_of(file)?;
+            writer.header(&link_header_of(file)?)?;
             let mut seen = HashSet::new();
             let ids: Vec<i64> = urls
                 .iter()
@@ -161,6 +163,12 @@ fn stream_unindexed_inlinks(
         .map(|(order, id)| format!("({id},{order})"))
         .collect::<Vec<_>>()
         .join(",");
+    let kinds = link_kinds_of(file)?;
+    let rule = if kinds.len() > LINK_COLUMNS.len() {
+        format!(",{}", os_store::position_rules::RULE_SQL)
+    } else {
+        String::new()
+    };
     // All values interpolated above are store IDs and ordinals, never user SQL.
     let query = format!(
         "WITH selected(url_id, ordinal) AS (VALUES {selected})
@@ -170,14 +178,13 @@ fn stream_unindexed_inlinks(
             CASE WHEN t.id IS NULL THEN NULL WHEN t.state<>'done' OR t.status_code IS NULL
                 THEN 'Not Crawled' ELSE t.status END,
             CASE WHEN l.follow<>0 THEN 'True' ELSE 'False' END,
-            l.target_attr,l.rel,l.path_type,l.link_path,l.link_position,l.link_origin
+            l.target_attr,l.rel,l.path_type,l.link_path,l.link_position,l.link_origin{rule}
         FROM links l CROSS JOIN selected q ON q.url_id=l.target_id
         JOIN urls s ON s.id=l.source_id LEFT JOIN urls t ON t.id=l.target_id
         ORDER BY q.ordinal,s.address,l.position,l.id"
     );
     let mut stmt = sql(file.conn().prepare(&query))?;
     let mut rows = sql(stmt.query([]))?;
-    let kinds = link_kinds();
     let mut values = Vec::with_capacity(kinds.len());
     while let Some(row) = sql(rows.next())? {
         values.clear();

@@ -1,5 +1,5 @@
 import "./contrast.css";
-import { useId, type ReactNode } from "react";
+import { createContext, useContext, useId, type ReactNode } from "react";
 import {
   Checkbox as RacCheckbox,
   FieldError,
@@ -21,6 +21,13 @@ import {
 import { Check, ChevronDown, Search, X } from "lucide-react";
 import { cx } from "./cx";
 
+/**
+ * Hinweis des umgebenden Rahmens (z. B. warum ein Feld gesperrt ist) für die Textfelder darin. react-aria setzt an bedienbaren
+ * Eingabefeldern ein leeres `title`, das nach dem Sperren stehen bleibt und den Tooltip des Rahmens verdeckt; das Feld trägt
+ * den Hinweis deshalb selbst.
+ */
+export const FieldTitleContext = createContext<string | undefined>(undefined);
+
 export interface TextFieldProps {
   label: string;
   value: string;
@@ -39,6 +46,7 @@ export interface TextFieldProps {
 }
 
 export function TextField({ label, value, onChange, error, description, placeholder, isDisabled, type = "text", className, anchor, inputMode, autoFocus }: TextFieldProps) {
+  const title = useContext(FieldTitleContext);
   return (
     <RacTextField
       className={cx("os-field", className)}
@@ -51,7 +59,7 @@ export function TextField({ label, value, onChange, error, description, placehol
       data-setting-anchor={anchor}
     >
       <Label className="os-label">{label}</Label>
-      <Input className="os-input" placeholder={placeholder} inputMode={inputMode} />
+      <Input className="os-input" placeholder={placeholder} inputMode={inputMode} title={title} />
       {description && <Text slot="description" className="os-hint">{description}</Text>}
       {error ? <FieldError className="os-error">{error}</FieldError> : null}
     </RacTextField>

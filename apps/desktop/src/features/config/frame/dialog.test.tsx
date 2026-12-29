@@ -283,6 +283,28 @@ describe("Sperren nach Crawl-Zustand (F-13, F-14, CRAWL-126)", () => {
     expect(within(dialog).queryByTestId("config-pause-edit")).toBeNull();
   });
 
+  // spec: CRAWL-126, CRAWL-150
+  it("wird bei offenem Dialog gesperrt: Textfelder und Listen tragen den Grund selbst statt eines leeren title", async () => {
+    await setup();
+    const dialog = await open("limits.max_urls");
+    const hint = "Pause the crawl to change this setting";
+    const max = await within(dialog).findByRole("textbox", { name: "Max. URLs" });
+    expect(max).toBeEnabled();
+    act(() => useSession.setState({ crawl: status("running") }));
+    expect(max).toBeDisabled();
+    expect(max).toHaveAttribute("title", hint);
+    act(() => useSession.setState({ crawl: null }));
+    expect(max).toBeEnabled();
+    expect(max.title).toBe("");
+    act(() => closeConfig());
+    const lists = await open("scope.include");
+    const list = lists.querySelector<HTMLTextAreaElement>('[data-setting-anchor="scope.include"] textarea')!;
+    expect(list).toBeEnabled();
+    act(() => useSession.setState({ crawl: status("running") }));
+    expect(list).toBeDisabled();
+    expect(list).toHaveAttribute("title", hint);
+  });
+
   // spec: CRAWL-130
   it("„Pausieren und bearbeiten“ ist gesperrt, sobald der Crawl abgeschlossen wird, und nennt den Grund", async () => {
     await setup(undefined, "running");

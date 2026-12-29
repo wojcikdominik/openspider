@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>roh</title></head>
+<body><h1>eventsource</h1><p id="out"></p>
+<script>
+const seen = [];
+function mark(name) { seen.push(name); document.title = seen.join(" "); document.getElementById("out").textContent = seen.join(" "); }
+const get = (url) => fetch(url).then((r) => r.text());
+addEventListener("load", () => {
+  const q = new URLSearchParams(location.search);
+  const source = new EventSource("http://127.0.0.1:" + q.get("side") + "/sse" + (q.get("takt") || ""));
+  let n = 0;
+  source.onopen = () => mark("offen");
+  source.onmessage = () => { n += 1; };
+});
+</script></body></html>

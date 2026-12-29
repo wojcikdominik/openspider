@@ -22,6 +22,7 @@ mod json;
 mod migrate;
 mod prepared;
 mod schema;
+mod section_defaults;
 mod set;
 mod trap_guard;
 mod v2;
@@ -43,8 +44,8 @@ pub use validate::{ConfigIssue, ConfigIssueKind, ValidationReport};
 pub use w1::*;
 
 use crate::enums::{
-    CookieMode, CrawlMode, HreflangOverLimit, LineEnding, RenderingMode, RobotsMode,
-    RobotsUnreachablePolicy,
+    CookieMode, CrawlMode, HreflangOverLimit, LineEnding, RenderWaitStrategy, RenderingMode,
+    RobotsMode, RobotsUnreachablePolicy,
 };
 use crate::error::ModelError;
 use crate::issue::{IssuePriority, IssueType};
@@ -97,6 +98,7 @@ pub struct CrawlConfig {
     /// Schwellen für Page Titles.
     pub title: TextLimits,
     /// Schwellen für Meta Descriptions.
+    #[serde(deserialize_with = "section_defaults::meta_description")]
     pub meta_description: TextLimits,
     /// Schwelle für URLs.
     pub url: UrlLimits,
@@ -242,8 +244,7 @@ impl CrawlConfig {
     /// im Speicher eine Konfiguration der aktuellen Version: die neuen Abschnitte tragen ihre Standardwerte
     /// (`LoadedConfig::migrated_from` meldet das beim Laden mit [`CrawlConfig::load_str`]).
     pub fn from_toml_str(s: &str) -> Result<Self, ModelError> {
-        let mut config: CrawlConfig =
-            toml::from_str(s).map_err(|e| ModelError::Config(e.to_string()))?;
+        let (_, mut config) = io::parse(s)?;
         if (1..CONFIG_SCHEMA_VERSION).contains(&config.schema_version) {
             config.schema_version = CONFIG_SCHEMA_VERSION;
         }
@@ -330,16 +331,20 @@ pub struct SpiderConfig {
     /// Canonicals.
     pub canonicals: StoreCrawl,
     /// hreflang.
+    #[serde(deserialize_with = "section_defaults::hreflang")]
     pub hreflang: StoreCrawl,
     /// Paginierung.
+    #[serde(deserialize_with = "section_defaults::pagination")]
     pub pagination: StoreCrawl,
     /// Meta Refresh.
     pub meta_refresh: StoreCrawl,
     /// Iframes.
     pub iframes: StoreCrawl,
     /// AMP.
+    #[serde(deserialize_with = "section_defaults::amp")]
     pub amp: StoreCrawl,
     /// Mobile Alternate.
+    #[serde(deserialize_with = "section_defaults::mobile_alternate")]
     pub mobile_alternate: StoreCrawl,
     /// Interne nofollow-Links folgen.
     pub follow_internal_nofollow: bool,
@@ -747,6 +752,14 @@ pub struct RenderingConfig {
     pub mode: RenderingMode,
     /// AJAX-Timeout in Sekunden, 0 – 60 (CRAWL-080, ab v2).
     pub ajax_timeout_s: f64,
+    /// Warten nach `load`: feste Zeit (`fixed`, CRAWL-080) oder bis die Seite ruhig ist (`network_idle`, CRAWL-150).
+    pub wait_strategy: RenderWaitStrategy,
+    /// Netzwerkruhe: so lange muss die Seite ruhig sein, in Millisekunden (CRAWL-150).
+    pub idle_window_ms: u32,
+    /// Netzwerkruhe: spätestens so viele Sekunden nach `load` wird das DOM übernommen (CRAWL-150).
+    pub idle_max_s: u32,
+    /// Netzwerkruhe: Anfragen, die länger als so viele Sekunden offen sind, zählen nicht mehr als offen (CRAWL-150).
+    pub idle_ignore_open_s: u32,
     /// JavaScript-Fehlerberichte und Konsolen-Log mitschneiden (CRAWL-084, `rendering.js_error_reporting`, ab v2).
     pub js_error_reporting: bool,
     /// Fenstergröße und Gerät (CRAWL-081, ab v2).
@@ -770,6 +783,10 @@ impl Default for RenderingConfig {
         RenderingConfig {
             mode: RenderingMode::Text,
             ajax_timeout_s: 5.0,
+            wait_strategy: RenderWaitStrategy::Fixed,
+            idle_window_ms: 500,
+            idle_max_s: 10,
+            idle_ignore_open_s: 2,
             js_error_reporting: true,
             viewport: ViewportConfig::default(),
             screenshots: ScreenshotConfig::default(),

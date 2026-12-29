@@ -8,6 +8,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use os_model::budget::MicroUsd;
 use os_model::{CrawlId, Progress};
@@ -29,7 +30,22 @@ pub struct Reporter {
     /// Kosten bezahlter Dienste und Budget für die JSON-Zeilen (05 UI-013).
     cost: Mutex<Option<(MicroUsd, Option<MicroUsd>)>>,
     /// Crawl dieses Laufs und ob er auf das Fortsetzen wartet (für die Laufhistorie, OUT-286).
-    run: Mutex<(Option<CrawlId>, bool)>,
+    run: Mutex<RunState>,
+}
+
+/// Crawl des Laufs und seine Pausen; Zeitpunkte nach der monotonen Uhr des Laufs.
+#[derive(Debug, Default)]
+struct RunState {
+    crawl: Option<CrawlId>,
+    paused_since: Option<Duration>,
+    paused_total: Duration,
+}
+
+impl RunState {
+    fn paused_until(&self, now: Duration) -> Duration {
+        let current = self.paused_since.map(|since| now.saturating_sub(since));
+        self.paused_total + current.unwrap_or_default()
+    }
 }
 
 /// Höchstzahl gemerkter Warnungen.
@@ -59,7 +75,7 @@ impl Reporter {
             kept_warnings: Mutex::new(Vec::new()),
             exported: Mutex::new(Vec::new()),
             cost: Mutex::new(None),
-            run: Mutex::new((None, false)),
+            run: Mutex::default(),
         })
     }
 
@@ -184,20 +200,35 @@ impl Reporter {
 
     /// Der Crawl dieses Laufs hat begonnen.
     pub fn run_started(&self, id: CrawlId) {
-        self.run.lock().unwrap_or_else(|p| p.into_inner()).0 = Some(id);
+        self.run_mut().crawl = Some(id);
     }
 
-    /// Der Crawl wartet auf das Fortsetzen bzw. läuft wieder (OUT-286).
-    pub fn paused(&self, paused: bool) {
-        self.run.lock().unwrap_or_else(|p| p.into_inner()).1 = paused;
-        if paused {
-            self.phase("paused");
-        }
+    /// Der Crawl wartet ab `now` (monotone Uhr des Laufs) auf das Fortsetzen (OUT-286).
+    pub fn paused(&self, now: Duration) {
+        self.run_mut().paused_since = Some(now);
+        self.phase("paused");
+    }
+
+    /// Das Warten endet zum Zeitpunkt `now`.
+    pub fn unpaused(&self, now: Duration) {
+        let mut run = self.run_mut();
+        run.paused_total = run.paused_until(now);
+        run.paused_since = None;
     }
 
     /// Crawl dieses Laufs und ob er auf das Fortsetzen wartet.
     pub fn run_state(&self) -> (Option<CrawlId>, bool) {
-        *self.run.lock().unwrap_or_else(|p| p.into_inner())
+        let run = self.run_mut();
+        (run.crawl, run.paused_since.is_some())
+    }
+
+    /// Zeit, die der Lauf bis `now` auf das Fortsetzen gewartet hat; sie zählt nicht zur Höchstlaufzeit (OUT-286).
+    pub fn paused_time(&self, now: Duration) -> Duration {
+        self.run_mut().paused_until(now)
+    }
+
+    fn run_mut(&self) -> std::sync::MutexGuard<'_, RunState> {
+        self.run.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Beginn einer Phase (`validate`, `crawl`, `paused`, `analysis`, `ai`, `export`, `send`, `notify`, `done`), nur mit
