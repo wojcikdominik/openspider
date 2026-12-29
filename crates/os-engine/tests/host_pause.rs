@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use os_engine::control::{waits, Listener};
 use os_engine::host_pause::HostAction;
-use os_engine::testing::{SimFetcher, SimPage, SimSite, TokioClock};
+use os_engine::testing::{pace_clock, SimFetcher, SimPage, SimSite, TokioClock};
 use os_engine::{start_crawl, CrawlHandle, CrawlRequest, CrawlSource, CrawlSummary};
 use os_fetch::{Fetch, FetchOutcome, FetchPurpose, FetchRequest, FetchResult};
 use os_model::{CrawlConfig, CrawlState, EndReason, NoResponseReason, Progress, Timestamp};
@@ -194,13 +194,6 @@ async fn launch(cfg: CrawlConfig, outage: Option<Outage>) -> Run {
 }
 
 async fn launch_at(cfg: CrawlConfig, outage: Option<Outage>, start: &str) -> Run {
-    // Der Writer ist ein echter Thread: Ohne kurze echte Pausen liefe die simulierte Uhr ihm beliebig weit voraus.
-    tokio::spawn(async {
-        loop {
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            std::thread::sleep(Duration::from_micros(200));
-        }
-    });
     let dir = tempfile::tempdir().unwrap();
     let file = crawl_file_in(&dir, "a.ospider");
     let mut deps = deps();
@@ -221,6 +214,7 @@ async fn launch_at(cfg: CrawlConfig, outage: Option<Outage>, start: &str) -> Run
         name: "host-pause".into(),
     };
     let handle = start_crawl(Arc::clone(&net), request, deps).await.unwrap();
+    pace_clock(&handle);
     Run {
         net,
         handle,
@@ -338,10 +332,11 @@ async fn a_silent_host_is_paused_without_error_rows_while_the_other_host_goes_on
         assert!(host.next_check_s.is_some_and(|s| s <= 30), "{host:?}");
         assert!(!p.waiting_for_hosts, "site.test läuft noch");
 
-        // Eine hängende Verbindung wird wiederholt (CRAWL-097); als Fehlschlag zählt die URL.
+        // Eine hängende Verbindung wird wiederholt (CRAWL-097); als Fehlschlag zählt die URL. Höchstens `min_failures` +
+        // Threads, dazu in 60 s sechs einzelne Nachfragen unter Verdacht (Einzelheit 10).
         let failed = run.net.requests(DOWN).into_iter().filter(|r| !r.2);
         let failed = failed.map(|(url, ..)| url).collect::<BTreeSet<_>>().len();
-        assert!((5..=9).contains(&failed), "{failed} Fehlschläge");
+        assert!((5..=15).contains(&failed), "{failed} Fehlschläge");
 
         // Erst Prüfabrufe, sonst nichts; der andere Host wird weiter abgerufen.
         run.until("nur noch wartende Hosts", |p| p.waiting_for_hosts)
@@ -870,10 +865,11 @@ async fn a_probe_finds_the_living_urls_behind_dead_ones() {
     assert!(!codes(&file).contains(&"host_abandoned".to_string()));
     assert_eq!(dead_rows(&file), 14);
     let living = "SELECT COUNT(*) FROM urls WHERE status_code = 200 AND url LIKE '%/seite-%'";
-    assert_eq!(count(&file, living), 5);
+    // Nur `seite-26` ist verlinkt; über die Startseite findet sie alle anderen.
+    assert_eq!(count(&file, living), 30);
     let requests = net.requests(HOST);
     let of = |path: &str| requests.iter().filter(|r| r.0.contains(path)).count();
-    assert_eq!(of("/seite-"), 5, "jede lebende URL genau einmal");
+    assert_eq!(of("/seite-26"), 1, "die lebende URL hinter den toten");
     let found = requests.iter().find(|r| r.0.contains("/seite-")).unwrap().1;
     assert!(found - at < Duration::from_secs(100), "{found:?}");
 }

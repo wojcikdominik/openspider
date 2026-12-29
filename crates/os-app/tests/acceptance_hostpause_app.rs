@@ -102,13 +102,16 @@ impl Session {
         )
         .await
         .unwrap();
+        os_engine::testing::pace_clock(&handle);
         let engine = Arc::new(EngineControl {
             handle: Mutex::new(Some(handle)),
         });
+        let key = os_app::pool::CrawlKey("abnahme-host-pause".into());
+        app.register_crawl(key.clone(), path.clone());
         app.sessions().set_current(
             window(),
             SessionInfo {
-                key: os_app::pool::CrawlKey("abnahme-host-pause".into()),
+                key,
                 path,
                 config: Arc::new(cfg),
                 state: CrawlState::Running,

@@ -304,6 +304,20 @@ impl WeakWriterSender {
         tx.try_send(Msg::Flush(ack)).ok()?;
         Some(async move { matches!(wait.await, Ok(true)) })
     }
+
+    /// Wartet auch bei Rückstau, bis alles bisher Gesendete geschrieben ist; `false`, sobald der Writer beendet ist.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) async fn settled(&self) -> bool {
+        let (ack, wait) = oneshot::channel();
+        let Some(tx) = self.tx.upgrade() else {
+            return false;
+        };
+        if tx.send(Msg::Flush(ack)).await.is_err() {
+            return false;
+        }
+        drop(tx);
+        matches!(wait.await, Ok(true))
+    }
 }
 
 /// Reservierter Platz im Kanal. Senden geht ohne Warten und ist damit unter einer Sperre möglich.
