@@ -334,9 +334,20 @@ async fn host_restricts_numbers_and_findings_and_an_unknown_host_lists_the_hosts
             json!({"crawl_id": s.id, "host": "x.diag.test"}),
         )
         .await;
+    // Hosts stammen aus gecrawlten Seiten (AGENT-004): nur im Datenblock, die Meldung nennt den angefragten und die Zahl.
     let text = reply.error_text();
+    assert!(
+        text.contains("\"x.diag.test\"") && text.contains("Hosts im Crawl: 3"),
+        "{text}"
+    );
+    let trusted = reply.trusted_text();
+    let data = reply.untrusted.as_ref().expect("Datenblock");
+    assert_eq!(data["hosts_total"], 3);
+    let hosts = data["hosts"].as_array().unwrap();
+    assert_eq!(hosts.len(), 3);
     for host in ["a.diag.test", "b.diag.test", "c.diag.test"] {
-        assert!(text.contains(host), "{text}");
+        assert!(hosts.contains(&json!(host)), "{data}");
+        assert!(!trusted.contains(host), "{trusted}");
     }
 }
 
@@ -358,23 +369,20 @@ async fn an_unknown_host_names_at_most_20_hosts() {
             json!({"crawl_id": s.id, "host": "nope.test"}),
         )
         .await;
-    let text = reply.error_text();
+    let total = reply.untrusted.as_ref().unwrap()["hosts_total"]
+        .as_u64()
+        .unwrap();
+    assert!(total >= 31, "{total}");
     assert_eq!(
-        text.split("Hosts des Crawls: ")
-            .nth(1)
+        reply.untrusted.as_ref().unwrap()["hosts"]
+            .as_array()
             .unwrap()
-            .split(", ")
-            .count(),
+            .len(),
         20
     );
-    let more: u32 = text
-        .split(" und ")
-        .nth(1)
-        .and_then(|t| t.split(' ').next())
-        .unwrap()
-        .parse()
-        .unwrap();
-    assert!(more >= 11, "{text}");
+    let text = reply.error_text();
+    assert!(text.contains(&format!("Hosts im Crawl: {total}")), "{text}");
+    assert!(!reply.trusted_text().contains("example.test"), "{text}");
 }
 
 // spec: AGENT-022

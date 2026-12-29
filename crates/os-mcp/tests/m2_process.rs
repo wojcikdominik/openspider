@@ -677,6 +677,7 @@ async fn headless_crawl_start_status_stop_resume_permissions_and_safe_overrides(
         final_resume.blocks
     );
     let requests = site.total_requests();
+    assert!(requests > 0, "the counter sees the requests of the crawl");
     assert!(
         call(&c, "resume_crawl", json!({"crawl_id":id}))
             .await
