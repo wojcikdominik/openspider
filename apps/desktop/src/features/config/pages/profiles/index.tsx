@@ -172,70 +172,78 @@ function ProfilesPage() {
       {list.error && <Banner kind="error">{messageText(t, list.error.messageKey, list.error.args, list.error.detail)}</Banner>}
 
       <h3 className="os-cfg-section">{t("config-profiles-list")}</h3>
-      {list.profiles.length === 0 ? (
-        <p className="os-hint" data-testid="profiles-empty">
-          {t("config-profiles-none")}
-        </p>
-      ) : (
-        <table className="os-cfg-table" data-testid="profiles-table">
-          <thead>
-            <tr>
-              <th scope="col">{t("config-profiles-name")}</th>
-              <th scope="col">{t("config-profiles-modified")}</th>
-              <th scope="col">
-                <span className="os-sr-only">{t("config-rewrite-actions")}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.profiles.map((p) => (
-              <tr key={p.name} data-profile={p.name} data-default={p.isDefault ? "true" : undefined}>
-                <th scope="row">
-                  {p.name}
-                  {p.isDefault && <span className="os-cfg-badge"> {t("config-profiles-default")}</span>}
-                  {p.recentRank != null && <span className="os-cfg-badge" data-testid="profile-recent"> {t("config-profiles-recent", { n: p.recentRank + 1 })}</span>}
+      <div data-setting-anchor="profiles.list">
+        {list.profiles.length === 0 ? (
+          <p className="os-hint" data-testid="profiles-empty">
+            {t("config-profiles-none")}
+          </p>
+        ) : (
+          <table className="os-cfg-table" data-testid="profiles-table">
+            <thead>
+              <tr>
+                <th scope="col">{t("config-profiles-name")}</th>
+                <th scope="col">{t("config-profiles-modified")}</th>
+                <th scope="col">
+                  <span className="os-sr-only">{t("config-rewrite-actions")}</span>
                 </th>
-                <td>{formatDate(p.modifiedAt)}</td>
-                <td className="os-cfg-actions">
-                  <Button variant="secondary" onPress={() => void loadProfile(p.name)} isDisabled={loadBlocked} aria-label={t("config-profiles-load-n", { name: p.name })}>
-                    {t("config-profiles-load")}
-                  </Button>
-                  <Button variant="secondary" onPress={() => void setDefault(p.name)} isDisabled={readOnly || p.isDefault} aria-label={t("config-profiles-default-n", { name: p.name })}>
-                    {t("config-profiles-make-default")}
-                  </Button>
-                  <Button variant="secondary" onPress={() => startExport({ profile: p.name }, "toml")} aria-label={t("config-profiles-export-n", { name: p.name })}>
-                    {t("config-profiles-export")}
-                  </Button>
-                  <Button variant="secondary" onPress={() => startExport({ profile: p.name }, "json")} aria-label={t("config-profiles-export-json-n", { name: p.name })}>
-                    {t("config-profiles-export-json")}
-                  </Button>
-                  <Button variant="danger" onPress={() => setPending({ kind: "delete", name: p.name })} isDisabled={readOnly} aria-label={t("config-profiles-delete-n", { name: p.name })}>
-                    {t("config-profiles-delete")}
-                  </Button>
-                </td>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+            </thead>
+            <tbody>
+              {list.profiles.map((p) => (
+                <tr key={p.name} data-profile={p.name} data-default={p.isDefault ? "true" : undefined}>
+                  <th scope="row">
+                    {p.name}
+                    {p.isDefault && <span className="os-cfg-badge"> {t("config-profiles-default")}</span>}
+                    {p.recentRank != null && <span className="os-cfg-badge" data-testid="profile-recent"> {t("config-profiles-recent", { n: p.recentRank + 1 })}</span>}
+                  </th>
+                  <td>{formatDate(p.modifiedAt)}</td>
+                  <td className="os-cfg-actions">
+                    <Button variant="secondary" onPress={() => void loadProfile(p.name)} isDisabled={loadBlocked} aria-label={t("config-profiles-load-n", { name: p.name })}>
+                      {t("config-profiles-load")}
+                    </Button>
+                    <Button variant="secondary" onPress={() => void setDefault(p.name)} isDisabled={readOnly || p.isDefault} aria-label={t("config-profiles-default-n", { name: p.name })}>
+                      {t("config-profiles-make-default")}
+                    </Button>
+                    <Button variant="secondary" onPress={() => startExport({ profile: p.name }, "toml")} aria-label={t("config-profiles-export-n", { name: p.name })}>
+                      {t("config-profiles-export")}
+                    </Button>
+                    <Button variant="secondary" onPress={() => startExport({ profile: p.name }, "json")} aria-label={t("config-profiles-export-json-n", { name: p.name })}>
+                      {t("config-profiles-export-json")}
+                    </Button>
+                    <Button variant="danger" onPress={() => setPending({ kind: "delete", name: p.name })} isDisabled={readOnly} aria-label={t("config-profiles-delete-n", { name: p.name })}>
+                      {t("config-profiles-delete")}
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
 
       <h3 className="os-cfg-section">{t("config-profiles-save-title")}</h3>
       <div className="os-cfg-inline">
-        <TextField label={t("config-profiles-save-name")} value={name} onChange={setName} className="os-cfg-input" isDisabled={readOnly} />
+        <div data-setting-anchor="profiles.save">
+          <TextField label={t("config-profiles-save-name")} value={name} onChange={setName} className="os-cfg-input" isDisabled={readOnly} />
+        </div>
         <Checkbox isSelected={makeDefault} onChange={setMakeDefault} isDisabled={readOnly}>
           {t("config-profiles-save-default")}
         </Checkbox>
         <Button variant="primary" onPress={onSave} isDisabled={readOnly || name.trim() === ""}>
           {t("config-profiles-save")}
         </Button>
-        <Button variant="secondary" onPress={() => startExport("current", "toml")}>
-          {t("config-profiles-save-file")}
-        </Button>
+        <div data-setting-anchor="profiles.file">
+          <Button variant="secondary" onPress={() => startExport("current", "toml")}>
+            {t("config-profiles-save-file")}
+          </Button>
+        </div>
       </div>
       <p className="os-hint">{t("config-profiles-save-hint")}</p>
-      <Button variant="secondary" onPress={() => setPending({ kind: "resetDefault" })} isDisabled={readOnly || !list.profiles.some((p) => p.isDefault)}>
-        {t("config-profiles-reset-default")}
-      </Button>
+      <div data-setting-anchor="profiles.reset">
+        <Button variant="secondary" onPress={() => setPending({ kind: "resetDefault" })} isDisabled={readOnly || !list.profiles.some((p) => p.isDefault)}>
+          {t("config-profiles-reset-default")}
+        </Button>
+      </div>
 
       <h3 className="os-cfg-section">{t("config-profiles-import-title")}</h3>
       <div className="os-cfg-inline">

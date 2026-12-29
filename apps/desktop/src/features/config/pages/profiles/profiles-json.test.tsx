@@ -5,9 +5,9 @@ import { setLanguage } from "../../../../i18n";
 import { createClient, setClient } from "../../../../ipc/client";
 import { MockCore } from "../../../../ipc/transport/mock";
 import { useSession } from "../../../../state/session";
-import { runAction } from "../../../../ui/actions";
+import { hasAction, runAction } from "../../../../ui/actions";
 import { mainMenuContributions } from "../../../../ui/menu/contributions/main";
-import { ConfigHost } from "../../frame/ConfigHost";
+import { ConfigHost, PROFILE_ACTION_ANCHORS } from "../../frame/ConfigHost";
 import { closeConfig } from "../../frame/store";
 import { installConfigCore, withConfig } from "../../frame/testing";
 import { formatOfPath, withFormat } from "./format";
@@ -99,5 +99,34 @@ describe("Exportieren als JSON", () => {
       .flatMap((c) => c.items)
       .find((i) => i.id === "config.profiles");
     expect(profiles?.items?.map((i) => i.action)).toContain("profile.exportJson");
+  });
+
+  // spec: UI-002
+  // spec: OUT-220
+  it("jeder Eintrag des Untermenüs Profile führt an seine Stelle der Profilseite", async () => {
+    const core = new MockCore();
+    installConfigCore(core);
+    setClient(createClient(core.transport("main")));
+    await setLanguage("en");
+    useSession.setState({ crawl: null });
+    render(<ConfigHost />);
+    const items = mainMenuContributions({ recent: [], mode: "spider", mcpRunning: false, mcpAutostart: false })
+      .flatMap((c) => c.items)
+      .find((i) => i.id === "config.profiles")?.items;
+    expect(items?.length).toBeGreaterThan(0);
+    for (const item of items ?? []) {
+      const id = item.action ?? "";
+      expect(hasAction(id), id).toBe(true);
+      act(() => {
+        runAction(id);
+      });
+      const place = await waitFor(() => {
+        const el = document.querySelector<HTMLElement>(`[data-setting-anchor="${PROFILE_ACTION_ANCHORS[id]}"]`);
+        expect(el, id).not.toBeNull();
+        return el as HTMLElement;
+      });
+      await waitFor(() => expect(place.contains(document.activeElement), id).toBe(true));
+      act(() => closeConfig());
+    }
   });
 });
