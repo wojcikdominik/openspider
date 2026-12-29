@@ -5,6 +5,10 @@
 //! anderen Link erreichbar ist, wird gleich in welcher Reihenfolge gecrawlt, weil das Ziel nur als „bekannt, nicht
 //! eingereiht“ im Seen-Set steht (wie bei nofollow, CRAWL-056).
 //!
+//! Wird der Link schon aus einem anderen Grund nicht verfolgt (Include/Exclude, Schalter „Crawlen“, Startordner,
+//! Sitzungsschutz, URL-Grenzen), behält dieser Vorrang: Der Link nennt dann keine Regel und zählt nicht. Nur bei nofollow
+//! nennt er sie trotzdem.
+//!
 //! Der Name der treffenden Regel steht je Seite im Zusatzfakt `linkpos.excluded`; Format und Abfragen gehören
 //! [`os_store::position_rules`].
 
@@ -13,7 +17,7 @@ use os_model::{
     LinkPositionScope, LinkType, NotCrawledReason, UrlId, Value,
 };
 use os_store::CrawlFile;
-use os_url::{RuleDecision, RuleSet};
+use os_url::{RuleDecision, RuleSet, ScopeClass};
 
 use crate::decide::LinkDecision;
 use crate::error::EngineError;
@@ -121,14 +125,15 @@ impl PositionRules {
 }
 
 /// Trefferzahl je Regel in einem gespeicherten Crawl (Vorschau im Konfigurationsdialog); `None` ohne gespeicherte
-/// Link-Pfade. Gerechnet wird mit Positionen und Regeln aus `cfg`, auch wenn beide noch nicht übernommen sind; je Link
-/// zählt nur die erste treffende Regel.
+/// Link-Pfade. Gerechnet wird mit Positionen, Regeln und Vorrang aus `cfg`, auch wenn sie noch nicht übernommen sind; je
+/// Link zählt nur die erste treffende Regel. Der Sitzungsschutz zählt nicht mit: Er hängt an der laufenden Anmeldung.
 pub fn preview(
     file: &CrawlFile,
     cfg: &CrawlConfig,
     cancel: &CancelToken,
 ) -> Result<Option<Vec<u64>>, EngineError> {
     let rules = PositionRules::compile(cfg)?;
+    let precedence = Precedence::new(file, cfg)?;
     let mut hits = vec![0u64; cfg.link_positions.exclude.len()];
     let mut stored = false;
     os_store::position_rules::each_stored_link(file.conn(), |link| {
@@ -139,14 +144,85 @@ pub fn preview(
             LinkPosition::Content
         };
         let position = os_parse::link_position::classify(link.path, landmark, &cfg.link_positions);
-        if let Some(rule) = rules.find_at(position.as_str(), link.path, link.target, link.internal)
-        {
+        let hit = rules
+            .find_at(position.as_str(), link.path, link.target, link.internal)
+            .filter(|_| !precedence.rejects(link.target, link.internal));
+        if let Some(rule) = hit {
             hits[rule] += 1;
         }
         !cancel.is_cancelled()
     })?;
     cancel.checkpoint().map_err(|_| EngineError::Cancelled)?;
     Ok(stored.then_some(hits))
+}
+
+/// Was in der Vorschau vor den Positionsregeln gilt, wie `decide::decide` und `Core::rejects_target` im Lauf.
+struct Precedence<'a> {
+    cfg: &'a CrawlConfig,
+    rules: Option<RuleSet>,
+    start_url: Option<String>,
+    /// Startordner, wenn Seiten außerhalb nicht geprüft werden.
+    folder: Option<String>,
+}
+
+impl<'a> Precedence<'a> {
+    fn new(file: &CrawlFile, cfg: &'a CrawlConfig) -> Result<Self, EngineError> {
+        let start_url = file.meta()?.start_url;
+        let folder = start_url
+            .as_deref()
+            .filter(|_| cfg.scope.subfolder_only && !cfg.scope.crawl_outside_start_folder)
+            .and_then(crate::external_checks::start_folder);
+        // Ein noch ungültiges Include-/Exclude-Muster meldet der Dialog an seinem Feld; die Vorschau rechnet ohne.
+        let rules = RuleSet::compile(
+            &cfg.scope.include,
+            &cfg.scope.exclude,
+            cfg.scope.regex_partial_match,
+        )
+        .ok()
+        .filter(|_| !cfg.scope.include.is_empty() || !cfg.scope.exclude.is_empty());
+        Ok(Precedence {
+            cfg,
+            rules,
+            start_url,
+            folder,
+        })
+    }
+
+    fn rejects(&self, target: &str, internal: bool) -> bool {
+        let scope = if internal {
+            ScopeClass::Internal
+        } else {
+            ScopeClass::External
+        };
+        let link = ExtractedLink {
+            link_type: LinkType::Hyperlink,
+            resolved: Some(target.to_owned()),
+            crawlable: true,
+            ..Default::default()
+        };
+        if !governs(&crate::decide::decide(&link, scope, self.cfg, true)) {
+            return true;
+        }
+        let blocked = self.start_url.as_deref() != Some(target)
+            && self
+                .rules
+                .as_ref()
+                .is_some_and(|rules| rules.decide(target) != RuleDecision::Allowed);
+        blocked
+            || url::Url::parse(target).is_ok_and(|url| {
+                let outside = internal
+                    && self
+                        .folder
+                        .as_ref()
+                        .is_some_and(|folder| !url.path().starts_with(folder));
+                outside
+                    || crate::frontier::url_limit_counter(
+                        &self.cfg.limits,
+                        &os_url::normalize(&url),
+                    )
+                    .is_some()
+            })
+    }
 }
 
 /// Teilstring-Vergleich mit dem Link-Pfad. Der gespeicherte Pfad nennt vor den Attributen immer den Geschwisterindex
@@ -175,14 +251,18 @@ fn without_attribute_index(path: &str) -> String {
     out
 }
 
+/// Entscheidet bei diesem Link die Positionsregel? Ein ausgeschalteter Schalter hat Vorrang, nofollow nicht.
+pub(crate) fn governs(decision: &LinkDecision) -> bool {
+    decision.crawl || decision.reason == Some(NotCrawledReason::Nofollow)
+}
+
 /// Entscheidung für einen getroffenen Link: gespeichert wie bisher, nie verfolgt. Ist das Crawlen schon aus einem anderen
 /// Grund aus (Schalter), bleibt dieser stehen; nofollow und die Regel wirken gleich.
 pub(crate) fn apply(decision: LinkDecision) -> LinkDecision {
-    let followed = decision.crawl || decision.reason == Some(NotCrawledReason::Nofollow);
     LinkDecision {
         store: decision.store,
         crawl: false,
-        reason: if followed && decision.store {
+        reason: if governs(&decision) && decision.store {
             Some(NotCrawledReason::PositionRule)
         } else {
             decision.reason

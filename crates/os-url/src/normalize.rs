@@ -37,9 +37,10 @@ pub struct NormUrl {
 ///
 /// Führende und abschließende Leerzeichen entfallen. Fehlt das Schema, wird `http://` ergänzt
 /// (`site.test` → `http://site.test/`); `host:port` gilt ebenfalls als Eingabe ohne Schema.
-/// Abgewiesen werden alle Eingaben, die kein `http`/`https` mit nicht leerem Host ergeben.
+/// Abgewiesen werden alle Eingaben, die kein `http`/`https` mit nicht leerem Host ergeben; der Fehler nennt die Eingabe ohne
+/// Zugangsdaten (OUT-243).
 pub fn parse_start_url(input: &str) -> Result<NormUrl, UrlError> {
-    let invalid = || UrlError::Invalid(input.to_string());
+    let invalid = || UrlError::Invalid(crate::redact::url(input));
     let text = input.trim();
     if text.is_empty() {
         return Err(invalid());

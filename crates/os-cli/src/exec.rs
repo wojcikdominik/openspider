@@ -1562,7 +1562,10 @@ fn export_crawl_paths(
         if let Some(row) = rows.next().map_err(|e| e.to_string())? {
             ids.push(os_model::UrlId(row.get(0).map_err(|e| e.to_string())?));
         } else {
-            rep.warn(format!("Crawl Path: URL nicht im Crawl: {url}"));
+            rep.warn(format!(
+                "Crawl Path: URL nicht im Crawl: {}",
+                os_fetch::redact::url(url)
+            ));
         }
     }
     let params = serde_json::json!({});
