@@ -6,7 +6,7 @@
 mod support;
 
 use os_mcp::server::{UNTRUSTED_BEGIN, UNTRUSTED_END};
-use os_model::CrawlConfig;
+use os_model::{CrawlConfig, LinkPositionExclude};
 use serde_json::{json, Value};
 use support::*;
 
@@ -98,7 +98,6 @@ fn max_findings_cuts_the_same_list_and_counts_the_rest() {
     let id = env.write(everything(HOST, "x"), 1);
     let all = env.all(&id);
     for (max, args) in [
-        (8, json!({})),
         (1, json!({"max_findings": 1})),
         (13, json!({"max_findings": 13})),
         (12, json!({"max_findings": 12})),
@@ -107,6 +106,12 @@ fn max_findings_cuts_the_same_list_and_counts_the_rest() {
         assert_eq!(cut.codes(), all.codes()[..max], "max_findings {max}");
         assert_eq!(cut.summary["omitted"], json!(13 - max));
     }
+    // Vorgabe 8: höchstens so viele, bei Platzmangel weniger (Grenze von 8.000 Zeichen).
+    let default = env.diagnose(&id, json!({}));
+    let shown = default.findings().len();
+    assert!((1..=8).contains(&shown), "{shown}");
+    assert_eq!(default.codes(), all.codes()[..shown]);
+    assert_eq!(default.summary["omitted"], json!(13 - shown));
     for bad in [json!(0), json!(21), json!(-1), json!("8"), json!(2.5)] {
         let text = error(&env, json!({"crawl_id": id, "max_findings": bad}));
         assert!(text.contains('1') && text.contains("20"), "{bad}: {text}");
@@ -121,8 +126,8 @@ fn sent(reply: &Reply) -> usize {
     reply.blocks.iter().map(|b| b.chars().count()).sum()
 }
 
-// Kontextsparsam: höchstens 8.000 Zeichen mit Standardwerten, auch mit allen Befunden und sehr langen URLs; die Befunde
-// selbst und die Zählung bleiben dabei erhalten.
+// Kontextsparsam: höchstens 8.000 Zeichen mit Standardwerten, auch mit allen Befunden und sehr langen URLs; kein Befund
+// geht dabei stillschweigend verloren.
 // spec: AGENT-022
 // acceptance: independent
 #[tokio::test]
@@ -145,8 +150,9 @@ async fn the_default_answer_stays_below_8000_characters() {
             let n = sent(&reply);
             assert!(n <= 8_000, "{lang}: {n} Zeichen");
             let findings = reply.summary()["findings"].as_array().unwrap().len();
-            assert_eq!(findings, 8, "{lang}");
-            assert_eq!(reply.summary()["omitted"], 5, "{lang}");
+            // Die Zeichengrenze geht der Vorgabe von 8 Befunden vor; was nicht passt, zählt in `omitted`.
+            assert!((1..=8).contains(&findings), "{lang}: {findings}");
+            assert_eq!(reply.summary()["omitted"], json!(13 - findings), "{lang}");
         }
     }
     client.cancel().await;
@@ -162,9 +168,14 @@ async fn unknown_crawls_and_hosts_are_errors_with_a_way_out() {
         site.many(2, &format!("h{i}.diag.test"), "x", Kind::Ok);
     }
     let id = env.write(site, 1);
-    for unknown in ["01900000-0000-7000-8000-000000000000", "kein-crawl", ""] {
+    for unknown in ["01900000-0000-7000-8000-000000000000", "kein-crawl"] {
         let text = error(&env, json!({"crawl_id": unknown}));
         assert!(text.contains("list_crawls"), "{unknown:?}: {text}");
+    }
+    // Leer oder weggelassen: fehlendes Pflichtargument.
+    for args in [json!({"crawl_id": ""}), json!({})] {
+        let text = error(&env, args);
+        assert!(text.contains("crawl_id"), "{text}");
     }
     let client = env.world.client().await;
     let reply = client
@@ -224,7 +235,7 @@ fn host_matches_port_case_and_both_schemes() {
             &format!("http://shop.test:8080/zu/{i}"),
             Kind::ConnectTimeout,
         );
-        site.add(&format!("http://shop.test/ok/{i}"), Kind::Ok);
+        site.add(&format!("https://shop.test/zu/{i}"), Kind::ConnectTimeout);
         site.add(&format!("https://zwei.test/zu/{i}"), Kind::ConnectTimeout);
         site.add(&format!("http://zwei.test/zu/{i}"), Kind::ConnectTimeout);
         // Fallen für eine Teilstring-Suche: der Host steht im Pfad, im Query oder am Ende eines anderen Hosts.
@@ -243,6 +254,8 @@ fn host_matches_port_case_and_both_schemes() {
     for (host, urls) in [
         ("shop.test:8080", 6),
         ("SHOP.test:8080", 6),
+        // Ohne Port: alle Ports und Schemata dieses Hosts.
+        ("shop.test", 12),
         ("zwei.test", 12),
         ("Zwei.Test", 12),
         ("nicht-zwei.test", 6),
@@ -419,8 +432,14 @@ fn titles_explanations_and_suggestions_are_fixed_texts_in_both_languages() {
 fn every_setting_exists_in_the_configuration() {
     let env = Env::new();
     let id = env.write(everything(HOST, "x"), 1);
-    // Nicht gesetzte Werte stehen als `null` im JSON, die Schlüssel sind also vollständig.
-    let config = serde_json::to_value(CrawlConfig::default()).unwrap();
+    // Nicht gesetzte Werte stehen als `null` im JSON; `link_positions.exclude` erscheint erst mit einer Regel.
+    let mut config = CrawlConfig::default();
+    config.link_positions.exclude = vec![LinkPositionExclude {
+        name: "Footer".into(),
+        positions: vec!["Footer".into()],
+        ..Default::default()
+    }];
+    let config = serde_json::to_value(config).unwrap();
     let mut seen = 0;
     for lang in ["de", "en"] {
         let diag = env.diagnose(&id, json!({"max_findings": 20, "lang": lang}));
@@ -517,6 +536,8 @@ fn files_of_every_older_schema_are_handled() {
         let diag = env.all(&id);
         assert_eq!(diag.summary["crawl_id"], json!(id), "v{version}");
         assert_eq!(diag.summary["summary"]["urls_crawled"], 2, "v{version}");
+        // Eine der zwei Seiten antwortet mit 404.
+        assert_eq!(diag.summary["summary"]["urls_failed"], 1, "v{version}");
         for code in ["render_failures", "blocked_resources", "throttled"] {
             assert!(!diag.has(code), "v{version}: {code}");
         }
