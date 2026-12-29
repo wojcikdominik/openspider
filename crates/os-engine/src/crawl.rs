@@ -292,8 +292,10 @@ pub async fn start_crawl<F: Fetch>(
             crate::heap(|| start_serp(fetcher, req, deps, rows, label)).await
         }
         CrawlSource::Spider { start_url } => {
-            let mut start = os_url::parse_start_url(start_url)
-                .map_err(|e| EngineError::Invalid(format!("Start-URL: {e}")))?;
+            // CRAWL-001: Alle Wege (App, CLI, MCP, Planer) legen den Crawl hier an; ab hier gibt es keine Zugangsdaten mehr.
+            let mut start = os_url::parse_crawl_start(start_url)
+                .map_err(|e| EngineError::Invalid(format!("Start-URL: {e}")))?
+                .url;
             if req.config.advanced.crawl_fragments {
                 if let Some((_, fragment)) = start_url.split_once('#') {
                     start.url.set_fragment(Some(fragment));
