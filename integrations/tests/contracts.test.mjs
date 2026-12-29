@@ -157,8 +157,8 @@ test('plugin folder carries a square PNG icon for the directory listing, identic
 test('AI tools are in the catalog only with the switch on, placeholders never (PLUGIN-N1)', () => {
   const off = registry();
   const on = registry(undefined, { preview: true });
-  assert.equal(Object.keys(off).length, 17);
-  assert.equal(Object.keys(on).length, 21);
+  assert.equal(Object.keys(off).length, 18);
+  assert.equal(Object.keys(on).length, 22);
   for (const name of ['run_decisions', 'suggest_metadata', 'redirect_mapping', 'internal_link_suggestions']) {
     assert.equal(on[name], 'cost', name);
     assert(!(name in off), name);

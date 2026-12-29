@@ -3172,6 +3172,7 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
 - **Testfixture:** `tests/fixtures/config/` um JSON-Gegenstücke ergänzt; Datei mit Kommentaren; Datei mit `null`-Werten und `$schema`.
 - **Klarstellung 28.12.2026 (Festlegung des Orchestrators):**
   - `--convert-config` ersetzt eine vorhandene Ausgabedatei nur mit `--overwrite`; ohne die Angabe bleibt sie unverändert und der Aufruf endet mit Exit-Code 2. Lässt sich die Ausgabe nicht schreiben, endet er mit Exit-Code 3.
+  - Ein doppelter Schlüssel im selben Objekt ist ein Fehler mit Zeile und Spalte, die Datei wird nicht geladen. Datumswerte aus TOML stehen in JSON als Text.
   - `null` als Feldwert gilt als fehlendes Feld (Standardwert); `null` als Element einer Liste ist ein Fehler, die Datei wird nicht geladen.
 
 ### OUT-289 Seiten als Markdown: Ansicht, Bulk-Export und MCP
