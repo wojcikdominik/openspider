@@ -259,6 +259,9 @@ pub(crate) struct HostPauses {
     repeated: HashSet<i64>,
     /// Endgültige Fehlschläge, die noch gespeichert werden.
     settled: VecDeque<(QueueItem, FetchResult)>,
+    /// Letzter Fehler von URLs, deren Wiederholung (CRAWL-097) noch aussteht: Wird ihr Host vorher aufgegeben, ist er ihr
+    /// Fehlerstatus. Höchstens so viele wie zurückgestellte Wiederholungen.
+    retrying: HashMap<i64, FetchResult>,
     /// Ergebnisse, die ein Worker gerade speichert.
     storing: HashMap<i64, FetchResult>,
     events: Vec<HostEvent>,
@@ -302,6 +305,7 @@ impl HostPauses {
             tries: 0,
             repeated: HashSet::new(),
             settled: VecDeque::new(),
+            retrying: HashMap::new(),
             storing: HashMap::new(),
             events: Vec::new(),
             restarted: Vec::new(),
@@ -471,6 +475,7 @@ impl Core {
             return false;
         };
         let host = host_of(&item.url);
+        pauses.retrying.remove(&item.id.0);
         let kept = match unanswered(result) {
             None => {
                 // Auch ein TLS-Fehler oder eine unlesbare Antwort kommt vom Host: Warten ändert daran nichts. Lief der
@@ -510,6 +515,7 @@ impl Core {
         }
         let paused = pauses.watches.get(host).is_some_and(|w| w.pause.is_some());
         if !paused && retry::decide(result, item.attempt, cfg) != RetryDecision::Done {
+            pauses.retrying.insert(item.id.0, result.clone());
             return false;
         }
         if !paused && pauses.second_try(host, item.id.0) {
@@ -920,7 +926,9 @@ impl Core {
             return None;
         }
         let last = pauses.given_up.get_mut(host_of(&item.url))?;
-        Some(Stored::GivenUp(last.remove(&item.id.0).map(|(_, r)| r)))
+        let last = last.remove(&item.id.0).map(|(_, r)| r);
+        let retrying = pauses.retrying.remove(&item.id.0);
+        Some(Stored::GivenUp(last.or(retrying)))
     }
 }
 
@@ -1020,12 +1028,15 @@ pub(crate) fn hold_back<F: Fetch>(sh: &Shared<F>, item: &QueueItem) -> bool {
 /// Nach dem Abruf: `true`, wenn das Ergebnis nicht gespeichert wird, weil der Host vielleicht nicht mehr antwortet.
 pub(crate) fn withhold<F: Fetch>(sh: &Shared<F>, item: &QueueItem, result: &FetchResult) -> bool {
     let mut core = sh.lock_core();
-    let quiet = core
-        .host_pauses
-        .as_ref()
-        .is_none_or(|p| p.watches.is_empty() && p.quiet.is_empty() && p.resumed.is_empty());
-    if quiet && unanswered(result).is_none() {
-        return false;
+    if unanswered(result).is_none() {
+        // Der Normalfall fragt die Uhr nicht (CRAWL-124).
+        let Some(p) = &mut core.host_pauses else {
+            return false;
+        };
+        if p.watches.is_empty() && p.quiet.is_empty() && p.resumed.is_empty() {
+            p.retrying.remove(&item.id.0);
+            return false;
+        }
     }
     let now = sh.clock_mono();
     let kept = core.judge(item, result, &sh.cfg, now);
@@ -1301,6 +1312,32 @@ mod tests {
         // Die Antwort zählt für beide Schemata.
         answer("https://tot.test/");
         assert!(!pacer.only_this_host_is_silent("tot.test", Duration::ZERO));
+    }
+
+    // Steht die Wiederholung (CRAWL-097) noch aus, gilt beim Aufgeben der Fehler des ersten Versuchs.
+    // spec: CRAWL-149
+    #[test]
+    fn giving_up_a_host_keeps_the_error_of_a_url_awaiting_its_retry() {
+        let cfg = CrawlConfig::default();
+        assert!(cfg.http.retries_network > 0);
+        let mut core = core_with_dead_hosts(0, &cfg);
+        for n in 1..=5 {
+            fail(&mut core, n, &format!("http://down.test/{n}"), 0, &cfg);
+        }
+        let mut first = refused("http://down.test/6");
+        if let FetchOutcome::NoResponse { reason, .. } = &mut first.outcome {
+            *reason = NoResponseReason::ConnectionTimeout;
+        }
+        let waiting = item(6, "http://down.test/6");
+        assert!(!core.judge(&waiting, &first, &cfg, Duration::from_secs(1)));
+        core.host_step(Duration::from_secs(61), 4, &Unknown);
+        assert!(core.host_action("down.test", HostAction::GiveUp, Duration::from_secs(62)));
+        let Some(Stored::GivenUp(Some(last))) = core.stored_failure(&waiting) else {
+            panic!("ohne den Fehler des ersten Versuchs");
+        };
+        assert!(unanswered(&last).is_some());
+        let never = core.stored_failure(&item(7, "http://down.test/7"));
+        assert!(matches!(never, Some(Stored::GivenUp(None))));
     }
 
     // spec: CRAWL-149
