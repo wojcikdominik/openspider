@@ -144,12 +144,6 @@
     "longRunning": false
   },
   {
-    "name": "crawl.hostAction",
-    "args": "HostActionArgs",
-    "ret": "void",
-    "longRunning": false
-  },
-  {
     "name": "crawl.pause",
     "args": "void",
     "ret": "void",
@@ -226,6 +220,12 @@
     "args": "ErrorRecheckArgs",
     "ret": "ErrorRecheckResult",
     "longRunning": true
+  },
+  {
+    "name": "crawl.hostAction",
+    "args": "HostActionArgs",
+    "ret": "void",
+    "longRunning": false
   },
   {
     "name": "catalog.tabs",
