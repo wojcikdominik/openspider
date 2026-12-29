@@ -139,7 +139,11 @@ pub fn configured_seeds(
             _ => None,
         };
         match resolved.filter(|u| matches!(u.scheme(), "http" | "https") && u.has_host()) {
-            Some(url) => {
+            Some(mut url) => {
+                // Der Abruf nimmt Zugangsdaten nur aus der Konfiguration; in der Adresse (auch von der Start-URL geerbt)
+                // stünden sie sonst in der Crawl-Datei.
+                let _ = url.set_username("");
+                let _ = url.set_password(None);
                 if seen.insert(key(&url)) {
                     seeds.push(SitemapSeed {
                         url,
@@ -983,6 +987,32 @@ mod tests {
             resolve("https://andere.test/").0[0],
             "https://andere.test/sitemap.xml"
         );
+    }
+
+    // spec: CRAWL-148, OUT-225
+    #[test]
+    fn seeds_carry_no_credentials() {
+        let mut cfg = CrawlConfig::default();
+        cfg.sitemaps.urls = [
+            "/sitemap.xml",
+            "https://site.test/sitemap.xml",
+            "//nutzer:geheim@cdn.test/s.xml",
+            "https://nutzer:geheim@andere.test/s.xml",
+        ]
+        .map(str::to_string)
+        .to_vec();
+        let start = url::Url::parse("https://nutzer:geheim@site.test/shop/").unwrap();
+        let (seeds, rejected) = configured_seeds(&cfg, Some(&start));
+        let urls: Vec<_> = seeds.iter().map(|s| s.url.as_str()).collect();
+        assert_eq!(
+            urls,
+            [
+                "https://site.test/sitemap.xml",
+                "https://cdn.test/s.xml",
+                "https://andere.test/s.xml",
+            ]
+        );
+        assert!(rejected.is_empty());
     }
 
     // spec: TECH-210
