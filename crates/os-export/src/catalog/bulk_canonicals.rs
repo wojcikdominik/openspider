@@ -2,7 +2,7 @@
 //!
 use crate::catalog::{TableEntry, TableJob};
 use crate::error::ExportError;
-use crate::links_export::{link_kinds, stream_links, LinkOrder};
+use crate::links_export::{link_kinds_of, stream_links, LinkOrder};
 use crate::types::TableWriter;
 use os_analyze::views::{self, ViewQuery};
 
@@ -29,7 +29,7 @@ fn run(job: &TableJob<'_>, writer: &mut dyn TableWriter) -> Result<u64, ExportEr
         ),
         &plan.params,
         LinkOrder::Inlinks,
-        &link_kinds(),
+        &link_kinds_of(job.file)?,
         writer,
     )
 }

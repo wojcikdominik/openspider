@@ -28,3 +28,7 @@ source-target-missing = Das Element { $selector } wurde im Text des gerenderten 
 source-target-unavailable = Das gerenderte HTML ist nicht gespeichert, das Element lässt sich nicht anzeigen. Aktiviere „Gerendertes HTML speichern“ in den Einstellungen.
 source-changes = { $total } Unterschiede
 source-change-position = Unterschied { $index } von { $total }
+source-copy = Kopieren
+source-md-area = Nur Inhaltsbereich
+source-md-front-matter = Kopfdaten voranstellen
+source-md-save = Als .md speichern

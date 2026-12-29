@@ -36,6 +36,7 @@ pub mod bulk_sitemaps;
 pub mod bulk_social;
 pub mod bulk_web;
 pub mod page_content;
+pub mod page_markdown;
 pub mod prepared;
 pub mod reports;
 pub mod reports_ai_plan;
@@ -438,7 +439,7 @@ pub fn export_table_with_options(
         Some(make) => make(job)?,
         None => entry.header.iter().map(|h| (*h).to_string()).collect(),
     };
-    writer.header(&header)?;
+    writer.header(&crate::links_export::header_for(job.file, header)?)?;
     (entry.run)(job, &mut *writer)?;
     let mut info = writer.finish()?;
     let mut warnings =

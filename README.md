@@ -243,7 +243,7 @@ Then just ask your agent, for example:
 
 > *“List my OpenSpider crawls, show the overview of the latest one and explain the five most important issues with example URLs.”*
 
-Read tools: `list_crawls`, `crawl_overview`, `list_issues`, `query_urls`, `url_details`, `url_content`, `url_screenshot`, `compare_crawls`, `list_catalog` and `sql_query` (read-only SQL). With the crawl permission an agent can also use `start_crawl`, `crawl_status`, `pause_crawl`, `resume_crawl` and `stop_crawl`. For Claude there is also a plugin with skills for audits, issue triage, crawl comparisons and crawl monitoring plus the slash commands `/openspider:openspider-audit`, `/openspider:openspider-compare` and `/openspider:openspider-issues`; see the [plugin README](integrations/claude-plugin/README.md) for installation and for what the plugin runs, reads and sends.
+Read tools: `list_crawls`, `crawl_overview`, `list_issues`, `query_urls`, `url_details`, `url_content`, `url_screenshot`, `compare_crawls`, `diagnose_crawl` (why a crawl is incomplete or has errors), `list_catalog` and `sql_query` (read-only SQL). With the crawl permission an agent can also use `start_crawl`, `crawl_status`, `pause_crawl`, `resume_crawl` and `stop_crawl`. For Claude there is also a plugin with skills for audits, issue triage, crawl comparisons and crawl monitoring plus the slash commands `/openspider:openspider-audit`, `/openspider:openspider-compare` and `/openspider:openspider-issues`; see the [plugin README](integrations/claude-plugin/README.md) for installation and for what the plugin runs, reads and sends.
 
 ## Your crawl is a database
 

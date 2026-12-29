@@ -179,6 +179,22 @@ describe("Fachseiten against the configuration fixture", () => {
     const rules = getPath(fake.config, "link_positions.rules") as typeof DEFAULT_RULES;
     expect(rules[4]).toEqual({ position: "Breadcrumb", contains: ["breadcrumb"] }); expect(rules.at(-1)?.position).toBe("Content");
   });
+  // spec: INTEG-085
+  it("adds a rule that keeps links of a position from being followed, previews its hits and saves it", async () => {
+    let asked = 0;
+    core.handlers.set("config.positionRulePreview", () => { asked++; return { links: [1234] }; });
+    const d = await open("link_positions"); expect(asked).toBe(0);
+    fireEvent.click(within(d).getByRole("button", { name: "Add “do not follow” rule" }));
+    const group = within(d).getByRole("group", { name: "Rule 1" });
+    change(within(group).getByRole("textbox", { name: "Name" }), "Footer links");
+    fireEvent.click(within(group).getByRole("checkbox", { name: "Footer" }));
+    change(within(group).getByRole("textbox", { name: "Link path substrings (one per line)" }), "div[@id='mega-menu']\nfacets");
+    change(within(group).getByLabelText("Applies to"), "all");
+    await checked(); await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(within(group).getByRole("status")).toHaveTextContent("1,234");
+    await act(async () => { fireEvent.click(within(d).getByRole("button", { name: "OK" })); });
+    expect(getPath(fake.config, "link_positions.exclude")).toEqual([{ name: "Footer links", positions: ["Footer"], path_contains: ["div[@id='mega-menu']", "facets"], allow_url: "", scope: "all" }]);
+  });
   // spec: CRAWL-134
   it("round trips config segments with all operators and converts inclusive numeric rules for previews", () => {
     const segments = importSegments(JSON.stringify(fixture.segments.list)); expect(segments).toEqual(fixture.segments.list);

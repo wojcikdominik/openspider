@@ -227,7 +227,14 @@ fn export_file(
     secrets: &dyn os_fetch::SecretStore,
     args: ProfileExportArgs,
 ) -> CmdResult {
-    let cfg = store.load(&args.name).map_err(|e| store_error(&e))?.config;
+    let cfg = match args.config {
+        Some(config) => {
+            let mut cfg = decode(config)?;
+            os_analyze::issues::normalize_overrides(&mut cfg);
+            cfg
+        }
+        None => store.load(&args.name).map_err(|e| store_error(&e))?.config,
+    };
     valid(&cfg)?;
     let path = Path::new(&args.path);
     // Keine Ausgabe darf ein verwaltetes Profil ersetzen: dort bleiben nur Verweise.

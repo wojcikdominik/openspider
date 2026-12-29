@@ -493,6 +493,8 @@ pub(crate) fn link_selection(
             "External" => selection.internal = Some(false),
             "EmptyAnchor" => selection.empty_anchor = true,
             "Uncrawlable" => selection.uncrawlable_only = true,
+            // INTEG-085: „Durch Positionsregel nicht verfolgt“
+            "PositionRule" => selection.position_rule = true,
             "Without Self Links" => selection.exclude_self = true,
             "Without Nofollow" => selection.exclude_nofollow = true,
             _ => return Err(CmdError::invalid_input("err-unknown-filter", "filter")),
@@ -753,6 +755,7 @@ async fn page_query(
                             empty,
                         });
                     }
+                    let mut rule_column = false;
                     let (names, kinds, rows, keys, total, mut empty) =
                         if let Some((kind, ids, params, sort)) = detail_spec(&spec) {
                             let gate = if ids.is_empty() {
@@ -832,6 +835,15 @@ async fn page_query(
                                 for (row, values) in p.rows.iter_mut().zip(extras) {
                                     row.extend(values);
                                 }
+                            } else {
+                                // INTEG-085: `Position Rule`, auch auf ausdrückliche Anfrage ohne Regeln (dann leer).
+                                let names = os_store::position_rules::names(file.conn(), &p.keys)
+                                    .map_err(|e| crate::runtime::error::store_error(&e))?;
+                                for (row, name) in p.rows.iter_mut().zip(names) {
+                                    row.push(name.into());
+                                }
+                                rule_column = os_store::position_rules::relevant(file)
+                                    .map_err(|e| crate::runtime::error::store_error(&e))?;
                             }
                             let names = [
                                 "Type",
@@ -861,6 +873,10 @@ async fn page_query(
                                     .then(|| RESOURCE_EXTRA.map(String::from))
                                     .into_iter()
                                     .flatten(),
+                            )
+                            .chain(
+                                (!resource_list)
+                                    .then(|| os_store::position_rules::COLUMN.to_string()),
                             )
                             .collect::<Vec<_>>();
                             let kinds = (0..names.len())
@@ -896,7 +912,8 @@ async fn page_query(
                                     && matches!(spec, ViewSpec::Inlinks { .. }))
                             {
                                 c.extension = true;
-                                c.default_visible = false;
+                                c.default_visible =
+                                    rule_column && n == os_store::position_rules::COLUMN;
                             }
                             // M2-D19 (ONPAGE-157): `Page Section` und `Rule ID` erst nach Einblenden.
                             if matches!(

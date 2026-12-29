@@ -25,6 +25,7 @@ pub mod hreflang;
 pub mod images;
 pub mod link_position;
 pub mod links;
+pub mod markdown;
 pub mod mobile;
 pub mod pagination;
 pub mod pdf;

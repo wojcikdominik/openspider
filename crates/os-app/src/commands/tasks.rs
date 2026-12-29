@@ -365,6 +365,7 @@ fn to_def(task: &Task) -> TaskDef {
             timeout_min: task.execution.timeout_min,
             run_if_missed: task.execution.run_if_missed,
             auto_compare: task.execution.auto_compare,
+            max_pause_h: task.execution.max_pause_h,
         },
         apis: task.apis.iter().filter_map(|a| api_from_name(a)).collect(),
         exports: task
@@ -512,6 +513,7 @@ fn from_def(def: &TaskDef, existing: Option<&Task>) -> Result<Task, CmdError> {
             wake: old_exec.wake,
             timeout_min: def.execution.timeout_min,
             auto_compare: def.execution.auto_compare,
+            max_pause_h: def.execution.max_pause_h.or(old_exec.max_pause_h),
         },
         apis: def.apis.iter().map(|a| api_name(*a)).collect(),
         output: m::Output {
@@ -538,6 +540,7 @@ fn from_def(def: &TaskDef, existing: Option<&Task>) -> Result<Task, CmdError> {
 fn run_state(result: RunResult) -> TaskRunState {
     match result {
         RunResult::Running => TaskRunState::Running,
+        RunResult::Paused => TaskRunState::Paused,
         RunResult::Completed | RunResult::CompletedWithWarnings => TaskRunState::Succeeded,
         RunResult::Failed => TaskRunState::Failed,
         RunResult::Skipped => TaskRunState::Skipped,
@@ -810,7 +813,7 @@ fn info_of(app: &App, task: &Task, now: Timestamp) -> TaskInfo {
     let state = app.ext::<TasksState>();
     let zone = state.zone();
     let last = history(app).last(&task.id).map(|record| {
-        let operation = if record.result == RunResult::Running {
+        let operation = if record.result.is_open() {
             Some(watch_run(app, &record.task_id, &record.run_id, None))
         } else {
             None
@@ -903,7 +906,7 @@ async fn follow_run(
     let mut last_reconcile = tokio::time::Instant::now();
     loop {
         if let Some(record) = history.get(task_id, run_id) {
-            if record.result != RunResult::Running {
+            if !record.result.is_open() {
                 reap(child.as_mut()).await;
                 if cancel_sent.is_some() && record.result == RunResult::Aborted {
                     return Err(CmdError::new(ErrorCode::Cancelled, "err-cancelled"));
@@ -923,7 +926,7 @@ async fn follow_run(
                     let mut record = history
                         .get(task_id, run_id)
                         .unwrap_or_else(|| RunRecord::start(run_id, task_id, task_id, clock.now()));
-                    if record.result == RunResult::Running {
+                    if record.result.is_open() {
                         record.message = Some("unexpected termination".into());
                         record.finish(RunResult::Failed, None, clock.now());
                     }
@@ -946,7 +949,7 @@ async fn follow_run(
                     let _ = c.kill();
                 }
                 if let Some(mut record) = history.get(task_id, run_id) {
-                    if record.result == RunResult::Running {
+                    if record.result.is_open() {
                         record.message = Some("aborted".into());
                         record.finish(RunResult::Aborted, Some(130), clock.now());
                         let _ = history.write(&record);
@@ -957,6 +960,29 @@ async fn follow_run(
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
+}
+
+/// OUT-286: Gehörte der fortgesetzte Crawl zu einem geplanten Lauf, der schon zu Ende ist, entstehen dessen Exporte und
+/// Benachrichtigungen nicht mehr; darauf weist die App beim Fortsetzen hin.
+pub(crate) fn note_resumed(app: &App, key: crate::pool::CrawlKey) {
+    let app = app.clone();
+    app.handle().spawn_blocking(move || {
+        let runs = history(&app).list(None, 0, usize::MAX);
+        if let Some(run) = runs
+            .into_iter()
+            .find(|r| r.crawl_id.as_deref() == Some(key.0.as_str()))
+            .filter(|r| {
+                // Ein noch offener Eintrag gehört zu einem abgestürzten Prozess: Sonst hätte der Crawl einen Besitzer.
+                r.result.is_open() || matches!(r.result, RunResult::Aborted | RunResult::Failed)
+            })
+        {
+            app.push_notice(crate::dto::Notice {
+                level: crate::dto::NoticeLevel::Info,
+                code: "crawl-resumed-without-task".into(),
+                args: BTreeMap::from([("task".to_string(), Value::String(run.task_name))]),
+            });
+        }
+    });
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1108,7 +1134,9 @@ fn history_cmd<'a>(app: &'a App, _ctx: CallCtx, args: Value) -> BoxFuture<'a, Cm
             )
             .iter()
             .map(|r| {
-                let operation = (r.result == RunResult::Running)
+                let operation = r
+                    .result
+                    .is_open()
                     .then(|| watch_run(&app2, &r.task_id, &r.run_id, None));
                 to_row(r, operation)
             })

@@ -220,6 +220,16 @@ describe("paged tables", () => {
     fireEvent.doubleClick(screen.getByTestId("detail-row-0")); await settle(0);
     expect(actions.navigate).toHaveBeenCalledWith({ address: "https://site.test/source", tab: "auto" });
   });
+  // spec: INTEG-085
+  it.each([[true, 1], [false, 0]])("offers the Position Rule column and filter only for a crawl with such rules (%s)", async (rule, shown) => {
+    fixture.core.handlers.set("config.get", () => ({ config: { link_positions: { rules: [{ position: "Footer" }], exclude: rule ? [{ name: "Footer links" }] : [] } } }));
+    useSession.setState({ crawl: { crawlId: "fixture" } as never });
+    render(<DetailFrame selection={selection} actions={actions} />); await settle(); await selectTab("Outlinks");
+    const columns = (opens().at(-1)!.args as { columns: string[] }).columns;
+    expect(columns.filter(c => c === "Position Rule")).toHaveLength(shown);
+    const options = [...document.querySelectorAll('option[value="PositionRule"]')];
+    expect(options.map(o => o.textContent)).toEqual(shown ? ["Not followed by position rule"] : []);
+  });
   // spec: UI-033
   it("shows external and uncrawlable destinations with status, Target and a crawlability filter", async () => {
     render(<DetailFrame selection={selection} actions={actions} storeUncrawlable />); await settle(); await selectTab("Outlinks");

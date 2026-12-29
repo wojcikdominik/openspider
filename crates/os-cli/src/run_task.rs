@@ -348,6 +348,7 @@ fn to_run_args(task: &Task, paths: &AppPaths, exports: &ExportPlan, export_dir: 
         .filter(|s| !s.trim().is_empty())
         .map(|profile| crate::auth::profile_path(paths, profile));
     args.compare_with_previous = task.execution.auto_compare;
+    args.max_pause_h = task.execution.max_pause_h;
     args.config = task
         .crawl
         .config
@@ -712,22 +713,40 @@ pub async fn run_in(
             .timeout_min
             .map(|m| Duration::from_secs_f64(f64::from(m) * 60.0 * ctx.timeout_scale));
         let timed_out = Arc::clone(&timed_out);
+        let rep = Arc::clone(&rep);
+        let began = clock.monotonic();
         tokio::spawn(async move {
-            let began = tokio::time::Instant::now();
-            let mut last_beat = began;
+            let mut last_beat = tokio::time::Instant::now();
             loop {
                 tokio::time::sleep(poll).await;
                 if history.cancel_requested(&task_id, &run_id) {
                     signals.request_stop();
                 }
                 if let Some(limit) = timeout {
-                    if began.elapsed() >= limit && !timed_out.swap(true, Ordering::SeqCst) {
+                    // OUT-286: Zeit in der Pause zählt nicht mit; dafür gibt es die Pause-Höchstdauer.
+                    let now = clock.monotonic();
+                    let active = now.saturating_sub(began + rep.paused_time(now));
+                    if active >= limit && !timed_out.swap(true, Ordering::SeqCst) {
                         signals.request_stop();
                     }
                 }
-                if last_beat.elapsed() >= beat {
+                // OUT-286: Zustand und Crawl des Laufs stehen in der Historie, damit die App ihn steuern kann.
+                let (crawl, paused) = rep.run_state();
+                let result = if paused {
+                    RunResult::Paused
+                } else {
+                    RunResult::Running
+                };
+                let before = live.snapshot();
+                let changed =
+                    before.result != result || (before.crawl_id.is_none() && crawl.is_some());
+                if changed || last_beat.elapsed() >= beat {
                     last_beat = tokio::time::Instant::now();
-                    live.update(|r| r.heartbeat_at = clock.now().to_db());
+                    live.update(|r| {
+                        r.heartbeat_at = clock.now().to_db();
+                        r.result = result;
+                        r.crawl_id = crawl.map(|id| id.to_string());
+                    });
                     live.write();
                 }
             }

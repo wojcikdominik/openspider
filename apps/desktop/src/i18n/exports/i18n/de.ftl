@@ -11,6 +11,7 @@ export-name-all-image-inlinks = Alle eingehenden Bildlinks
 export-name-all-inlinks = Alle eingehenden Links
 export-name-all-issues = Alle Befunde
 export-name-all-outlinks = Alle ausgehenden Links
+export-name-all-page-markdown = Alle Seiten als Markdown
 export-name-all-page-source = Quelltext aller Seiten
 export-name-all-page-text = Text aller Seiten
 export-name-all-redirects = Alle Weiterleitungen

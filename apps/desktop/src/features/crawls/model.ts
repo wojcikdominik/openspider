@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import type { CrawlListing } from "../../ipc/gen/CrawlListing";
+import type { CrawlControlRequest } from "../../ipc/gen/CrawlControlRequest";
+import type { OwnerKind } from "../../ipc/gen/OwnerKind";
 import type { Formatters } from "../../i18n/format";
 
 export const useCrawlsDialog = create<{ open: boolean; returnFocus: HTMLElement | null }>(() => ({ open: false, returnFocus: null }));
@@ -35,15 +37,29 @@ export function sortRows(rows: CrawlListing[], column: Column, direction: "asc" 
     return (direction === "asc" ? order : -order) || a.crawl.crawlId.localeCompare(b.crawl.crawlId);
   });
 }
+/**
+ * OUT-286: what the app may ask the process that leads this crawl. `null`: no other process leads it (or it is an owner
+ * that neither crawls nor waits); not `reachable`: the buttons stay disabled with a tooltip.
+ */
+export function foreignControl(row: CrawlListing | undefined): { request: CrawlControlRequest; reachable: boolean } | null {
+  const owner = row?.crawl.owner;
+  if (!row || !owner?.live || owner.controllable) return null;
+  const request = row.crawl.phase === "running" ? "pause" : owner.waiting ? "resume" : null;
+  return request && { request, reachable: owner.reachable === true };
+}
+/** Canonical owner name as in the crawl file (AGENT-020). */
+export const ownerName = (kind: OwnerKind): string => (kind === "mcp" ? "mcp-stdio" : kind);
 export function permissions(rows: CrawlListing[]) {
   const any = rows.length > 0 && rows.length <= 1000;
   const running = rows.some(r => r.crawl.phase === "running");
+  // OUT-286/OUT-287: a crawl waiting in another process is protected like a running one.
+  const busy = running || rows.some(r => r.crawl.owner.waiting === true);
   const locked = rows.some(r => r.locked);
   return { open: rows.length === 1, resume: rows.length === 1 && rows[0]!.canResume,
-    rename: rows.length === 1 && !running && !locked, delete: any && !running && !locked,
-    move: any && !running, export: any && !running, duplicate: any && !running, lock: any && !running, unlock: any && !running, copyIds: any, reveal: any,
+    rename: rows.length === 1 && !busy && !locked, delete: any && !busy && !locked,
+    move: any && !busy, export: any && !busy, duplicate: any && !busy, lock: any && !busy, unlock: any && !busy, copyIds: any, reveal: any,
     // OUT-140: exactly two completed or idle files may be compared.
-    compare: rows.length === 2 && !running };
+    compare: rows.length === 2 && !busy };
 }
 // Former local recent list of the crawl management (up to beta.3). Since 09.11.2026 the UI state (`help/recent.ts`)
 // holds the one recent list; the old entries are handed over once and the key is cleared only after that succeeded.
