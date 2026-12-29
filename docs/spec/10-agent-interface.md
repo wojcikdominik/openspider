@@ -180,6 +180,8 @@ Meilensteine (OS-Festlegung, einzige Quelle der Zuordnung): **M1** (headless, ST
   - Prozentschwellen gelten für die internen URLs, absolute Schwellen für alle URLs des Crawls; mit `host` beide für die URLs dieses Hosts.
   - `state` lautet wie bei den übrigen Werkzeugen (`Running`, `Paused`, …). Die gedrosselte Gesamtdauer steht nicht in der Crawl-Datei: `throttled_s` ist `null`, die Erklärung sagt das. Ein Zeitlimit für Crawls gibt es in der Konfiguration nicht.
   - Bei `scope_excluded` zählen auch Ziele, die nur über Links einer Positionsregel erreichbar waren (INTEG-085). Host-Pausen (CRAWL-149) zählen für den ganzen Crawl, mit `host` nicht.
+  - `host` ohne Port meint alle Ports und Schemata dieses Hosts, mit Port nur diesen. Die Hostliste der Fehlermeldung steht im Untrusted-Block.
+  - `urls_failed` zählt URLs ohne Antwort und mit 4xx/5xx, ohne robots.txt-Sperren. `limit_reached` gilt auch, wenn das Tiefenlimit Ziele verworfen hat und der Crawl regulär endete. Die Grenze von 8.000 Zeichen gilt in beiden Sprachen.
   - Zeitgrenze des Aufrufs: 10 s bei 100.000 URLs. In der Fixture darf Host `c.diag.test` fest mit 429 antworten.
 
 ---

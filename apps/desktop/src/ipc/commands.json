@@ -513,9 +513,9 @@
     "name": "config.issueCatalog",
     "args": "void",
     "ret": "IssueCatalogEntry[]",
-      "longRunning": false
-    },
-    {
+    "longRunning": false
+  },
+  {
     "name": "config.positionRulePreview",
     "args": "CrawlConfigDto",
     "ret": "PositionRulePreview",

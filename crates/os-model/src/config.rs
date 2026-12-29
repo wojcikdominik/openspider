@@ -22,6 +22,7 @@ mod json;
 mod migrate;
 mod prepared;
 mod schema;
+mod section_defaults;
 mod set;
 mod trap_guard;
 mod v2;
@@ -97,6 +98,7 @@ pub struct CrawlConfig {
     /// Schwellen für Page Titles.
     pub title: TextLimits,
     /// Schwellen für Meta Descriptions.
+    #[serde(deserialize_with = "section_defaults::meta_description")]
     pub meta_description: TextLimits,
     /// Schwelle für URLs.
     pub url: UrlLimits,
@@ -242,8 +244,7 @@ impl CrawlConfig {
     /// im Speicher eine Konfiguration der aktuellen Version: die neuen Abschnitte tragen ihre Standardwerte
     /// (`LoadedConfig::migrated_from` meldet das beim Laden mit [`CrawlConfig::load_str`]).
     pub fn from_toml_str(s: &str) -> Result<Self, ModelError> {
-        let mut config: CrawlConfig =
-            toml::from_str(s).map_err(|e| ModelError::Config(e.to_string()))?;
+        let (_, mut config) = io::parse(s)?;
         if (1..CONFIG_SCHEMA_VERSION).contains(&config.schema_version) {
             config.schema_version = CONFIG_SCHEMA_VERSION;
         }
@@ -251,9 +252,19 @@ impl CrawlConfig {
     }
 
     /// Schreibt alle Werte (Reihenfolge = Felddeklaration, daher stabil). Nicht gesetzte optionale Werte
-    /// (`None`) erscheinen nicht; beim Laden ergeben sie wieder `None`.
+    /// (`None`) erscheinen nicht; beim Laden ergeben sie wieder `None`. Ausnahme: `serp.mobile` und `serp.tablet` haben
+    /// eigene Standardgrenzen, dort steht statt der Kopplung (`None`) die wirksame Grenze (ONPAGE-194).
     pub fn to_toml_string(&self) -> Result<String, ModelError> {
-        toml::to_string_pretty(self).map_err(|e| ModelError::Config(e.to_string()))
+        let mut written = self.clone();
+        // Der Wertebereich von `serp.*_max_px`; die allgemeinen Grenzen haben keinen.
+        let limit = |px: u32| Some(px.clamp(1, 4000));
+        for device in [&mut written.serp.mobile, &mut written.serp.tablet] {
+            device.title_max_px = device.title_max_px.or(limit(self.title.max_px));
+            device.description_max_px = device
+                .description_max_px
+                .or(limit(self.meta_description.max_px));
+        }
+        toml::to_string_pretty(&written).map_err(|e| ModelError::Config(e.to_string()))
     }
 }
 
@@ -330,16 +341,20 @@ pub struct SpiderConfig {
     /// Canonicals.
     pub canonicals: StoreCrawl,
     /// hreflang.
+    #[serde(deserialize_with = "section_defaults::hreflang")]
     pub hreflang: StoreCrawl,
     /// Paginierung.
+    #[serde(deserialize_with = "section_defaults::pagination")]
     pub pagination: StoreCrawl,
     /// Meta Refresh.
     pub meta_refresh: StoreCrawl,
     /// Iframes.
     pub iframes: StoreCrawl,
     /// AMP.
+    #[serde(deserialize_with = "section_defaults::amp")]
     pub amp: StoreCrawl,
     /// Mobile Alternate.
+    #[serde(deserialize_with = "section_defaults::mobile_alternate")]
     pub mobile_alternate: StoreCrawl,
     /// Interne nofollow-Links folgen.
     pub follow_internal_nofollow: bool,
