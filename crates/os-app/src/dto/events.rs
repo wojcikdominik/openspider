@@ -152,6 +152,16 @@ pub struct CrawlStatus {
     #[ts(optional = nullable)]
     pub finishing: Option<bool>,
 
+    /// CRAWL-149: hosts that do not answer and are paused; missing when there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub paused_hosts: Option<Vec<super::PausedHostDto>>,
+
+    /// CRAWL-149: the whole crawl waits for unresponsive hosts („Pausiert – keine Antwort“); `phase` stays `running`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub waiting_for_hosts: Option<bool>,
+
     /// Start-URL des Crawls (Spider-Modus) aus den Metadaten der Crawl-Datei; die Kopfleiste zeigt sie nach dem
     /// Öffnen eines gespeicherten Crawls (UI-003, B3-UI). Im Listen- und SERP-Modus nicht gesetzt.
     #[serde(default, skip_serializing_if = "Option::is_none")]

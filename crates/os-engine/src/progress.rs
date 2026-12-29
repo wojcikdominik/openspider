@@ -46,6 +46,8 @@ pub struct ProgressTracker {
     finished_at: Option<Duration>,
     /// Alle Abrufe sind fertig, nur der Abschluss wird noch geschrieben (bis [`finish`](Self::finish)).
     finishing: bool,
+    /// Alle Hosts mit offener Warteschlange pausieren (CRAWL-149).
+    waiting_for_hosts: bool,
     /// Laufzeit vor dem aktuellen Lauf (Fortsetzen): Pausen eingeschlossen, die Wartezeit bis zum Fortsetzen
     /// gehört zu `paused_total`.
     elapsed_before: Duration,
@@ -70,6 +72,7 @@ impl ProgressTracker {
             limit,
             finished_at: None,
             finishing: false,
+            waiting_for_hosts: false,
             elapsed_before: Duration::ZERO,
             resource_file: None,
             large_crawl_noted: false,
@@ -138,6 +141,18 @@ impl ProgressTracker {
         }
     }
 
+    /// Der ganze Crawl wartet auf nicht antwortende Hosts (CRAWL-149): Die Zeit zählt als Pause, der Lauf bleibt aktiv.
+    pub fn wait_for_hosts(&mut self, now: Duration) {
+        self.paused_since.get_or_insert(now);
+        self.waiting_for_hosts = true;
+    }
+
+    /// Ende von [`wait_for_hosts`](Self::wait_for_hosts).
+    pub fn hosts_answer(&mut self, now: Duration) {
+        self.waiting_for_hosts = false;
+        self.resume(now);
+    }
+
     /// Der letzte Abruf ist fertig, ab jetzt wird nur noch der Abschluss geschrieben (nicht beim Pausieren).
     pub fn begin_finishing(&mut self) {
         self.finishing = true;
@@ -148,6 +163,7 @@ impl ProgressTracker {
         if let Some(since) = self.paused_since.take() {
             self.paused_total += now.saturating_sub(since);
         }
+        self.waiting_for_hosts = false;
         self.state = state;
         self.end_reason = reason;
         self.finished_at = Some(now);
@@ -242,6 +258,8 @@ impl ProgressTracker {
             memory_used_bytes: Some(memory.used()),
             memory_limit_bytes: Some(memory.limit()),
             finishing: self.finishing,
+            paused_hosts: Vec::new(),
+            waiting_for_hosts: self.waiting_for_hosts,
         }
     }
 

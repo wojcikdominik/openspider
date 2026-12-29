@@ -384,6 +384,7 @@ async fn crawl(profile: &Path) -> (Env, Run, Vec<(String, String)>) {
     assert_eq!(run.code, 0, "{}", run.dump());
     let exports = file_names(&env.out())
         .into_iter()
+        .filter(|name| name.ends_with(".csv"))
         .map(|name| {
             let rows = read_csv(&env.out().join(&name));
             (name, golden_text(&rows, &[&base]))

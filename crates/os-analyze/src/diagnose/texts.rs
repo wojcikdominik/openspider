@@ -108,7 +108,10 @@ mod tests {
     // spec: AGENT-022
     #[test]
     fn every_code_has_texts_in_both_languages_and_only_real_setting_keys() {
-        let cfg = serde_json::to_value(os_model::CrawlConfig::default()).unwrap();
+        // Leere Regeln „Nicht verfolgen“ stehen nicht im geschriebenen Profil; eine genügt, damit der Schlüssel erscheint.
+        let rule = "[[link_positions.exclude]]\nname = \"Footer\"\npositions = [\"Footer\"]\n";
+        let loaded = os_model::CrawlConfig::load_str(rule).unwrap();
+        let cfg = serde_json::to_value(loaded.config).unwrap();
         assert_eq!(all().codes.len(), Code::ALL.len());
         for c in Code::ALL {
             let texts = code(*c);

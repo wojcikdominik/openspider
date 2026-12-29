@@ -12,7 +12,7 @@ use std::time::Duration;
 use os_analyze::analysis::persist::{self, RunState};
 use os_analyze::analysis::{ensure_analysis, trigger};
 use os_analyze::views::ViewQuery;
-use os_engine::control::Listener;
+use os_engine::control::{Accepted, Listener};
 use os_engine::types::{CrawlRequest, CrawlSource, CrawlSummary, EngineDeps, FinishedHook};
 use os_engine::{disk_guard, resume_crawl, start_crawl, CrawlHandle, EngineError};
 use os_export::catalog::bulk_issues;
@@ -156,7 +156,7 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
     let crawled = match (&plan.source, plan.resume) {
         (Source::Load { path }, false) => open_only(path, rep)?,
         _ => {
-            let result = crawl_phase(plan, rep, signals).await?;
+            let result = Box::pin(crawl_phase(plan, rep, signals)).await?;
             match result {
                 CrawlEnd::Done(c) => c,
                 CrawlEnd::Interrupted { id } => {
@@ -644,7 +644,7 @@ async fn crawl_phase(
             drop(file);
             let config = plan.resume_config.clone();
             let (handle, fetcher) =
-                resume_run(plan, path, config, stored, hook.clone(), rep).await?;
+                Box::pin(resume_run(plan, path, config, stored, hook.clone(), rep)).await?;
             (handle, path.clone(), meta.crawl_id, fetcher)
         }
         Source::Spider { .. } | Source::List { .. } => {
@@ -677,7 +677,7 @@ async fn crawl_phase(
                 project: plan.project.clone(),
                 name: plan.name.clone(),
             };
-            let handle = start_crawl(fetcher.clone(), request, deps)
+            let handle = Box::pin(start_crawl(fetcher.clone(), request, deps))
                 .await
                 .map_err(|e| engine_error(e, false))?;
             (handle, path, id, fetcher)
@@ -694,11 +694,15 @@ async fn crawl_phase(
     };
     let json_errors = rep.json();
     rep.run_started(id);
-    let (requests, mut wanted) = tokio::sync::mpsc::unbounded_channel();
-    // „Fortsetzen“, das noch während des Anhaltens ankam.
-    let mut resume_early = false;
-    let listener = Listener::start(&path, id, clock.clone(), move |request| {
-        let _ = requests.send(request);
+    let (requests, wanted) = tokio::sync::mpsc::unbounded_channel();
+    let mut remote = Remote {
+        wanted,
+        clock: clock.clone(),
+        pause_began: None,
+        resume_early: false,
+    };
+    let listener = Listener::start(&path, id, clock.clone(), move |accepted| {
+        let _ = requests.send(accepted);
     })
     .map_err(|e| {
         rep.info(format!(
@@ -709,17 +713,9 @@ async fn crawl_phase(
     let mut start_denial = None;
     // OUT-286: Nach einer angeforderten Pause wartet der Prozess und crawlt auf Anforderung weiter.
     let summary = loop {
-        let summary = monitor(
-            handle,
-            signals,
-            rep,
-            &path,
-            json_errors,
-            &mut wanted,
-            &mut resume_early,
-        )
-        .await
-        .map_err(|e| engine_error(e, plan.resume))?;
+        let summary = monitor(handle, signals, rep, &path, json_errors, &mut remote)
+            .await
+            .map_err(|e| engine_error(e, plan.resume))?;
         start_denial = start_denial.or_else(|| fetcher.watched_denial());
         if summary.state != CrawlState::Paused
             || signals.is_interrupted()
@@ -731,19 +727,13 @@ async fn crawl_phase(
         rep.info(format!(
             "Pausiert (ID {id}) – der Prozess wartet auf „Fortsetzen“"
         ));
-        let end = if std::mem::take(&mut resume_early) {
+        let end = if std::mem::take(&mut remote.resume_early) {
             PauseEnd::Resume
         } else {
-            wait_for_resume(
-                &mut wanted,
-                listener.as_ref(),
-                signals,
-                &*clock,
-                plan.max_pause,
-            )
-            .await
+            wait_for_resume(&mut remote, listener.as_ref(), signals, plan.max_pause).await
         };
         rep.unpaused(clock.monotonic());
+        remote.pause_began = None;
         let message = match end {
             PauseEnd::Resume => {
                 rep.info(format!("Fortgesetzt (ID {id})"));
@@ -751,7 +741,7 @@ async fn crawl_phase(
                     .and_then(|file| file.config())
                     .map_err(store_err)?;
                 (handle, fetcher) =
-                    resume_run(plan, &path, None, stored, hook.clone(), rep).await?;
+                    Box::pin(resume_run(plan, &path, None, stored, hook.clone(), rep)).await?;
                 continue;
             }
             PauseEnd::Interrupted => return Ok(CrawlEnd::Interrupted { id }),
@@ -833,6 +823,16 @@ async fn resume_run(
     Ok((handle, fetcher))
 }
 
+/// Anforderungen anderer Prozesse an diesen Lauf (OUT-286).
+struct Remote {
+    wanted: UnboundedReceiver<Accepted>,
+    clock: Arc<dyn Clock>,
+    /// Beginn der laufenden Pause; davon zählt die Höchstdauer.
+    pause_began: Option<Timestamp>,
+    /// „Fortsetzen“, das noch während des Anhaltens ankam.
+    resume_early: bool,
+}
+
 /// Womit das Warten auf das Fortsetzen endet.
 #[derive(Debug, PartialEq, Eq)]
 enum PauseEnd {
@@ -845,13 +845,18 @@ enum PauseEnd {
 
 /// Wartet auf „Fortsetzen“, ein Signal oder das Ende der Höchstdauer (`None` = unbegrenzt).
 async fn wait_for_resume(
-    wanted: &mut UnboundedReceiver<Request>,
+    remote: &mut Remote,
     listener: Option<&Listener>,
     signals: &Signals,
-    clock: &dyn Clock,
     max_pause: Option<Duration>,
 ) -> PauseEnd {
-    let began = clock.now().unix_millis();
+    let Remote {
+        wanted,
+        clock,
+        pause_began,
+        ..
+    } = remote;
+    let began = pause_began.unwrap_or_else(|| clock.now()).unix_millis();
     let mut first = signals.first_signal();
     let mut tick = interval_at(Instant::now(), os_store::control::POLL_INTERVAL);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -861,7 +866,7 @@ async fn wait_for_resume(
         }
         tokio::select! {
             _ = first.changed(), if !signals.is_interrupted() => {}
-            request = wanted.recv() => match request {
+            accepted = wanted.recv() => match accepted.map(|a| a.request) {
                 Some(Request::Resume) => return PauseEnd::Resume,
                 // Schon pausiert; die Anforderung ist damit erfüllt.
                 Some(Request::Pause) => {}
@@ -919,8 +924,7 @@ async fn monitor(
     rep: &Reporter,
     path: &Path,
     count_errors: bool,
-    wanted: &mut UnboundedReceiver<Request>,
-    resume_early: &mut bool,
+    remote: &mut Remote,
 ) -> Result<CrawlSummary, EngineError> {
     let mut progress = handle.watch();
     let mut first = signals.first_signal();
@@ -949,10 +953,15 @@ async fn monitor(
                 }
                 // OUT-286: Nach dem Ende der Abrufe zählt eine Pause nicht mehr. „Paused“ steht in der Datei, kurz bevor die
                 // Engine das Ende meldet; ein „Fortsetzen“ aus dieser Zeit gilt für den Wartenden.
-                Some(request) = wanted.recv(), if !paused_by_signal => {
-                    match request {
-                        Request::Pause => handle.pause_and_wait(),
-                        Request::Resume => *resume_early = !handle.resume_request(),
+                Some(accepted) = remote.wanted.recv(), if !paused_by_signal => {
+                    match accepted.request {
+                        Request::Pause => {
+                            // Beginn ist die Annahme, vor Quittung und Anhalten: Springt die Uhr danach, zählt das zur Pause.
+                            rep.pausing(accepted.monotonic);
+                            remote.pause_began.get_or_insert(accepted.at);
+                            handle.pause_and_wait();
+                        }
+                        Request::Resume => remote.resume_early = !handle.resume_request(),
                     }
                 }
                 _ = tick.tick() => {
@@ -971,6 +980,11 @@ async fn monitor(
                 }
             }
         }
+    }
+    if progress.borrow().state != CrawlState::Paused {
+        // Die Pause kam zu spät, der Crawl ist zu Ende: Die restlichen Schritte zählen wieder zur Laufzeit.
+        rep.unpaused(remote.clock.monotonic());
+        remote.pause_began = None;
     }
     report_notices(&handle, rep);
     rep.snapshot(
@@ -1002,11 +1016,13 @@ async fn monitor(
     }
 }
 
-/// Meldungen der laufenden Engine, die auf der Kommandozeile erscheinen: verworfene Sitemap-Angaben (CRAWL-148).
+/// Meldungen der laufenden Engine, die auf der Kommandozeile erscheinen: verworfene Sitemap-Angaben (CRAWL-148)
+/// und Host-Pausen (CRAWL-149).
 fn report_notices(handle: &CrawlHandle, rep: &Reporter) {
     use os_engine::host_pace::NetworkNotice as N;
     for notice in handle.take_network_notices() {
         match notice {
+            N::HostPause(event) => rep.info(event.message()),
             N::SitemapEntryRejected(rejected) => rep.warn(rejected.message()),
             N::CrawlDelayCapped { .. } | N::Throttled { .. } | N::ThrottleCleared { .. } => {}
         }
@@ -2207,4 +2223,34 @@ fn labeled_writer_options(
     let mut opts = os_export::pipeline::writer_options(cfg);
     opts.header_labels = labels.clone();
     opts
+}
+
+#[cfg(test)]
+mod future_size_tests {
+    use super::*;
+
+    fn future_size<A, F: std::future::Future>(_: impl FnOnce(A) -> F) -> usize {
+        std::mem::size_of::<F>()
+    }
+
+    // Diese Futures leben im Stack des Aufrufers; Start und Fortsetzen des Crawls liegen deshalb auf dem Heap (zuvor
+    // 33 KiB je Crawl-Phase und 82 KiB je geplantem Lauf, aarch64 debug).
+    // spec: OUT-161
+    #[test]
+    fn run_futures_have_bounded_size() {
+        type Args = (&'static Plan, &'static Arc<Reporter>, &'static Signals);
+        type Task = (
+            &'static crate::run_task::RunCtx,
+            &'static dyn crate::run_task::TaskHooks,
+            Signals,
+            Arc<Reporter>,
+        );
+        let crawl = future_size(|(p, r, s): Args| crawl_phase(p, r, s));
+        let whole = future_size(|(p, r, s): Args| run(p, r, s));
+        let task = future_size(|(c, h, s, r): Task| crate::run_task::run_in(c, "", h, s, r));
+        eprintln!("crawl_phase {crawl}, run {whole}, run_in {task} bytes");
+        assert!(crawl <= 8 * 1024, "crawl_phase: {crawl} bytes");
+        assert!(whole <= 16 * 1024, "run: {whole} bytes");
+        assert!(task <= 32 * 1024, "run_in: {task} bytes");
+    }
 }

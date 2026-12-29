@@ -98,6 +98,7 @@ pub fn collect_notices(app: &App, parts: &mut crate::events::TickParts) {
 fn network_notice(notice: os_engine::host_pace::NetworkNotice) -> crate::dto::Notice {
     use crate::dto::NoticeLevel::{Info, Warning};
     use os_engine::host_pace::NetworkNotice;
+    use os_engine::host_pause::HostEventKind;
     let host_arg = |host: String| vec![("host", host.into())];
     let (level, code, args): (_, _, Vec<(&str, serde_json::Value)>) = match notice {
         NetworkNotice::CrawlDelayCapped { host } => (
@@ -110,6 +111,20 @@ fn network_notice(notice: os_engine::host_pace::NetworkNotice) -> crate::dto::No
         ),
         NetworkNotice::Throttled { host } => (Warning, "crawl-throttled", host_arg(host)),
         NetworkNotice::ThrottleCleared { host } => (Info, "crawl-throttle-cleared", host_arg(host)),
+        // CRAWL-149: Die Oberfläche zeigt den Stand aus `CrawlStatus::paused_hosts`; die Meldung ist nur für das Protokoll.
+        NetworkNotice::HostPause(event) => (
+            Info,
+            match event.kind {
+                HostEventKind::Paused => "crawl-host-paused",
+                HostEventKind::Resumed => "crawl-host-resumed",
+                HostEventKind::Abandoned => "crawl-host-abandoned",
+            },
+            vec![
+                ("host", event.host.into()),
+                ("seconds", event.duration.as_secs().into()),
+                ("urls", event.urls.into()),
+            ],
+        ),
         // CRAWL-148: verworfener Eintrag aus „Diese Sitemaps crawlen“
         NetworkNotice::SitemapEntryRejected(rejected) => (
             Warning,
