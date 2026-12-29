@@ -9,12 +9,14 @@ use super::{
 };
 use chromiumoxide::{
     cdp::{
-        browser_protocol::page::{
-            AddScriptToEvaluateOnNewDocumentParams, CreateIsolatedWorldParams,
+        browser_protocol::{
+            page::{AddScriptToEvaluateOnNewDocumentParams, CreateIsolatedWorldParams},
+            target::{CreateBrowserContextParams, CreateTargetParams},
         },
         js_protocol::runtime::{EvaluateParams, ExecutionContextId},
     },
-    Page,
+    page::ScreenshotParams,
+    Browser, Page,
 };
 use std::time::Duration;
 use tokio::time::Instant;
@@ -100,6 +102,54 @@ const OBSERVER: &str = r"(() => {
   })();
   return state();
 })()";
+
+/// Grenze für [`warm_up`]; danach rendert die erste Seite ohne Anlauf.
+const WARM_UP_LIMIT: Duration = Duration::from_secs(10);
+
+/// Zeichnet nach dem Browserstart eine kleine Seite mit Text in einem eigenen Kontext und verwirft sie. Das erste
+/// Zeichnen lädt Schriften und Grafik; unter Windows blockierte es den Hauptthread der ersten Website-Seite direkt nach
+/// `load` für rund 200 ms und länger (Messung vom 29.12.2026). Das ist Arbeit des Browsers, nicht der Seite, und soll
+/// ihr Ruhefenster nicht verlängern. Die Seite ist leer (`about:blank`) und löst keine Anfrage aus; ein Fehler bleibt
+/// ohne Folgen.
+pub(super) async fn warm_up(browser: &Browser) {
+    let Ok(context) = browser
+        .create_browser_context(
+            CreateBrowserContextParams::builder()
+                .dispose_on_detach(true)
+                .build(),
+        )
+        .await
+    else {
+        return;
+    };
+    let draw = async {
+        let target = CreateTargetParams::builder()
+            .url("about:blank")
+            .browser_context_id(context.clone())
+            .build()
+            .map_err(protocol)?;
+        let page = browser.new_page(target).await.map_err(protocol)?;
+        page.evaluate(WARM_UP_PAGE).await.map_err(protocol)?;
+        // Ein Bild erzwingt Layout und Zeichnen auch in einem Tab im Hintergrund.
+        page.screenshot(ScreenshotParams::builder().build())
+            .await
+            .map_err(protocol)?;
+        Ok::<_, RenderError>(())
+    };
+    match tokio::time::timeout(WARM_UP_LIMIT, draw).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::debug!(%error, "browser warm-up failed"),
+        Err(_) => tracing::debug!("browser warm-up timed out"),
+    }
+    let _ = tokio::time::timeout(
+        Duration::from_secs(5),
+        super::intercept::dispose_context(browser.websocket_address(), context, None),
+    )
+    .await;
+}
+
+const WARM_UP_PAGE: &str = r#"document.body.innerHTML = '<h1>Aa</h1><p>Aa <b>Bb</b> <i>Cc</i></p>' +
+  '<p style="font-family:sans-serif">Aa</p><pre>Aa</pre><button>Aa</button><input value="Aa">'"#;
 
 /// Setzt den Beobachter in jedes neue Dokument ein, bevor dessen Skripte laufen. So zählt er ab Dokumentbeginn, und die
 /// Zeit bis zur ersten Abfrage nach `load` verlängert das Warten nicht.

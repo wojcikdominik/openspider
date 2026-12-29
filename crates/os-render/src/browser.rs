@@ -14,7 +14,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::sync::{RwLock, Semaphore};
+use tokio::sync::{OnceCell, RwLock, Semaphore};
 
 #[derive(Debug)]
 pub struct Renderer {
@@ -46,6 +46,8 @@ struct Session {
     pages: Arc<AtomicU64>,
     retired: Arc<AtomicBool>,
     memory_monitor: Option<tokio::task::JoinHandle<()>>,
+    /// Anlauf vor der ersten Seite mit „Netzwerkruhe“ (CRAWL-150), einmal je Browserstart.
+    warm: OnceCell<()>,
     _profile: Profile,
 }
 impl Drop for Session {
@@ -232,6 +234,7 @@ async fn start(opts: &LaunchOpts) -> Result<Session, RenderError> {
         pages,
         retired,
         memory_monitor,
+        warm: OnceCell::new(),
         _profile: profile,
     };
     session
@@ -322,6 +325,12 @@ impl Renderer {
                 }
             };
             let session = guard.as_ref().expect("active session");
+            if opts.idle.is_some() {
+                session
+                    .warm
+                    .get_or_init(|| super::quiet::warm_up(&session.browser))
+                    .await;
+            }
             #[cfg(test)]
             let targets = self.targets.lock().expect("targets").clone();
             #[cfg(test)]
@@ -482,6 +491,50 @@ pub(super) mod tests {
                 true
             })
         }
+    }
+
+    /// Ob der Anlauf lief, und wie viele Tabs offen sind.
+    async fn warm_and_tabs(renderer: &Renderer) -> (bool, usize) {
+        use chromiumoxide::cdp::browser_protocol::target::GetTargetsParams;
+        let guard = renderer.session.read().await;
+        let session = guard.as_ref().unwrap();
+        let targets = session.browser.execute(GetTargetsParams::default()).await;
+        let targets = targets.unwrap().result.target_infos;
+        let tabs = targets.iter().filter(|t| t.r#type == "page").count();
+        (session.warm.initialized(), tabs)
+    }
+
+    // Der Anlauf läuft nur für die Netzwerkruhe, einmal je Browserstart, und hinterlässt keinen Tab.
+    // spec: CRAWL-150
+    #[tokio::test]
+    async fn requires_chromium_only_network_idle_warms_the_browser_up() {
+        let _chromium = CHROMIUM.lock().await;
+        let site = os_testsite::TestSite::start("render-r01").await.unwrap();
+        let renderer = Renderer::launch(LaunchOpts::default())
+            .await
+            .expect("requires_chromium");
+        let fixed = RenderOpts {
+            ajax_timeout_ms: 100,
+            screenshots: false,
+            ..RenderOpts::default()
+        };
+        let url = site.url("/static.html");
+        renderer.render(&url, &fixed).await.unwrap();
+        let (warm, tabs) = warm_and_tabs(&renderer).await;
+        assert!(!warm);
+        let idle = RenderOpts {
+            idle: Some(crate::api::IdleOpts {
+                window_ms: 100,
+                max_ms: 10_000,
+                ignore_open_ms: 2_000,
+            }),
+            ..fixed
+        };
+        for _ in 0..2 {
+            renderer.render(&url, &idle).await.unwrap();
+            assert_eq!(warm_and_tabs(&renderer).await, (true, tabs));
+        }
+        renderer.close().await;
     }
 
     async fn watch_target(target: page::TestTarget) -> TargetWatch {
