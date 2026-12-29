@@ -113,12 +113,16 @@ unsafe extern "C" fn progress(data: *mut c_void) -> c_int {
     c_int::from(Instant::now() >= policy.deadline)
 }
 
-fn err(e: impl std::fmt::Display) -> String {
-    let diagnostic = e.to_string();
+fn shorten(diagnostic: &str) -> String {
     let mut short = diagnostic.chars().take(2048).collect::<String>();
     if diagnostic.chars().count() > 2048 {
         short.push_str(" [diagnostic truncated]");
     }
+    short
+}
+
+fn err(e: impl std::fmt::Display) -> String {
+    let short = shorten(&e.to_string());
     format!("SQL sandbox: {short}; time, memory or result limit may have been exceeded. Use a smaller query.")
 }
 
@@ -227,6 +231,8 @@ enum Failure {
     /// Forbidden by the sandbox rules.
     Denied(String),
     Sqlite(rusqlite::Error),
+    /// SQLite stopped while the statement of the caller ran.
+    Execution(rusqlite::Error),
     Timeout,
     Other(String),
 }
@@ -239,13 +245,127 @@ impl From<rusqlite::Error> for Failure {
 
 impl Failure {
     /// Wording of the MCP tool (AGENT-014).
-    fn agent_message(self) -> String {
-        match self {
+    fn agent_error(self) -> AgentQueryError {
+        AgentQueryError::Refused(match self {
             Self::Denied(reason) => err(format!("not authorized: {reason}")),
             Self::Sqlite(e) => err(e),
+            Self::Execution(e) => return execution_error(&e),
             Self::Timeout => err("time limit exceeded"),
             Self::Other(message) => err(message),
+        })
+    }
+
+    fn agent_message(self) -> String {
+        self.agent_error().to_string()
+    }
+}
+
+/// Why a query of the MCP tool failed (AGENT-014), split by where the text comes from (AGENT-004).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentQueryError {
+    /// The query was not accepted (syntax, unknown table or column, sandbox rules) or reached a limit of the sandbox.
+    /// The text comes from the query and from the program, never from the pages.
+    Refused(String),
+    /// SQLite stopped while the query ran. `message` can quote values of the crawl (`bad JSON path: '<title>'`).
+    Execution {
+        /// Name of the SQLite result code, e.g. `SQLITE_ERROR`.
+        code: String,
+        message: String,
+    },
+}
+
+impl std::fmt::Display for AgentQueryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(message) => f.write_str(message),
+            Self::Execution { message, .. } => f.write_str(&err(message)),
         }
+    }
+}
+
+impl std::error::Error for AgentQueryError {}
+
+impl From<String> for AgentQueryError {
+    fn from(message: String) -> Self {
+        Self::Refused(message)
+    }
+}
+
+impl AgentQueryError {
+    /// Answer of the worker; the two kinds have different keys.
+    fn to_json(&self) -> Value {
+        match self {
+            Self::Refused(message) => json!({ "error": message }),
+            Self::Execution { code, message } => {
+                json!({"execution_error": {"code": code, "message": message}})
+            }
+        }
+    }
+
+    fn from_json(response: &Value) -> Option<Self> {
+        if let Some(failed) = response.get("execution_error") {
+            let text = |key: &str| failed[key].as_str().unwrap_or("unknown").to_owned();
+            return Some(Self::Execution {
+                code: text("code"),
+                message: text("message"),
+            });
+        }
+        response["error"]
+            .as_str()
+            .map(|message| Self::Refused(message.to_owned()))
+    }
+}
+
+/// Sorts an error of the running statement. The limits of the sandbox keep their text, but as a fixed one: the message of
+/// SQLite is not repeated.
+fn execution_error(e: &rusqlite::Error) -> AgentQueryError {
+    let (extended, message) = match e {
+        rusqlite::Error::SqliteFailure(error, message) => (
+            error.extended_code,
+            message.clone().unwrap_or_else(|| error.to_string()),
+        ),
+        other => (ffi::SQLITE_ERROR, other.to_string()),
+    };
+    let limit = match extended & 0xff {
+        _ if extended == ffi::SQLITE_IOERR_NOMEM => Some("out of memory"),
+        ffi::SQLITE_NOMEM => Some("out of memory"),
+        ffi::SQLITE_INTERRUPT => Some("interrupted"),
+        ffi::SQLITE_TOOBIG => Some("string or blob too big"),
+        ffi::SQLITE_AUTH => Some("not authorized"),
+        ffi::SQLITE_READONLY => Some("attempt to write a readonly database"),
+        _ => None,
+    };
+    match limit {
+        Some(text) => AgentQueryError::Refused(err(text)),
+        None => AgentQueryError::Execution {
+            code: code_name(extended).to_owned(),
+            message: shorten(&message),
+        },
+    }
+}
+
+/// Name of the primary result code.
+fn code_name(extended: c_int) -> &'static str {
+    match extended & 0xff {
+        ffi::SQLITE_ERROR => "SQLITE_ERROR",
+        ffi::SQLITE_INTERNAL => "SQLITE_INTERNAL",
+        ffi::SQLITE_PERM => "SQLITE_PERM",
+        ffi::SQLITE_ABORT => "SQLITE_ABORT",
+        ffi::SQLITE_BUSY => "SQLITE_BUSY",
+        ffi::SQLITE_LOCKED => "SQLITE_LOCKED",
+        ffi::SQLITE_IOERR => "SQLITE_IOERR",
+        ffi::SQLITE_CORRUPT => "SQLITE_CORRUPT",
+        ffi::SQLITE_NOTFOUND => "SQLITE_NOTFOUND",
+        ffi::SQLITE_FULL => "SQLITE_FULL",
+        ffi::SQLITE_CANTOPEN => "SQLITE_CANTOPEN",
+        ffi::SQLITE_PROTOCOL => "SQLITE_PROTOCOL",
+        ffi::SQLITE_SCHEMA => "SQLITE_SCHEMA",
+        ffi::SQLITE_CONSTRAINT => "SQLITE_CONSTRAINT",
+        ffi::SQLITE_MISMATCH => "SQLITE_MISMATCH",
+        ffi::SQLITE_MISUSE => "SQLITE_MISUSE",
+        ffi::SQLITE_RANGE => "SQLITE_RANGE",
+        ffi::SQLITE_NOTADB => "SQLITE_NOTADB",
+        _ => "SQLITE_UNKNOWN",
     }
 }
 
@@ -361,10 +481,10 @@ fn evaluate(
     sql: &str,
     options: &Value,
     issues: Option<IssueSource>,
-) -> Result<Value, String> {
+) -> Result<Value, AgentQueryError> {
     let limit = options["limit"].as_u64().unwrap_or(50);
     if !(1..=500).contains(&limit) {
-        return Err(err("limit must be 1..500"));
+        return Err(err("limit must be 1..500").into());
     }
     let offset = options["offset"].as_u64().unwrap_or(0);
     let millis = options["timeout_ms"]
@@ -384,7 +504,7 @@ fn evaluate(
                 })
                 .collect::<Result<HashSet<_>, _>>()?,
         ),
-        _ => return Err(err("allowed_views must be an array")),
+        _ => return Err(err("allowed_views must be an array").into()),
     };
     let setup = Setup {
         views,
@@ -417,7 +537,7 @@ fn evaluate(
             return Err(limit_error("column names exceed the result limit"));
         }
         let mut more = false;
-        while let Some(row) = rows.next()? {
+        while let Some(row) = rows.next().map_err(Failure::Execution)? {
             if total >= offset && output.len() < limit as usize && !more {
                 let mut cells = Vec::with_capacity(columns.len());
                 let mut row_chars = 0usize;
@@ -469,7 +589,7 @@ fn evaluate(
             json!({"columns":columns,"rows":output,"total":total,"next_offset":(next < total).then_some(next)}),
         )
     })
-    .map_err(Failure::agent_message)
+    .map_err(Failure::agent_error)
 }
 
 /// Generate a schema description from every actual table/view and column, without executing user SQL. It includes the
@@ -527,12 +647,24 @@ pub fn index_names(path: &Path) -> Result<Vec<String>, String> {
 /// Run the sandbox in a separate executable. Options: limit (1..500), offset, timeout_ms (<=10s),
 /// heap_bytes (<=256MiB), ai_views (the views of the AI answers exist), and optional allowed_views (q_ allowlist). The AI-102 configuration has its own entry,
 /// [`query_ai`], over the same worker and the same sandbox.
+///
+/// The error is one text for people and may quote page content; whoever hands it to an agent uses [`query_agent`].
 pub fn query_isolated(
     command: &mut Command,
     path: &Path,
     sql: &str,
     options: &Value,
 ) -> Result<Value, String> {
+    query_agent(command, path, sql, options).map_err(|e| e.to_string())
+}
+
+/// Like [`query_isolated`]; the error tells whether its text can carry content of the crawl (AGENT-004).
+pub fn query_agent(
+    command: &mut Command,
+    path: &Path,
+    sql: &str,
+    options: &Value,
+) -> Result<Value, AgentQueryError> {
     let timeout = Duration::from_millis(
         options["timeout_ms"]
             .as_u64()
@@ -551,10 +683,9 @@ pub fn query_isolated(
         WorkerFailure::Crashed => err("worker failed (memory limit)"),
         WorkerFailure::Io(message) => err(message),
     })?;
-    if let Some(message) = response["error"].as_str() {
-        Err(message.to_owned())
-    } else {
-        Ok(response["result"].clone())
+    match AgentQueryError::from_json(&response) {
+        Some(error) => Err(error),
+        None => Ok(response["result"].clone()),
     }
 }
 
@@ -650,7 +781,7 @@ pub fn worker_main(issues: Option<IssueSource>) -> Result<(), String> {
         .take(2_000_000)
         .read_to_end(&mut body)
         .map_err(err)?;
-    let response = (|| {
+    let response = (|| -> Result<Value, AgentQueryError> {
         let request: Value = serde_json::from_slice(&body).map_err(err)?;
         let path = request["path"]
             .as_str()
@@ -673,7 +804,7 @@ pub fn worker_main(issues: Option<IssueSource>) -> Result<(), String> {
     })();
     let response = match response {
         Ok(response) => response,
-        Err(error) => json!({"error":error}),
+        Err(error) => error.to_json(),
     };
     stdout
         .write_all(response.to_string().as_bytes())
@@ -686,7 +817,7 @@ mod ai_tests;
 mod tests {
     use super::*;
     fn evaluate(path: &Path, sql: &str, options: &Value) -> Result<Value, String> {
-        super::evaluate(path, sql, options, None)
+        super::evaluate(path, sql, options, None).map_err(|e| e.to_string())
     }
     fn fixture() -> (tempfile::TempDir, std::path::PathBuf) {
         let dir = tempfile::tempdir().unwrap();
@@ -836,6 +967,60 @@ mod tests {
             &allow,
         )
         .unwrap();
+    }
+    // spec: AGENT-004
+    // spec: AGENT-014
+    #[test]
+    fn errors_tell_whether_the_query_was_refused_or_failed_while_running() {
+        let (_dir, path) = fixture();
+        let run = |sql: &str, options: Value| {
+            let error = super::evaluate(&path, sql, &options, None).unwrap_err();
+            // Der Weg über den Hilfsprozess erhält die Art.
+            assert_eq!(
+                AgentQueryError::from_json(&error.to_json()),
+                Some(error.clone())
+            );
+            error
+        };
+        for sql in [
+            "SELECT",
+            "SELECT nope FROM urls",
+            "SELECT * FROM nope",
+            "SELECT 1; SELECT 2",
+            "DELETE FROM urls",
+        ] {
+            let error = run(sql, json!({}));
+            assert!(
+                matches!(error, AgentQueryError::Refused(_)),
+                "{sql}: {error:?}"
+            );
+        }
+        let error = run("SELECT json_extract('{}', address) FROM q_urls", json!({}));
+        let AgentQueryError::Execution { code, message } = &error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(code, "SQLITE_ERROR");
+        assert!(message.contains("https://example.test/"), "{message}");
+        // Die eigenen Grenzen behalten ihren Text.
+        let joins = vec!["urls"; 20].join(" CROSS JOIN ");
+        for (sql, options, text) in [
+            (
+                format!("SELECT count(*) FROM {joins}"),
+                json!({"timeout_ms":2}),
+                "interrupted",
+            ),
+            (
+                "SELECT hex(zeroblob(200000))".to_owned(),
+                json!({}),
+                "cell exceeds the result limit",
+            ),
+        ] {
+            let error = run(&sql, options);
+            assert!(
+                matches!(&error, AgentQueryError::Refused(m) if m.contains(text)),
+                "{sql}: {error:?}"
+            );
+        }
     }
     // spec: AGENT-014
     #[test]
