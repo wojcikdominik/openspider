@@ -13,3 +13,13 @@ config-f-speed-adaptive-throttle = Bei Überlastung des Servers automatisch dros
 config-hint-rate = Dezimalzahlen sind erlaubt, z. B. 0,5 für eine Anfrage alle 2 Sekunden.
 config-unlimited-rate = Nicht begrenzt
 config-threads-high = { $threads } Threads belasten den Server stark. Bitte sicherstellen, dass die Website das verträgt.
+config-sec-speed-unresponsive = Nicht antwortende Hosts
+config-f-speed-unresponsive-enabled = Host pausieren, wenn er nicht mehr antwortet
+config-hint-unresponsive-enabled = Die URLs des Hosts warten dann, statt als „keine Antwort“ gespeichert zu werden. Andere Hosts laufen weiter.
+config-f-speed-unresponsive-after-s = Zeit ohne Antwort (Sekunden)
+config-f-speed-unresponsive-min-failures = Mindestzahl Fehlschläge in Folge
+config-f-speed-unresponsive-auto-resume = Automatisch prüfen und fortsetzen
+config-f-speed-unresponsive-probe-interval-s = Erste Prüfung nach (Sekunden)
+config-hint-unresponsive-probe-interval = Der Abstand verdoppelt sich nach jeder erfolglosen Prüfung, höchstens auf 600 Sekunden.
+config-f-speed-unresponsive-max-pause-min = Höchstdauer der Pause (Minuten)
+config-hint-unresponsive-max-pause = Danach gibt der Crawl den Host auf und speichert seine wartenden URLs als „keine Antwort“. 0 = unbegrenzt.

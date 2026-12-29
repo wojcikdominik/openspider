@@ -4,6 +4,7 @@ import { currentLanguage, i18n, useFormat, useT } from "../../i18n";
 import { isFinishing, useSession, type SessionState } from "../../state/session";
 import { McpMenu } from "./McpMenu";
 import { EvnxtStatusItem } from "../evnxt";
+import { HostPauseStatus } from "../host-pause/HostPauseStatus";
 import { AiCostField } from "../ai/cost/CostField";
 import { ProgressBar } from "../../ui/primitives/Feedback";
 import { Tooltip } from "../../ui/primitives/Tooltip";
@@ -103,8 +104,10 @@ function YieldingField({ text }: { text: string }) {
   return <span className="os-status-yield" title={text}><span>{text.slice(0, cut)}</span><span>{text.slice(cut)}</span></span>;
 }
 
-/** UI-013: text of the crawl phase; CRAWL-130: „Finishing crawl“ instead of „Running“ once that phase has lasted 1 s. */
+/** UI-013: text of the crawl phase; CRAWL-130: „Finishing crawl“ instead of „Running“ once that phase has lasted 1 s;
+ * CRAWL-149: „Paused – no response“ while the whole crawl waits for unresponsive hosts. */
 export function crawlPhaseText(t: (key: string) => string, crawl: SessionState["crawl"], finishingShown: boolean): string {
+  if (crawl?.phase === "running" && crawl.waitingForHosts) return t("status-waiting-hosts");
   return t(finishingShown && isFinishing(crawl) ? "status-finishing" : `status-${crawl?.phase ?? "idle"}`);
 }
 
@@ -143,6 +146,7 @@ export function Statusbar() {
     {sessionLost && <span role="status" className="os-status-warning">{t("form-login-session-lost")}</span>}
     <span data-testid="crawl-phase">{phase}{c?.endReason === "limit_reached" && ` (${t("status-limit")})`}</span>
     {throttledHosts(throttled).length > 0 ? <ThrottleHint hosts={throttledHosts(throttled)} /> : MEMORY_THROTTLE in throttled && <span className="os-status-warning">{t("status-throttled")}</span>}
+    <HostPauseStatus hosts={c?.pausedHosts ?? []} />
     {c?.phase === "running" && delayEntries(crawlDelays).map(entry => <span key={entry.key} title={entry.hosts.join(", ")}>{t(entry.messageKey, { seconds: f.decimal(entry.seconds), effectiveSeconds: f.decimal(entry.effectiveSeconds) })}</span>)}
     {rejectedSitemaps.map(({ entry, relative }, i) => <span key={i} className="os-status-warning" data-testid="status-sitemap-rejected">{t(relative ? "status-sitemap-relative" : "status-sitemap-invalid", { entry })}</span>)}
     <span>{t("status-rate", { value: f.decimal(c?.rate ?? 0) })}</span>

@@ -355,3 +355,34 @@ async fn a_failed_run_sends_no_success_mail_but_a_robots_block_does() {
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert!(!messages[0].contains("[FAILED]"), "{}", messages[0]);
 }
+
+// Name und Kennwort der Start-URL erscheinen weder im Crawl noch in der Meldung, die einmal kommt.
+// spec: CRAWL-001
+// spec: OUT-225
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn credentials_in_the_start_url_are_removed_and_reported_once() {
+    let site = os_testsite::TestSite::start("out-basic-site")
+        .await
+        .unwrap();
+    let base = site.base_url();
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path());
+    let start = format!("{base}/").replace("://", "://nutzer:geheim-001@");
+    let normalized = app
+        .dispatch(ctx(), "crawl.validateStartUrl", json!({ "input": start }))
+        .await
+        .unwrap();
+    assert_eq!(normalized["normalized"], format!("{base}/"));
+    let (_, notices) = crawl(&app, &start, config(RobotsMode::Respect)).await;
+    let found = notices
+        .iter()
+        .filter(|n| n.code == "start-credentials-removed")
+        .count();
+    assert_eq!(found, 1, "{notices:?}");
+    let list = app
+        .dispatch(ctx(), "crawls.list", json!({ "show": "all" }))
+        .await
+        .unwrap();
+    assert_eq!(list[0]["startUrl"], format!("{base}/"));
+    assert!(!list.to_string().contains("geheim-001"), "{list}");
+}

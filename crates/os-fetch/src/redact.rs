@@ -4,7 +4,7 @@
 //! Funktionen: Header-Werte ([`header_value`]), einzelne URLs ([`url`]) und Freitext mit
 //! eingebetteten URLs ([`text`]). Der Platzhalter ist überall `<redacted>`.
 
-pub use os_url::redact::{url, REDACTED};
+pub use os_url::redact::{url, without_userinfo, REDACTED};
 
 /// Header, deren Wert nie im Klartext gespeichert oder protokolliert wird (Namen klein).
 const SENSITIVE_HEADERS: &[&str] = &[

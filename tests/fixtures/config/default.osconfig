@@ -195,6 +195,14 @@ adaptive_throttle = true
 auto = false
 connections_per_host = "auto"
 
+[speed.unresponsive]
+enabled = true
+after_s = 60
+min_failures = 5
+auto_resume = true
+probe_interval_s = 30
+max_pause_min = 30
+
 [user_agent]
 preset = "openspider"
 

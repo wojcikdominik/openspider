@@ -1,6 +1,7 @@
 import { LiveViewTotal } from "./LiveViewTotal";
 import { tabId } from "../../ui/primitives/TabBar";
 import { Dashboard } from "../dashboard/Dashboard";
+import { HostPauseBar } from "../host-pause";
 import { RecheckBar, useRecheck } from "../recheck";
 import { ComparisonOverviewUnavailable, ComparisonTable } from "../compare/ComparisonTable";
 import { useComparison } from "../compare/model";
@@ -435,6 +436,7 @@ function RegularUpperTable() {
     {/* B3-UI: messages above the table use the Banner primitive inside the toolbar's inline padding (tokens). */}
     {controller.error != null && !noCrawl && <div className="u10-message"><Banner kind="error">{/^err-search/.test(toCmdError(controller.error).messageKey) || toCmdError(controller.error).code === "Timeout"
       ? searchErrorText(t, controller.error) : t(toCmdError(controller.error).messageKey, toCmdError(controller.error).args)}</Banner></div>}
+    <HostPauseBar />
     <RecheckBar />
     {(stale || recheckStale) && <p role="status" className="u10-message">{t("u10-stale")}</p>}
     {operation && <div role="status" className="u10-operation">

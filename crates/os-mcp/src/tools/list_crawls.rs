@@ -141,7 +141,7 @@ fn entry_json(listing: &CrawlListing) -> Json {
     let mut entry = json!({
         "crawl_id": meta.crawl_id.to_string(),
         "mode": mode,
-        "start_url": meta.start_url,
+        "start_url": meta.start_url.as_deref().map(os_fetch::redact::without_userinfo),
         "project": meta.project,
         "name": meta.name,
         "state": state.as_str(),

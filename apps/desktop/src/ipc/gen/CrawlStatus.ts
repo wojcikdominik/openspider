@@ -3,6 +3,7 @@ import type { CrawlModeDto } from "./CrawlModeDto";
 import type { CrawlOwner } from "./CrawlOwner";
 import type { CrawlPhase } from "./CrawlPhase";
 import type { MemoryStageDto } from "./MemoryStageDto";
+import type { PausedHostDto } from "./PausedHostDto";
 
 /**
  * Fortschritt des Crawls (CRAWL-130, UI-013).
@@ -96,6 +97,14 @@ merging?: boolean | null,
  * CRAWL-130: all fetches are done, only the end of the crawl is still being written (`phase` stays `running`).
  */
 finishing?: boolean | null, 
+/**
+ * CRAWL-149: hosts that do not answer and are paused; missing when there are none.
+ */
+pausedHosts?: Array<PausedHostDto> | null, 
+/**
+ * CRAWL-149: the whole crawl waits for unresponsive hosts („Pausiert – keine Antwort“); `phase` stays `running`.
+ */
+waitingForHosts?: boolean | null, 
 /**
  * Start-URL des Crawls (Spider-Modus) aus den Metadaten der Crawl-Datei; die Kopfleiste zeigt sie nach dem
  * Öffnen eines gespeicherten Crawls (UI-003, B3-UI). Im Listen- und SERP-Modus nicht gesetzt.

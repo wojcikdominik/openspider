@@ -82,10 +82,9 @@ fn the_manifest_has_exactly_the_keys_of_the_spec_with_the_expected_values() {
     assert_eq!(get(&m, "private_targets").as_deref(), Some("allow"));
     assert_eq!(get(&m, "private_targets_exceptions").as_deref(), Some("0"));
     assert_eq!(get(&m, "urls_crawled").as_deref(), Some("0"));
-    // spec: CRAWL-154 – ein abgeschlossener Crawl ohne Einschränkung: alle Zähler 0, `hosts_given_up` NULL.
+    // spec: CRAWL-154 – ein abgeschlossener Crawl ohne Einschränkung: alle Zähler 0.
     for key in os_store::restrictions::KEYS {
-        let expected = (*key != "hosts_given_up").then_some("0");
-        assert_eq!(get(&m, key).as_deref(), expected, "{key}");
+        assert_eq!(get(&m, key).as_deref(), Some("0"), "{key}");
     }
     assert!(get(&m, "crawl_id").is_some_and(|c| c.len() == 36));
     assert!(get(&m, "user_agent").is_some_and(|ua| ua.contains("OpenSpider/")));
