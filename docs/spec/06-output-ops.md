@@ -3172,6 +3172,8 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
 - **Testfixture:** `tests/fixtures/config/` um JSON-Gegenstücke ergänzt; Datei mit Kommentaren; Datei mit `null`-Werten und `$schema`.
 - **Klarstellung 28.12.2026 (Festlegung des Orchestrators):**
   - `--convert-config` ersetzt eine vorhandene Ausgabedatei nur mit `--overwrite`; ohne die Angabe bleibt sie unverändert und der Aufruf endet mit Exit-Code 2. Lässt sich die Ausgabe nicht schreiben, endet er mit Exit-Code 3.
+  - Fehlt in einem Abschnitt ein Feld, gilt der Standardwert dieses Abschnitts, auch wenn der übrige Abschnitt angegeben ist (TOML und JSON).
+  - Meldungen zu falschen Typen nennen Feldpfad, gefundenen und erwarteten Typ, nie den Wert (OUT-225). Ausnahme: Bei Auswahlfeldern außerhalb von `auth` und `http.headers` darf ein Wert aus höchstens 24 ASCII-Buchstaben und Unterstrichen genannt werden (Tippfehler wie `turbo`).
   - Ein doppelter Schlüssel im selben Objekt ist ein Fehler mit Zeile und Spalte, die Datei wird nicht geladen. Datumswerte aus TOML stehen in JSON als Text.
   - `null` als Feldwert gilt als fehlendes Feld (Standardwert); `null` als Element einer Liste ist ein Fehler, die Datei wird nicht geladen.
 
