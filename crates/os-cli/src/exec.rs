@@ -12,7 +12,7 @@ use std::time::Duration;
 use os_analyze::analysis::persist::{self, RunState};
 use os_analyze::analysis::{ensure_analysis, trigger};
 use os_analyze::views::ViewQuery;
-use os_engine::control::Listener;
+use os_engine::control::{Accepted, Listener};
 use os_engine::types::{CrawlRequest, CrawlSource, CrawlSummary, EngineDeps, FinishedHook};
 use os_engine::{disk_guard, resume_crawl, start_crawl, CrawlHandle, EngineError};
 use os_export::catalog::bulk_issues;
@@ -694,11 +694,15 @@ async fn crawl_phase(
     };
     let json_errors = rep.json();
     rep.run_started(id);
-    let (requests, mut wanted) = tokio::sync::mpsc::unbounded_channel();
-    // „Fortsetzen“, das noch während des Anhaltens ankam.
-    let mut resume_early = false;
-    let listener = Listener::start(&path, id, clock.clone(), move |request| {
-        let _ = requests.send(request);
+    let (requests, wanted) = tokio::sync::mpsc::unbounded_channel();
+    let mut remote = Remote {
+        wanted,
+        clock: clock.clone(),
+        pause_began: None,
+        resume_early: false,
+    };
+    let listener = Listener::start(&path, id, clock.clone(), move |accepted| {
+        let _ = requests.send(accepted);
     })
     .map_err(|e| {
         rep.info(format!(
@@ -709,17 +713,9 @@ async fn crawl_phase(
     let mut start_denial = None;
     // OUT-286: Nach einer angeforderten Pause wartet der Prozess und crawlt auf Anforderung weiter.
     let summary = loop {
-        let summary = monitor(
-            handle,
-            signals,
-            rep,
-            &path,
-            json_errors,
-            &mut wanted,
-            &mut resume_early,
-        )
-        .await
-        .map_err(|e| engine_error(e, plan.resume))?;
+        let summary = monitor(handle, signals, rep, &path, json_errors, &mut remote)
+            .await
+            .map_err(|e| engine_error(e, plan.resume))?;
         start_denial = start_denial.or_else(|| fetcher.watched_denial());
         if summary.state != CrawlState::Paused
             || signals.is_interrupted()
@@ -731,19 +727,13 @@ async fn crawl_phase(
         rep.info(format!(
             "Pausiert (ID {id}) – der Prozess wartet auf „Fortsetzen“"
         ));
-        let end = if std::mem::take(&mut resume_early) {
+        let end = if std::mem::take(&mut remote.resume_early) {
             PauseEnd::Resume
         } else {
-            wait_for_resume(
-                &mut wanted,
-                listener.as_ref(),
-                signals,
-                &*clock,
-                plan.max_pause,
-            )
-            .await
+            wait_for_resume(&mut remote, listener.as_ref(), signals, plan.max_pause).await
         };
         rep.unpaused(clock.monotonic());
+        remote.pause_began = None;
         let message = match end {
             PauseEnd::Resume => {
                 rep.info(format!("Fortgesetzt (ID {id})"));
@@ -833,6 +823,16 @@ async fn resume_run(
     Ok((handle, fetcher))
 }
 
+/// Anforderungen anderer Prozesse an diesen Lauf (OUT-286).
+struct Remote {
+    wanted: UnboundedReceiver<Accepted>,
+    clock: Arc<dyn Clock>,
+    /// Beginn der laufenden Pause; davon zählt die Höchstdauer.
+    pause_began: Option<Timestamp>,
+    /// „Fortsetzen“, das noch während des Anhaltens ankam.
+    resume_early: bool,
+}
+
 /// Womit das Warten auf das Fortsetzen endet.
 #[derive(Debug, PartialEq, Eq)]
 enum PauseEnd {
@@ -845,13 +845,18 @@ enum PauseEnd {
 
 /// Wartet auf „Fortsetzen“, ein Signal oder das Ende der Höchstdauer (`None` = unbegrenzt).
 async fn wait_for_resume(
-    wanted: &mut UnboundedReceiver<Request>,
+    remote: &mut Remote,
     listener: Option<&Listener>,
     signals: &Signals,
-    clock: &dyn Clock,
     max_pause: Option<Duration>,
 ) -> PauseEnd {
-    let began = clock.now().unix_millis();
+    let Remote {
+        wanted,
+        clock,
+        pause_began,
+        ..
+    } = remote;
+    let began = pause_began.unwrap_or_else(|| clock.now()).unix_millis();
     let mut first = signals.first_signal();
     let mut tick = interval_at(Instant::now(), os_store::control::POLL_INTERVAL);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -861,7 +866,7 @@ async fn wait_for_resume(
         }
         tokio::select! {
             _ = first.changed(), if !signals.is_interrupted() => {}
-            request = wanted.recv() => match request {
+            accepted = wanted.recv() => match accepted.map(|a| a.request) {
                 Some(Request::Resume) => return PauseEnd::Resume,
                 // Schon pausiert; die Anforderung ist damit erfüllt.
                 Some(Request::Pause) => {}
@@ -919,8 +924,7 @@ async fn monitor(
     rep: &Reporter,
     path: &Path,
     count_errors: bool,
-    wanted: &mut UnboundedReceiver<Request>,
-    resume_early: &mut bool,
+    remote: &mut Remote,
 ) -> Result<CrawlSummary, EngineError> {
     let mut progress = handle.watch();
     let mut first = signals.first_signal();
@@ -949,10 +953,15 @@ async fn monitor(
                 }
                 // OUT-286: Nach dem Ende der Abrufe zählt eine Pause nicht mehr. „Paused“ steht in der Datei, kurz bevor die
                 // Engine das Ende meldet; ein „Fortsetzen“ aus dieser Zeit gilt für den Wartenden.
-                Some(request) = wanted.recv(), if !paused_by_signal => {
-                    match request {
-                        Request::Pause => handle.pause_and_wait(),
-                        Request::Resume => *resume_early = !handle.resume_request(),
+                Some(accepted) = remote.wanted.recv(), if !paused_by_signal => {
+                    match accepted.request {
+                        Request::Pause => {
+                            // Beginn ist die Annahme, vor Quittung und Anhalten: Springt die Uhr danach, zählt das zur Pause.
+                            rep.pausing(accepted.monotonic);
+                            remote.pause_began.get_or_insert(accepted.at);
+                            handle.pause_and_wait();
+                        }
+                        Request::Resume => remote.resume_early = !handle.resume_request(),
                     }
                 }
                 _ = tick.tick() => {
@@ -971,6 +980,11 @@ async fn monitor(
                 }
             }
         }
+    }
+    if progress.borrow().state != CrawlState::Paused {
+        // Die Pause kam zu spät, der Crawl ist zu Ende: Die restlichen Schritte zählen wieder zur Laufzeit.
+        rep.unpaused(remote.clock.monotonic());
+        remote.pause_began = None;
     }
     report_notices(&handle, rep);
     rep.snapshot(
