@@ -569,6 +569,7 @@ fn registered_tools_expose_no_code_execution_or_free_filesystem_access() {
             "compare_crawls",
             "crawl_overview",
             "crawl_status",
+            "diagnose_crawl",
             "export",
             "fetch_link_metrics",
             "internal_link_suggestions",
