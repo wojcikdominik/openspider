@@ -77,9 +77,12 @@ impl Probe {
     }
 }
 
+/// Wie die Engine: Wechselt das Dokument genau beim Auslesen, wird noch einmal gelesen. Sonst scheitern die Seiten, die
+/// sich selbst neu laden, zufällig.
 fn fixed(wait_ms: u32) -> RenderOpts {
     RenderOpts {
         ajax_timeout_ms: wait_ms,
+        retry_document_context: true,
         screenshots: false,
         ..RenderOpts::default()
     }
