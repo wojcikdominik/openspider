@@ -20,6 +20,7 @@ fn schema_dir() -> PathBuf {
 const DATA_FILE_SCHEMAS: &[&str] = &[
     "ai-crawlers.schema.json",
     "pricing.schema.json",
+    "prompt-library.schema.json",
     "provider-limits.schema.json",
     "task-defaults.schema.json",
 ];

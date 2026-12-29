@@ -52,8 +52,16 @@ env:
 
 jobs:
   linux-core:
-    name: linux-core (ubuntu-latest)
+    # 29.12.2026: zwei parallele Teile statt eines Jobs (Entscheidungen des Nutzers vom 17.12. und 21.12.2026: Job teilen
+    # statt Grenzen anheben). Mit dem Stand für 1.2 brauchten allein die Tests 110 von 120 min, der Release-Bau lief in die
+    # Grenze (Lauf 52471385383). Teil `app`: fmt, clippy, os-app-Tests, Release-Bau, Golden- und Leseschnittstellen-Probe;
+    # Teil `rest`: alle übrigen Tests. Umfang und Erwartungen sind unverändert (K2-63).
+    name: linux-core (ubuntu-latest, ${{ matrix.teil }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        teil: [app, rest]
     # 28.11.2026: 60 → 90. Auf main (f93ec58d) brauchte der Job 54 min, mit den D05-Tests endeten die Rust-Tests grün
     # nach 54 min und der Release-Bau lief in die Grenze. Die Grenze fängt hängende Läufe ab, sie ist kein Laufzeitbudget.
     # 08.12.2026: 90 → 120. Auf rel/1.1 (6e36656d) brauchte ein grüner Lauf 81 min; mit den Tests zu A4-14 bis A4-16
@@ -93,11 +101,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: linux-core
+          # Beide Teile teilen sich einen Schlüssel (auch mit paket-linux.yml); nur einer legt ihn ab.
+          save-if: ${{ matrix.teil == 'app' }}
 
       - name: rustfmt
+        if: ${{ matrix.teil == 'app' }}
         run: scripts/ci/linux-core.sh fmt
 
       - name: clippy (ohne openspider-desktop)
+        if: ${{ matrix.teil == 'app' }}
         run: scripts/ci/linux-core.sh clippy
 
       # Setzt OPENSPIDER_CHROMIUM für die folgenden Schritte (Rendering-Tests von M2-E05 laufen ohne Änderung mit).
@@ -105,12 +117,16 @@ jobs:
         run: scripts/ci/linux-core.sh chromium
 
       - name: Tests (ohne openspider-desktop, ohne D-Bus)
-        run: scripts/ci/linux-core.sh test
+        env:
+          TEIL: ${{ matrix.teil }}
+        run: scripts/ci/linux-core.sh "test-$TEIL"
 
       - name: Release-Build openspider
+        if: ${{ matrix.teil == 'app' }}
         run: scripts/ci/linux-core.sh release
 
       - name: CLI-Golden-Smoke mit der Release-Binärdatei
+        if: ${{ matrix.teil == 'app' }}
         run: scripts/ci/linux-core.sh golden
 
       # M2-F02 (OUT-233/OUT-234): stabile Leseschnittstelle der Crawl-Datei. Der Beispielleser scripts/ci/read_api_smoke.py
@@ -120,10 +136,12 @@ jobs:
       # compression.zstd aus der Standardbibliothek von Python 3.14 (kein zusätzliches Paket); OPENSPIDER_REQUIRE_ZSTD
       # macht eine fehlende zstd-Bibliothek zum Fehler statt zum Hinweis.
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: ${{ matrix.teil == 'app' }}
         with:
           python-version: '3.14'
 
       - name: read-api-smoke (Python sqlite3, ohne OpenSpider-Code)
+        if: ${{ matrix.teil == 'app' }}
         env:
           OPENSPIDER_REQUIRE_PYTHON: "1"
           OPENSPIDER_REQUIRE_ZSTD: "1"
@@ -132,6 +150,7 @@ jobs:
           cargo test -p os-cli --test read_api_export --test read_views_out276 --locked -- --nocapture
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ matrix.teil == 'app' }}
         with:
           name: openspider-linux-x86_64
           path: |

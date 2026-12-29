@@ -304,6 +304,20 @@ impl WeakWriterSender {
         tx.try_send(Msg::Flush(ack)).ok()?;
         Some(async move { matches!(wait.await, Ok(true)) })
     }
+
+    /// Wartet auch bei Rückstau, bis alles bisher Gesendete geschrieben ist; `false`, sobald der Writer beendet ist.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) async fn settled(&self) -> bool {
+        let (ack, wait) = oneshot::channel();
+        let Some(tx) = self.tx.upgrade() else {
+            return false;
+        };
+        if tx.send(Msg::Flush(ack)).await.is_err() {
+            return false;
+        }
+        drop(tx);
+        matches!(wait.await, Ok(true))
+    }
 }
 
 /// Reservierter Platz im Kanal. Senden geht ohne Warten und ist damit unter einer Sperre möglich.
@@ -349,6 +363,8 @@ fn is_empty(b: &WriteBatch) -> bool {
         && b.forms.is_empty()
         && b.minhash.is_empty()
         && b.api_values.is_empty()
+        && b.social_tags.is_empty()
+        && b.social_images.is_empty()
 }
 
 /// Der Writer-Thread samt Kanal.
@@ -414,14 +430,7 @@ impl WriterThread {
 
     /// Schreibt ausstehende Daten dauerhaft (WAL-Checkpoint).
     pub async fn checkpoint(&self) -> Result<(), WriterGone> {
-        let (ack, wait) = oneshot::channel();
-        if self.sender.tx.send(Msg::Checkpoint(ack)).await.is_err() {
-            return Err(WriterGone);
-        }
-        match wait.await {
-            Ok(true) => Ok(()),
-            _ => Err(WriterGone),
-        }
+        self.sender.checkpoint().await
     }
 
     /// Beendet den Thread: alle Absender müssen vorher freigegeben sein, sonst wartet `finish` auf sie.
@@ -575,6 +584,19 @@ impl WriterSender {
         }
     }
 
+    /// Wie [`flush`](Self::flush), danach stehen die Daten dauerhaft in der Datei (WAL-Checkpoint). Anders als nach
+    /// `flush` sieht sie ein Leser auch dann, wenn die Senke bis zum Checkpoint sammelt.
+    pub async fn checkpoint(&self) -> Result<(), WriterGone> {
+        let (ack, wait) = oneshot::channel();
+        if self.tx.send(Msg::Checkpoint(ack)).await.is_err() {
+            return Err(WriterGone);
+        }
+        match wait.await {
+            Ok(true) => Ok(()),
+            _ => Err(WriterGone),
+        }
+    }
+
     /// Schwache Schreibseite: hält den Kanal nicht offen, [`WriterThread::finish`] endet wie bisher.
     pub fn downgrade(&self) -> WeakWriterSender {
         WeakWriterSender {
@@ -626,6 +648,8 @@ pub(crate) fn merge(into: &mut WriteBatch, from: WriteBatch) {
     into.minhash.extend(from.minhash);
     into.api_values.extend(from.api_values);
     into.ai_inputs.extend(from.ai_inputs);
+    into.social_tags.extend(from.social_tags);
+    into.social_images.extend(from.social_images);
 }
 
 /// Schätzung der Batch-Nutzdaten: Vektorkapazitäten und die wesentlichen eigenen
@@ -663,6 +687,14 @@ pub(crate) fn estimate_bytes(b: &WriteBatch) -> u64 {
     bytes += b.minhash.capacity() * b.minhash.first().map_or(0, std::mem::size_of_val);
     bytes += b.api_values.capacity() * b.api_values.first().map_or(0, std::mem::size_of_val);
     bytes += b.ai_inputs.capacity() * b.ai_inputs.first().map_or(0, std::mem::size_of_val);
+    bytes += b.social_tags.capacity() * size_of::<os_model::SocialTagsWrite>();
+    for page in &b.social_tags {
+        bytes += page.tags.capacity() * size_of::<os_model::SocialTag>();
+        for tag in &page.tags {
+            bytes += tag.property.capacity() + tag.content.capacity() + opt(&tag.url);
+        }
+    }
+    bytes += b.social_images.capacity() * size_of::<os_model::SocialImageWrite>();
     for page in &b.ai_inputs {
         bytes += opt(&page.page_text) + page.h2.iter().map(String::capacity).sum::<usize>();
         for image in &page.images {
@@ -1820,6 +1852,27 @@ mod w1_contracts {
                 number: 0,
                 value: Some("{}".into()),
                 error: None
+            }
+        );
+        check!(
+            social_tags,
+            os_model::SocialTagsWrite {
+                url_id,
+                tags: vec![]
+            }
+        );
+        check!(
+            social_images,
+            os_model::SocialImageWrite {
+                url: "https://site.test/share.png".into(),
+                final_url: "https://site.test/share.png".into(),
+                status_code: 200,
+                status: "OK".into(),
+                content_type: None,
+                format: None,
+                size_bytes: None,
+                dimensions: None,
+                fetched_at: Timestamp::from_unix_millis(0)
             }
         );
         check!(

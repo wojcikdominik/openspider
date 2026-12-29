@@ -50,6 +50,9 @@ pub mod acceptance_k4_20_pricing;
 #[path = "../acceptance_p02a_input.rs"]
 pub mod acceptance_p02a_input;
 
+#[path = "../acceptance_pb_run.rs"]
+pub mod acceptance_pb_run;
+
 #[path = "../acceptance_retry_after.rs"]
 pub mod acceptance_retry_after;
 

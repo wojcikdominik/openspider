@@ -98,10 +98,9 @@ impl OpenAiEmbeddings {
         dimensions: Option<u32>,
     ) -> Result<EmbeddingBatchReply, AttemptFailure> {
         let started = Instant::now();
-        let reply = self
-            .http
-            .post_json("embeddings", &request_body(model, texts, dimensions), None)
-            .await?;
+        let mut sent = request_body(model, texts, dimensions);
+        crate::adapters::extra::top_level(&mut sent);
+        let reply = self.http.post_json("embeddings", &sent, None).await?;
         let body: Value = serde_json::from_slice(&reply.body)
             .map_err(|_| AttemptFailure::from(ProviderError::InvalidOutput))?;
         let (vectors, usage) = parse_response(&body)
@@ -259,7 +258,8 @@ impl OpenRouterEmbeddings {
         if let Some(blocked) = self.latch.blocked_failure() {
             return Err(blocked);
         }
-        let sent = request_body(model, texts, dimensions);
+        let mut sent = request_body(model, texts, dimensions);
+        crate::adapters::extra::top_level(&mut sent);
         let started = Instant::now();
         let response = self
             .client

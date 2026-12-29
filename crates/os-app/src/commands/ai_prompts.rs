@@ -15,8 +15,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
+use os_ai::catalog::AvailableModel;
 use os_ai::decisions::exec::Selection;
 use os_ai::policy::{FieldSet, InputField, TaskDataFlow};
+use os_ai::run::dataflow::with_recipient;
 use os_ai::run::job::RunNotice;
 use os_ai::run::loss::RunLoss;
 use os_ai::run::JobConfirmation;
@@ -131,14 +133,20 @@ impl PromptView {
 }
 
 /// Prompts mit ihren Befunden und Spaltennamen; `cfg` enthält sie als `ai.prompts`.
-fn views(cfg: &CrawlConfig) -> Vec<PromptView> {
+fn views(app: &App, cfg: &CrawlConfig) -> Vec<PromptView> {
     let columns: BTreeMap<String, &'static str> = os_analyze::tabs::ai::prompt_columns(cfg)
         .into_iter()
         .map(|c| (c.id, c.name))
         .collect();
     let mut out: Vec<PromptView> = read_prompts(cfg, &cfg.ai.prompts)
         .iter()
-        .map(PromptView::of)
+        .map(|entry| {
+            let mut view = PromptView::of(entry);
+            let model = entry.def.as_ref();
+            view.issues
+                .extend(model.and_then(|def| super::ai_prompt_library::model_issue(app, def)));
+            view
+        })
         .collect();
     for p in &mut out {
         p.column = columns.get(&p.id).copied();
@@ -205,7 +213,7 @@ fn prompts_list<'a>(app: &'a App, ctx: CallCtx, _: Value) -> BoxFuture<'a, CmdRe
     Box::pin(async move {
         preview_required(app)?;
         let cfg = super::ai_settings::window_config(app, &ctx).await?;
-        let mut prompts = views(&cfg);
+        let mut prompts = views(app, &cfg);
         if let Some(s) = app.sessions().current(&ctx.window) {
             prompts = app
                 .read_pool()
@@ -257,7 +265,7 @@ fn prompts_check<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
         cfg.ai.prompts = args.prompts;
         let extractors = extractor_names(&cfg);
         to_json(&DraftView {
-            prompts: views(&cfg),
+            prompts: views(app, &cfg),
             placeholders: placeholder_list(&extractors),
             extractors,
         })
@@ -265,8 +273,13 @@ fn prompts_check<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
 }
 
 /// Datenflüsse der ausführbaren Prompts (08 AI-018), je Anbieter und Aufgabe eine Zeile mit allen Feldern.
-pub(crate) fn flows(cfg: &CrawlConfig, settings: &AiAppSettings) -> Vec<TaskDataFlow> {
-    let mut rows: BTreeMap<(String, &'static str), TaskDataFlow> = BTreeMap::new();
+/// Modelle in Ollamas Cloud (laut Name oder Modellliste `ollama`) stehen in einer eigenen Zeile (AI-006).
+pub(crate) fn flows(
+    cfg: &CrawlConfig,
+    settings: &AiAppSettings,
+    ollama: &[AvailableModel],
+) -> Vec<TaskDataFlow> {
+    let mut rows: BTreeMap<(String, &'static str, Option<String>), TaskDataFlow> = BTreeMap::new();
     let mut prompts = active_prompts(cfg, &[]).prompts;
     // Die Embedding-Quelle sendet auch dann, wenn der Prompt selbst ausgeschaltet ist (04 INTEG-180).
     if cfg.embeddings.enabled {
@@ -286,18 +299,20 @@ pub(crate) fn flows(cfg: &CrawlConfig, settings: &AiAppSettings) -> Vec<TaskData
         let (endpoint, region) = super::ai_consent::endpoint_of(&def.provider, settings);
         let limit = def.content_limit();
         let limit = limit.map(|n| u32::try_from(n).unwrap_or(u32::MAX));
+        let flow = TaskDataFlow {
+            task: task.into(),
+            provider: def.provider.clone(),
+            model: def.model.clone(),
+            endpoint,
+            region,
+            fields: FieldSet::default(),
+            max_chars: limit,
+            api: Some(endpoint_of(&def, category).into()),
+        };
+        let flow = with_recipient(flow, ollama);
         let row = rows
-            .entry((def.provider.clone(), task))
-            .or_insert_with(|| TaskDataFlow {
-                task: task.into(),
-                provider: def.provider.clone(),
-                model: def.model.clone(),
-                endpoint,
-                region,
-                fields: FieldSet::default(),
-                max_chars: limit,
-                api: Some(endpoint_of(&def, category).into()),
-            });
+            .entry((def.provider.clone(), task, flow.consent_key().origin))
+            .or_insert(flow);
         for field in input::fields(&def).iter() {
             row.fields.insert(field);
         }
@@ -567,7 +582,7 @@ mod tests {
             {"id": "c", "provider": "openai", "category": "moderation", "model": "m3", "input": {"type": "html"}},
             {"id": "d", "provider": "openai", "category": "chat", "model": "m1", "prompt": "x", "enabled": false, "input": {"type": "html"}},
         ]));
-        let flows = flows(&cfg, &AiAppSettings::default());
+        let flows = flows(&cfg, &AiAppSettings::default(), &[]);
         assert_eq!(flows.len(), 2);
         assert_eq!(
             (flows[0].task.as_str(), flows[1].task.as_str()),

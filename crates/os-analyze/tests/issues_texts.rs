@@ -119,6 +119,8 @@ fn no_unreplaced_placeholder_with_defaults_or_changed_thresholds() {
         ("image.alt_max_chars", Value::Int(125)),
         ("content.low_word_count", Value::Int(250)),
         ("links.high_crawl_depth", Value::Int(6)),
+        ("social.image_min_px", Value::Int(300)),
+        ("social.image_max_bytes", Value::Int(8)),
     ];
     for e in catalog() {
         for lang in Lang::ALL {
@@ -209,6 +211,8 @@ fn every_threshold_filter_carries_its_value_in_the_text() {
                 "image.max_kb" | "image.alt_max_chars" => "100",
                 "content.low_word_count" => "200",
                 "links.high_crawl_depth" => "4",
+                "social.image_min_px" => "200",
+                "social.image_max_bytes" => "5",
                 other => panic!("{}: unerwarteter Pfad {other}", e.id),
             };
             assert!(

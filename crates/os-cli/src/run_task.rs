@@ -276,7 +276,7 @@ pub struct TaskRun {
 
 fn config_path(paths: &AppPaths, reference: &str) -> PathBuf {
     let path = Path::new(reference);
-    if path.extension().is_some_and(|e| e == "osconfig") || path.components().count() > 1 {
+    if os_model::config::is_profile_file_name(path) || path.components().count() > 1 {
         path.to_path_buf()
     } else {
         ConfigProfiles::new(&paths.settings)
@@ -348,6 +348,7 @@ fn to_run_args(task: &Task, paths: &AppPaths, exports: &ExportPlan, export_dir: 
         .filter(|s| !s.trim().is_empty())
         .map(|profile| crate::auth::profile_path(paths, profile));
     args.compare_with_previous = task.execution.auto_compare;
+    args.max_pause_h = task.execution.max_pause_h;
     args.config = task
         .crawl
         .config
@@ -712,30 +713,57 @@ pub async fn run_in(
             .timeout_min
             .map(|m| Duration::from_secs_f64(f64::from(m) * 60.0 * ctx.timeout_scale));
         let timed_out = Arc::clone(&timed_out);
+        let rep = Arc::clone(&rep);
+        let began = clock.monotonic();
         tokio::spawn(async move {
-            let began = tokio::time::Instant::now();
-            let mut last_beat = began;
+            let mut last_beat = tokio::time::Instant::now();
+            let mut over_limit = false;
             loop {
                 tokio::time::sleep(poll).await;
                 if history.cancel_requested(&task_id, &run_id) {
                     signals.request_stop();
                 }
                 if let Some(limit) = timeout {
-                    if began.elapsed() >= limit && !timed_out.swap(true, Ordering::SeqCst) {
+                    // OUT-286: Zeit in der Pause zählt nicht mit; dafür gibt es die Pause-Höchstdauer.
+                    let now = clock.monotonic();
+                    let active = now.saturating_sub(began + rep.paused_time(now));
+                    // Erst der zweite Durchgang in Folge zählt: Springt die Uhr, während eine Pause angenommen wird, kennt der
+                    // erste ihren Beginn vielleicht noch nicht.
+                    let before = std::mem::replace(&mut over_limit, active >= limit);
+                    if before && over_limit && !timed_out.swap(true, Ordering::SeqCst) {
                         signals.request_stop();
                     }
                 }
-                if last_beat.elapsed() >= beat {
+                // OUT-286: Zustand und Crawl des Laufs stehen in der Historie, damit die App ihn steuern kann.
+                let (crawl, paused) = rep.run_state();
+                let result = if paused {
+                    RunResult::Paused
+                } else {
+                    RunResult::Running
+                };
+                let before = live.snapshot();
+                let changed =
+                    before.result != result || (before.crawl_id.is_none() && crawl.is_some());
+                if changed || last_beat.elapsed() >= beat {
                     last_beat = tokio::time::Instant::now();
-                    live.update(|r| r.heartbeat_at = clock.now().to_db());
+                    live.update(|r| {
+                        r.heartbeat_at = clock.now().to_db();
+                        r.result = result;
+                        r.crawl_id = crawl.map(|id| id.to_string());
+                    });
                     live.write();
                 }
             }
         })
     };
 
-    let mut outcome =
-        exec::execute_with_clock(plan, Arc::clone(&rep), signals.clone(), ctx.clock.clone()).await;
+    let mut outcome = Box::pin(exec::execute_with_clock(
+        plan,
+        Arc::clone(&rep),
+        signals.clone(),
+        ctx.clock.clone(),
+    ))
+    .await;
     watcher.abort();
     let _ = watcher.await;
     let timeout_hit = timed_out.load(Ordering::SeqCst) && outcome.exit == Exit::Interrupted;
@@ -781,7 +809,7 @@ pub async fn run_in(
                 let crawl_id = outcome.crawl_id.clone();
                 let crawl_path = outcome.crawl_path.clone();
                 let signals2 = Signals::manual(CancelToken::new());
-                outcome = exec::execute(second, Arc::clone(&rep), signals2).await;
+                outcome = Box::pin(exec::execute(second, Arc::clone(&rep), signals2)).await;
                 outcome.crawled = outcome.crawled.or(crawled);
                 outcome.crawl_id = outcome.crawl_id.or(crawl_id);
                 outcome.crawl_path = outcome.crawl_path.or(crawl_path);

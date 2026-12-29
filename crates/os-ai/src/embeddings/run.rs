@@ -19,7 +19,7 @@ use std::path::PathBuf;
 
 use os_model::ai::hook::PageTextReader;
 use os_model::ai::prompts::{
-    embedding_prompt, PromptDef, PromptIssue, PromptNeeds, PromptPageReader,
+    embedding_prompt, PromptDef, PromptIssue, PromptNeeds, PromptPageReader, PromptParameter,
 };
 use os_model::ai::AiStatus;
 use os_model::budget::{BudgetLedger, BudgetScope, MicroUsd, Reservation, AREA_AI};
@@ -38,6 +38,7 @@ use super::{
     embed_texts_gated, EmbeddingProvider, EmbeddingRun, EmbeddingSettings, NoEmbeddingCache,
     RequestGate, TASK,
 };
+use crate::adapters::extra;
 use crate::adapters::openrouter::OpenRouterModel;
 use crate::cache::input_hash;
 use crate::catalog::{Endpoint, ModelRef, TaskPlan, TaskSettings, TaskType};
@@ -194,6 +195,13 @@ impl Source {
             });
         }
         let def = entry.def.ok_or_else(unknown)?;
+        // Die Analyse vergleicht alle Seiten; auf ein Segment beschränkte Vektoren ergäben ein falsches Bild.
+        if let Some(segment) = def.segment() {
+            return Err(EmbeddingJobError::UnusablePrompt {
+                name: entry.display_name,
+                issue: PromptIssue::SegmentInAnalysis(segment.to_string()),
+            });
+        }
         Ok(Self {
             prompt_id: prompt_id.into(),
             prompt_version: version_of(&def),
@@ -234,6 +242,12 @@ impl Source {
         }
     }
 
+    /// Modellparameter ohne eigenes Feld (04 INTEG-175).
+    fn extra(&self) -> Vec<PromptParameter> {
+        let own = self.own.as_ref();
+        own.map(PromptDef::extra_parameters).unwrap_or_default()
+    }
+
     /// Liest und bereitet die Texte der Seiten auf, wie sie gesendet würden.
     pub fn texts(
         &self,
@@ -258,7 +272,8 @@ impl Source {
             .collect();
         let mut prepare = |id: &i64| {
             let page = pages.remove(id).ok_or(AiStatus::SkippedInputUnavailable)?;
-            let composed = input::compose(def, &page, redactor)?;
+            let composed =
+                input::compose_with(def, &page, redactor, def.sends_empty(&job.config.ai))?;
             let text = composed.text();
             Ok(PreparedText {
                 hash: input_hash(&[Input::Text { text: text.clone() }]),
@@ -408,9 +423,11 @@ fn price_missing(env: &RunEnv, provider: &str) -> AiStatus {
     missing.unwrap_or(AiStatus::SkippedPriceUnknown)
 }
 
-/// Schlüssel der Einwilligung (AI-018); bei eigenen Endpunkten gehört ihre Adresse dazu.
-fn consent_key(adapters: &AdapterSet, provider: &str, fields: FieldSet) -> ConsentKey {
-    ConsentKey::new(provider, TASK, fields).with_origin(origin_of(adapters, provider))
+/// Schlüssel der Einwilligung (AI-018); bei eigenen Endpunkten gehört ihre Adresse dazu, bei Ollama die Cloud.
+fn consent_key(adapters: &AdapterSet, model: &Model, fields: FieldSet) -> ConsentKey {
+    let origin = crate::adapters::ollama::cloud::origin_of(model)
+        .or_else(|| origin_of(adapters, &model.provider));
+    ConsentKey::new(&model.provider, TASK, fields).with_origin(origin)
 }
 
 /// Adresse eines eigenen Endpunkts; `None` bei festen Anbietern.
@@ -439,6 +456,9 @@ impl Price {
         provider: &dyn EmbeddingProvider,
         model: &Model,
     ) -> Option<Self> {
+        if model.provider == crate::adapters::ollama::PROVIDER_ID {
+            return Some(Self::Rates(crate::adapters::ollama::cloud::rates(model)));
+        }
         if let Some(rates) = provider.rates() {
             return Some(Self::Rates(rates));
         }
@@ -891,15 +911,15 @@ impl Runner<'_> {
         };
         let settings = self.origin.settings(&self.model.id);
         let sent: Vec<String> = ready.iter().map(|(_, t)| self.context.text(t)).collect();
-        let run = embed_texts_gated(
+        let sending = embed_texts_gated(
             self.provider,
             self.limiter,
             &NoEmbeddingCache,
             &gate,
             &settings,
             &sent,
-        )
-        .await?;
+        );
+        let run = extra::with(self.origin.extra(), sending).await?;
         Ok(self.commit(&ready, &run, &gate)?)
     }
 
@@ -1223,7 +1243,7 @@ async fn run_owned(
         provider,
         origin: &origin,
         model,
-        consent: consent_key(&adapters, &model.provider, origin.fields()),
+        consent: consent_key(&adapters, model, origin.fields()),
         price: price.basis(),
         limiter: &limiter,
         redactor: &redactor,
@@ -1432,18 +1452,6 @@ pub async fn embed_query(
     let Ok(origin) = Source::find(config, &source.prompt_id) else {
         return status(AiStatus::SkippedNoCapableModel);
     };
-    let key = consent_key(&adapters, &source.provider, origin.fields());
-    if !env.switch.is_on() || !env.consent.check(&key).is_granted() {
-        return status(AiStatus::PendingConsent);
-    }
-    let Some(text) = prepare_text(query, &env.redactor()) else {
-        return status(AiStatus::SkippedEmptyInput);
-    };
-    let embedders = Embedders::new(env, &adapters);
-    let Some(embedder) = embedders.get(&source.provider, &source.model) else {
-        return status(AiStatus::MissingApiKey);
-    };
-    let provider = embedder.provider();
     // Ein Modell, das der Anbieter nicht mehr führt, scheitert dort mit seiner eigenen Meldung.
     let model = env
         .provider_states
@@ -1464,6 +1472,18 @@ pub async fn embed_query(
             },
             |m| m.model.clone(),
         );
+    let key = consent_key(&adapters, &model, origin.fields());
+    if !env.switch.is_on() || !env.consent.check(&key).is_granted() {
+        return status(AiStatus::PendingConsent);
+    }
+    let Some(text) = prepare_text(query, &env.redactor()) else {
+        return status(AiStatus::SkippedEmptyInput);
+    };
+    let embedders = Embedders::new(env, &adapters);
+    let Some(embedder) = embedders.get(&source.provider, &source.model) else {
+        return status(AiStatus::MissingApiKey);
+    };
+    let provider = embedder.provider();
     if !env.policy.allows(&model) {
         return status(AiStatus::SkippedPolicy);
     }
@@ -1515,15 +1535,17 @@ pub async fn embed_query(
             sent: RefCell::new(Vec::new()),
         };
         let settings = origin.settings(&source.model);
-        let run = embed_texts_gated(
+        let limiter = env.limiter();
+        let texts = [context.text(&text)];
+        let sending = embed_texts_gated(
             provider,
-            &env.limiter(),
+            &limiter,
             &NoEmbeddingCache,
             &gate,
             &settings,
-            &[context.text(&text)],
-        )
-        .await?;
+            &texts,
+        );
+        let run = extra::with(origin.extra(), sending).await?;
         let mut cost = MicroUsd(0);
         for (request, reservation) in run.requests.iter().zip(gate.sent.borrow_mut().drain(..)) {
             let context = LogContext {
@@ -1779,7 +1801,7 @@ impl ExtraTexts<'_> {
             return all(AiStatus::SkippedPriceUnknown);
         };
         resume_unpriced(self.conn, self.adapters, run_id);
-        let key = consent_key(self.adapters, &self.source.provider, self.fields.clone());
+        let key = consent_key(self.adapters, &model, self.fields.clone());
         let context = self.context();
         let prepared = self.prepared(texts);
         let mut out: Vec<Result<Vec<f32>, AiStatus>> = self

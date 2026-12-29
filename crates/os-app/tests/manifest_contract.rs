@@ -45,6 +45,7 @@ const CATALOG_4_4: &[&str] = &[
     "crawl.errorRecheckPreview", // CRAWL-131, UI-114 (Nachtrag 27.12.2026)
     "crawl.errorRecheck",
     "crawl.addUrls",
+    "crawl.hostAction", // CRAWL-149
     "crawl.path",
     "analysis.start",
     "analysis.status",
@@ -90,6 +91,8 @@ const CATALOG_4_4: &[&str] = &[
     "config.schema",
     "config.diff",
     "config.testRules",
+    "config.issueCatalog",        // UI-151
+    "config.positionRulePreview", // INTEG-085: Vorschau der Trefferzahl
     "crawls.list",
     "crawls.rename",
     "crawls.move",
@@ -180,6 +183,11 @@ const CATALOG_3_6A: &[&str] = &[
     "diag.previewBundle",
     "projects.list",
     "crawls.checkLocation",
+    // OUT-287: Projekt löschen, Vergleiche der Löschrückfrage, Änderungszähler des gemeinsamen Index.
+    "projects.delete",
+    "crawls.comparisons",
+    "crawls.generation",
+    "crawls.control",
     "export.multi",
     "export.presetList",
     "export.presetSave",
@@ -311,6 +319,9 @@ const CATALOG_M4: &[&str] = &[
     // M4-P02 (INTEG-162): Prüfung im Editor und Lauf der eigenen Prompts.
     "ai.promptsCheck",
     "ai.promptsRun",
+    // M4-P03 (INTEG-168 bis -170, additiv): Prompt-Bibliothek und Prompt-Tester.
+    "ai.promptsLibrary",
+    "ai.promptsTest",
     // M4-B01 (AI-100 bis AI-105, additiv): „Frag den Crawl“.
     "ai.askSchema",
     "ai.askPlan",
@@ -359,6 +370,7 @@ const LONG_RUNNING: &[&str] = &[
     "tasks.run",
     "tasks.export",
     "tasks.import",
+    "projects.delete",
     "segment.preview",
     "segment.reassign",
     "auth.openLogin",
@@ -398,6 +410,7 @@ const LONG_RUNNING: &[&str] = &[
     "ai.semanticRun",
     "ai.searchRun",
     "ai.promptsRun",
+    "ai.promptsTest",
 ];
 
 fn names() -> Vec<&'static str> {

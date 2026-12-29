@@ -249,6 +249,69 @@ async fn local_pagespeed_without_runtime_warns_or_fails_with_the_runtime_message
     }
 }
 
+// Eigener Header ohne Erlaubnis: Lighthouse läuft ohne `--extra-headers`, der Hinweis steht einmal auf stderr. Mit Erlaubnis
+// bekommt es die Header, ohne Hinweis. Die Ersatz-CLI schreibt ihre Argumente mit und liefert keinen Bericht.
+// spec: INTEG-132
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn own_headers_reach_local_lighthouse_only_with_permission_and_are_reported_once() {
+    use std::os::unix::fs::PermissionsExt;
+    let server = site("out-basic-site").await;
+    for allowed in [false, true] {
+        let env = Env::new();
+        let calls = env.home.path().join("aufrufe.txt");
+        let cli = env.home.path().join("lighthouse");
+        std::fs::write(
+            &cli,
+            format!(
+                "#!/bin/sh\necho \"$@\" >> '{}'\necho 13.0.0\n",
+                calls.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let config = env.home.path().join("psi-local.osconfig");
+        let mut cfg = CrawlConfig::default();
+        cfg.api.psi.local = true;
+        cfg.api.psi.send_headers = allowed;
+        cfg.api.psi.lighthouse_path = Some(cli);
+        cfg.http.headers = vec![os_model::HeaderEntry {
+            name: "X-Fixture-Kopf".into(),
+            value: "fixture-geheim".into(),
+            host: None,
+        }];
+        cfg.save_file(&config).unwrap();
+        let run = env
+            .run_async(vec![
+                "--crawl".to_string(),
+                "http://site.test/".into(),
+                "--resolve".into(),
+                resolve(&server),
+                "--config".into(),
+                config.to_str().unwrap().into(),
+                "--use-pagespeed".into(),
+            ])
+            .await;
+        assert_eq!(run.code, 0, "{}", run.dump());
+        let calls = std::fs::read_to_string(&calls).unwrap();
+        let runs: Vec<&str> = calls.lines().filter(|l| l.contains("http://")).collect();
+        assert!(runs.len() > 1, "mehrere Seiten: {calls}");
+        for args in runs {
+            assert_eq!(args.contains("--extra-headers="), allowed, "{args}");
+        }
+        // Das mitgeschriebene Protokoll (Zeilen mit Zeitstempel) wiederholt jede Meldung und zählt nicht.
+        let notice = "Hinweis: Lighthouse läuft ohne die eigenen Header. Freigeben unter PageSpeed Insights, Quelle Lokal.";
+        assert_eq!(
+            run.stderr.lines().filter(|l| *l == notice).count(),
+            usize::from(!allowed),
+            "{}",
+            run.dump()
+        );
+        assert!(!run.stderr.contains("X-Fixture-Kopf"), "{}", run.dump());
+        assert!(!run.stderr.contains("fixture-geheim"), "{}", run.dump());
+    }
+}
+
 // RC1-PSILOCAL: Mit `api.psi.lighthouse_path` besteht PSI Lokal die Vorprüfung, auch mit `--require-apis`.
 // spec: INTEG-132
 #[cfg(unix)]

@@ -95,6 +95,10 @@ jobs:
           unset DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY
           cargo test --locked --no-fail-fast ${{ matrix.args }} -- --skip zeitbudget::
 
+      - name: Redirect-Exporte gegen echtes Apache und nginx (AI-084)
+        if: startsWith(matrix.name, 'ai,')
+        run: scripts/ci/redirect-server.sh
+
       - name: Tests os-app bauen
         if: matrix.kind == 'app'
         run: |

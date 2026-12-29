@@ -43,3 +43,13 @@ fix = "If a fallback is useful, add x-default pointing to a suitable selector or
 what = "An HTML language annotation is outside the parsed head element."
 why = "Search engines may ignore annotations placed outside the document head."
 fix = "Move the element into a valid head and fix markup that closes the head prematurely."
+
+[issues.hreflang-self-reference-only]
+what = "All language annotations of the page point only to the page itself."
+why = "A group with a single page names no other language version and has no effect; the other entries are often missing because of a template error."
+fix = "Add the addresses of the other language versions. If there are none, you can remove the annotation."
+
+[issues.hreflang-hreflang-language-differs-from-html-lang]
+what = "The language code the page uses to reference itself and the lang attribute of the html element name different languages."
+why = "The contradiction suggests a wrongly assigned language version or a template that was not adapted."
+fix = "Check the language of the content and correct whichever of the two values is wrong."

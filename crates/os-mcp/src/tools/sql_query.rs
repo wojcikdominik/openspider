@@ -2,6 +2,7 @@
 use super::common::{internal, open_crawl, reject_unknown, req_str};
 use crate::paging::{self, PageArgs};
 use crate::{Tool, ToolClass, ToolContext, ToolError, ToolOutput};
+use os_store::readonly_sql::AgentQueryError;
 use serde_json::{json, Value};
 use std::process::Command;
 
@@ -46,13 +47,13 @@ impl Tool for SqlQuery {
             command.arg("--sql-worker");
             command
         };
-        let data = os_store::readonly_sql::query_isolated(
+        let data = os_store::readonly_sql::query_agent(
             &mut command,
             crawl.file.path(),
             sql,
             &json!({"limit":page.limit,"offset":offset,"ai_views":(ctx.ai_preview)().is_on()}),
         )
-        .map_err(ToolError::InvalidArguments)?;
+        .map_err(query_error)?;
         Ok(ToolOutput {
             summary: json!({"crawl_id":crawl.id.to_string(),"limit":page.limit,"rows":data["rows"].as_array().map(Vec::len)}),
             untrusted: Some(json!({"columns":data["columns"],"rows":data["rows"]})),
@@ -61,5 +62,19 @@ impl Tool for SqlQuery {
                 .as_u64()
                 .map(|n| paging::encode_cursor(&binding, n)),
         })
+    }
+}
+
+/// A message about the query itself is plain text. What SQLite says while the query runs can quote a value of the crawl
+/// and belongs into the data block (AGENT-004).
+fn query_error(error: AgentQueryError) -> ToolError {
+    match error {
+        AgentQueryError::Refused(message) => ToolError::InvalidArguments(message),
+        AgentQueryError::Execution { code, message } => ToolError::InvalidArgumentsWithData {
+            message: format!(
+                "SQL sandbox: the query failed during execution ({code}). The message of SQLite is in the data block."
+            ),
+            untrusted: json!({"sqlite_message": message}),
+        },
     }
 }

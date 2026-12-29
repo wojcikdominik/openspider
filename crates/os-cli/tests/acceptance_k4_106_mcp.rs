@@ -6,7 +6,7 @@
 //!   (Maßnahmenplan, Zugänglichkeit für KI-Crawler, AI-Search-Übersicht) – in beiden Stellungen des Schalters; mit
 //!   Schalter an genau die drei KI-Tabs. Ein `export` eines ausgeblendeten Namens wird abgelehnt wie ein unbekannter Name
 //!   und schreibt keine Datei.
-//! * 10 AGENT-042, Nachtrag 01.12.2026 (K4-104): `tools/list` nennt mit und ohne Schalter dieselben 17 Werkzeuge.
+//! * 10 AGENT-042, Nachtrag 01.12.2026 (K4-104): `tools/list` nennt mit und ohne Schalter dieselben 18 Werkzeuge.
 //!
 //! Alle Klassen freigegeben (`--allow read,crawl,write,cost`), Datenordner, Home und Crawl-Ordner je Test eigene
 //! Temp-Verzeichnisse, Schlüsselspeicher im Arbeitsspeicher.
@@ -373,7 +373,7 @@ fn check_catalog(server: &mut Server, crawl_id: Option<&str>, on: bool) -> Vec<S
 // spec: AGENT-042 [M4]
 // spec: UI-004 [M4]
 // acceptance: independent
-// `tools/list`: aus 17 Werkzeuge, mit Schalter an (Standard) dazu die vier KI-Werkzeuge (AGENT-030).
+// `tools/list`: aus 18 Werkzeuge, mit Schalter an (Standard) dazu die vier KI-Werkzeuge (AGENT-030).
 #[test]
 fn tools_list_adds_only_the_ai_tools_with_the_switch_on() {
     // Der Server liest den Schalter bei jedem Aufruf: Die Einstellungsdatei muss bis zum Ende bestehen.
@@ -381,10 +381,10 @@ fn tools_list_adds_only_the_ai_tools_with_the_switch_on() {
     let (mut on, mut off) = (iso_on.server(), iso_off.server());
     let a = on.tools();
     let b = off.tools();
-    assert_eq!(b.len(), 17, "aus: {b:?}");
+    assert_eq!(b.len(), 18, "aus: {b:?}");
     let added: Vec<_> = a.iter().filter(|t| !b.contains(*t)).collect();
     assert_eq!(added.len(), 4, "an: {a:?}");
-    assert_eq!(a.len(), 21, "an: {a:?}");
+    assert_eq!(a.len(), 22, "an: {a:?}");
 }
 
 // spec: UI-004 [M4]

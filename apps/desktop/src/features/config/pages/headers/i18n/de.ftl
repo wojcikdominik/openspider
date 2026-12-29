@@ -1,5 +1,5 @@
 # Seite HTTP-Header (M2-U13)
-config-headers-desc = Eigene Request-Header gehen an die Hosts der Crawl-Domain. Externe Hosts erhalten einen Header nur, wenn Sie sie nennen.
+config-headers-desc = Eigene Request-Header gehen nur an die Hosts der gecrawlten Website, nie an fremde Hosts. Braucht ein CDN einen Header, tragen Sie es unter „Diese CDNs als intern behandeln“ ein.
 config-headers-table = Request-Header
 config-headers-hint = Eine Zeile pro Header. Ohne Host geht der Header an alle Hosts der Crawl-Domain.
 config-headers-name = Name

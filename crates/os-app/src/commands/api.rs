@@ -888,6 +888,7 @@ fn data_settings(mut value: serde_json::Value) -> serde_json::Value {
             "account",
             "oauth_client_id",
             "lighthouse_path",
+            "send_headers",
         ] {
             object.remove(key);
         }

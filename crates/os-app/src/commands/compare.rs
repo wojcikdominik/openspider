@@ -265,7 +265,10 @@ impl SideInfo {
                 pid: None,
                 live: state == CrawlState::Running,
                 controllable: false,
+                reachable: None,
+                waiting: None,
             },
+            waiting_for_hosts: None,
         }
     }
 }
@@ -1183,6 +1186,10 @@ pub async fn change_overview(
     let preview = super::ai_preview::switch(app);
     Some(
         with_active(app, &ctx.window, move |active| {
+            active
+                .comparison
+                .refresh_issue_overrides()
+                .map_err(compare_error)?;
             let side = active.comparison.current();
             // Plan M4 E1 (E-2 b, M4-F02): ohne Schalter „KI (Vorschau)“ keine KI-Tabs und -Filter.
             let tabs = super::ai_preview::visible_tabs(

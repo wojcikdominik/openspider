@@ -16,7 +16,7 @@ use os_ai::cost::{EstimateTotals, RequestTaskEstimate, TaskEstimate};
 use os_ai::policy::{
     ConsentBook, ConsentGate, ConsentRequest, DataFlowOverview, ProviderPolicies, TaskDataFlow,
 };
-use os_ai::run::dataflow::add_flow;
+use os_ai::run::dataflow::{add_flow, with_recipient};
 use os_ai::run::job::SEGMENT_AFTER_CRAWL_EN;
 use os_ai::run::lists::needs_live_list;
 use os_ai::run::{controls, JobError, ModelListLoader, ModelNeed, RunEnv, INTERRUPTED_EN};
@@ -179,7 +179,7 @@ impl<'a> Call<'a> {
                 ToolError::InvalidArguments("the AI task was cancelled before it started".into())
             })?;
         // Erst jetzt bekannte Listen können Modell und Preis ändern; beides war nicht Teil der Bestätigung.
-        if prepared.new_prices || task.flows(&prepared.env, &settings)? != planned.flows {
+        if prepared.new_prices || flows_of(task, &prepared.env, &settings)? != planned.flows {
             let renewed = self.plan(task, &prepared.env, &lists, &needs, &settings)?;
             // Wer den Lauf bestätigt hat, kannte den Preis nicht: immer erst der neue Voranschlag (AGENT-003).
             if prepared.new_prices {
@@ -205,7 +205,7 @@ impl<'a> Call<'a> {
         // Der Voranschlag sendet nichts; er zählt auch, was erst nach der Einwilligung hinausginge.
         assumed.consent = ConsentGate::cli(true);
         let estimate = task.estimate(&assumed)?;
-        let flows = task.flows(&assumed, settings)?;
+        let flows = flows_of(task, &assumed, settings)?;
         let used: Vec<TaskDataFlow> = flows
             .iter()
             .filter(|f| estimate.uses(f, &flows))
@@ -244,6 +244,18 @@ impl<'a> Call<'a> {
                 .then(|| encode_cursor(&self.binding, end as u64)),
         })
     }
+}
+
+/// Datenflüsse einer Aufgabe; Ollama-Modelle, die laut Modellliste in der Cloud rechnen, nennen sie als Empfänger (08 AI-006).
+fn flows_of(
+    task: &dyn AiTask,
+    env: &RunEnv,
+    settings: &AiAppSettings,
+) -> Result<Vec<TaskDataFlow>, ToolError> {
+    let ollama = env.provider_states.get("ollama");
+    let models = ollama.map_or(&[][..], |s| &s.models);
+    let flows = task.flows(env, settings)?.into_iter();
+    Ok(flows.map(|f| with_recipient(f, models)).collect())
 }
 
 fn missing_consent(flows: &[TaskDataFlow], env: &RunEnv, redaction: bool) -> Vec<ConsentRequest> {

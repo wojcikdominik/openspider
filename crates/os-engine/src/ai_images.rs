@@ -284,6 +284,7 @@ impl ImageFetchPlan {
         let mut foreign = cfg.clone();
         foreign.auth = Default::default();
         foreign.http.headers.clear();
+        foreign.http.accept_language = None; // CRAWL-116: gilt wie ein eigener Header
         foreign.advanced.cookies = os_model::CookieMode::None;
         let internal = config(&own)?;
         if internal.cookies == os_model::CookieMode::None {

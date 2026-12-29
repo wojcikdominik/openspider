@@ -1,10 +1,12 @@
-// Editor eines Prompts (04 INTEG-162 bis -164, -166, -172). Alle Werte gehen unverändert in den Entwurf; geprüft wird im Kern.
+// Editor eines Prompts (04 INTEG-162 bis -166, -172, -175, -190). Alle Werte gehen unverändert in den Entwurf; geprüft wird im Kern.
 import { useId, useRef, useState, type Ref } from "react";
 import { useLanguageStore, useT } from "../../../i18n";
 import { Button, Checkbox, Select, TextField } from "../../../ui/primitives";
 import { useConfig } from "../../config/frame/context";
+import { CLOUD_MARK } from "../settings/api";
 import type { PromptIssue, PromptView } from "./api";
-import { dimensionsOf, inputOf, inputsFor, isDimensions, limitOn, type InputType, type PromptDraft, withDimensions } from "./model";
+import { dimensionsOf, inputOf, inputsFor, isDimensions, limitOn, type InputType, type PromptDraft, type SendEmptyInput, withDimensions } from "./model";
+import { ParameterRows } from "./ParameterRows";
 
 export interface EditorLists {
   categories: Record<string, string[]>;
@@ -12,12 +14,16 @@ export interface EditorLists {
   urlDetails: string[];
   placeholders: string[];
   extractors: string[];
+  segments: string[];
   defaultContentChars: number;
   modelsFor: (provider: string, category: string) => string[];
+  /** Rechnet das Modell in Ollamas Cloud (08 AI-006)? Solche Modelle sind nie vorbelegt. */
+  isCloud?: (provider: string, model: string) => boolean;
 }
 
 const CATEGORIES = ["chat", "embeddings", "moderation"];
 const NONE = "__none";
+const EMPTY: readonly SendEmptyInput[] = ["inherit", "send", "skip"];
 
 /** Befunde des Kerns; zu fehlendem gespeicherten HTML der Weg zur Einstellung (INTEG-162). */
 export function IssueList({ issues, id }: { issues: readonly PromptIssue[]; id?: string }) {
@@ -41,7 +47,7 @@ export function IssueList({ issues, id }: { issues: readonly PromptIssue[]; id?:
 }
 
 /** Textfeld mit Vorschlägen; andere Eingaben bleiben möglich. */
-function ModelField({ value, options, disabled, issues, onChange }: { value: string; options: string[]; disabled: boolean; issues: PromptIssue[]; onChange: (v: string) => void }) {
+function ModelField({ value, options, isCloud, disabled, issues, onChange }: { value: string; options: string[]; isCloud: (model: string) => boolean; disabled: boolean; issues: PromptIssue[]; onChange: (v: string) => void }) {
   const t = useT();
   const id = useId();
   return (
@@ -58,7 +64,8 @@ function ModelField({ value, options, disabled, issues, onChange }: { value: str
         aria-describedby={issues.length ? `${id}-issues` : undefined}
         onChange={(e) => onChange(e.target.value)}
       />
-      <datalist id={`${id}-list`}>{options.map((m) => <option key={m} value={m} />)}</datalist>
+      <datalist id={`${id}-list`}>{options.map((m) => <option key={m} value={m} label={isCloud(m) ? `${m} · ${CLOUD_MARK}` : undefined} />)}</datalist>
+      {isCloud(value) && <p className="os-hint" data-ai-cloud>{t("ai-prompts-model-cloud")}</p>}
       <IssueList id={`${id}-issues`} issues={issues} />
     </div>
   );
@@ -105,7 +112,7 @@ export function PromptEditor({ prompt, view, lists, disabled, onChange }: {
 }) {
   const t = useT();
   const textRef = useRef<HTMLTextAreaElement>(null);
-  const [moreOpen] = useState(!!prompt.systemPrompt || prompt.parameters?.some((p) => prompt.category !== "embeddings" || !isDimensions(p)) || !!prompt.segment);
+  const [moreOpen] = useState(!!prompt.systemPrompt || prompt.parameters?.some((p) => prompt.category !== "embeddings" || !isDimensions(p)) || !!prompt.segment || (prompt.sendEmptyInput ?? "inherit") !== "inherit");
   const patch = (p: Partial<PromptDraft>) => onChange({ ...prompt, ...p });
   const issues = (field: string) => (view?.issues ?? []).filter((i) => i.field === field);
 
@@ -121,12 +128,14 @@ export function PromptEditor({ prompt, view, lists, disabled, onChange }: {
   const withCurrent = (values: readonly string[], current: string) => (values.includes(current) ? values : [...values, current]);
   const unavailable = (label: string) => t("ai-prompts-unavailable", { value: label });
 
+  const cloud = (provider: string, model: string) => lists.isCloud?.(provider, model) ?? false;
+  const firstModel = (provider: string, category: string) => lists.modelsFor(provider, category).find((m) => !cloud(provider, m)) ?? "";
   const setProvider = (provider: string) => {
     const categories = lists.categories[provider] ?? [];
     const category = categories.includes(prompt.category) ? prompt.category : categories[0] ?? prompt.category;
-    patch({ provider, category, model: lists.modelsFor(provider, category)[0] ?? "" });
+    patch({ provider, category, model: firstModel(provider, category) });
   };
-  const setCategory = (category: string) => patch({ category, model: lists.modelsFor(prompt.provider, category)[0] ?? "" });
+  const setCategory = (category: string) => patch({ category, model: firstModel(prompt.provider, category) });
 
   const insert = (placeholder: string) => {
     const text = prompt.prompt ?? "";
@@ -157,7 +166,7 @@ export function PromptEditor({ prompt, view, lists, disabled, onChange }: {
             options={withCurrent(offered, prompt.category).map((c) => ({ value: c, label: categoryLabel(c) }))} />
           <IssueList issues={issues("category")} />
         </div>
-        <ModelField value={prompt.model ?? ""} options={lists.modelsFor(prompt.provider, prompt.category)} disabled={disabled} issues={issues("model")} onChange={(model) => patch({ model })} />
+        <ModelField value={prompt.model ?? ""} options={lists.modelsFor(prompt.provider, prompt.category)} isCloud={(m) => cloud(prompt.provider, m)} disabled={disabled} issues={issues("model")} onChange={(model) => patch({ model })} />
       </div>
       {CATEGORIES.includes(prompt.category) && <p className="os-hint">{t(`ai-prompts-category-${prompt.category}-hint`)}</p>}
       {embeds && (
@@ -206,29 +215,22 @@ export function PromptEditor({ prompt, view, lists, disabled, onChange }: {
           {prompt.category === "chat" && (
             <TextArea label={t("ai-prompts-system")} value={prompt.systemPrompt ?? ""} rows={3} disabled={disabled} hint={t("ai-prompts-system-hint")} onChange={(systemPrompt) => patch({ systemPrompt })} />
           )}
-          {parameters.length > 0 && (
+          {prompt.category !== "moderation" || parameters.length > 0 ? (
             <div>
-              <p className="os-label">{t("ai-prompts-parameters")}</p>
-              <ul className="os-ai-prompt-params">
-                {parameters.map((p, i) => (
-                  <li key={`${p.name}|${i}`}>
-                    <code>{p.name} = {JSON.stringify(p.value)}</code>
-                    <Button isDisabled={disabled} aria-label={t("ai-prompts-drop", { value: p.name })} onPress={() => patch({ parameters: prompt.parameters!.filter((x) => x !== p) })}>{t("ai-prompts-drop-label")}</Button>
-                  </li>
-                ))}
-              </ul>
+              <ParameterRows parameters={prompt.parameters ?? []} hidden={(p) => embeds && isDimensions(p)} disabled={disabled} onChange={(next) => patch({ parameters: next })} />
               <IssueList issues={issues("parameters")} />
             </div>
-          )}
-          {!!prompt.segment && (
-            <div>
-              <div className="os-cfg-inline">
-                <span>{t("ai-prompts-segment", { segment: prompt.segment })}</span>
-                <Button isDisabled={disabled} aria-label={t("ai-prompts-drop", { value: prompt.segment })} onPress={() => { const { segment: _drop, ...rest } = prompt; onChange(rest); }}>{t("ai-prompts-drop-label")}</Button>
-              </div>
-              <IssueList issues={issues("segment")} />
-            </div>
-          )}
+          ) : null}
+          <div>
+            <Select label={t("ai-prompts-segment")} value={prompt.segment || NONE} isDisabled={disabled}
+              onChange={(v) => { const { segment: _old, ...rest } = prompt; onChange(v === NONE ? rest : { ...rest, segment: v }); }}
+              options={[{ value: NONE, label: t("ai-prompts-segment-none") }, ...(prompt.segment ? withCurrent(lists.segments, prompt.segment) : lists.segments).map((v) => ({ value: v, label: v }))]} />
+            {!!prompt.segment && <p className="os-hint">{t("ai-prompts-segment-hint")}</p>}
+            <IssueList issues={issues("segment")} />
+          </div>
+          <Select label={t("ai-prompts-empty")} value={prompt.sendEmptyInput ?? "inherit"} isDisabled={disabled}
+            onChange={(v) => patch({ sendEmptyInput: v as SendEmptyInput })}
+            options={EMPTY.map((v) => ({ value: v, label: t(`ai-prompts-empty-${v}`) }))} />
         </div>
       </details>
     </div>

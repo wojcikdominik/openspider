@@ -1,6 +1,8 @@
 status-mode = Modus: { $mode }
 status-idle = Bereit
 status-running = Läuft
+status-finishing = Crawl wird abgeschlossen
+status-finishing-locked = Alle Abrufe sind beendet, OpenSpider schreibt nur noch den Abschluss in die Crawl-Datei. Es gibt nichts mehr anzuhalten.
 status-paused = Pausiert
 status-paused-merging = Pausiert – Datei wird zusammengeführt
 status-stopped-merging = Gestoppt – Datei wird zusammengeführt
@@ -40,3 +42,5 @@ u35-card-count = { $done } / { $total } URLs
 u35-card-rate = { $value } URLs/s
 u35-card-elapsed = Laufzeit: { $value }
 u35-card-eta = Restzeit: { $value }
+status-sitemap-relative = relative Sitemap-Angabe ohne Start-URL: { $entry }
+status-sitemap-invalid = ungültige Sitemap-Angabe: { $entry }

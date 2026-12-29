@@ -35,12 +35,12 @@ fn with(f: impl FnOnce(&mut Capture)) {
 }
 
 /// Beginnt einen Mitschnitt auf diesem Thread.
-pub(super) fn start() {
+pub(crate) fn start() {
     CAPTURE.with(|c| *c.borrow_mut() = Some(Capture::default()));
 }
 
 /// Beendet den Mitschnitt und liefert ihn.
-pub(super) fn take() -> Capture {
+pub(crate) fn take() -> Capture {
     CAPTURE.with(|c| c.borrow_mut().take()).unwrap_or_default()
 }
 

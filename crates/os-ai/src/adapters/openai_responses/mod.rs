@@ -328,7 +328,8 @@ impl OpenAiResponses {
         repair: Option<&RepairRequest>,
         observer: Option<&Limiter>,
     ) -> Result<ResponsesReply, AttemptFailure> {
-        let body = responses_body(request, &self.schema_name, repair);
+        let mut body = responses_body(request, &self.schema_name, repair);
+        crate::adapters::extra::top_level(&mut body);
         let reply = self.http.post_json(ENDPOINT, &body, observer).await?;
         Ok(redact_responses(parse_responses(&reply), &self.http))
     }

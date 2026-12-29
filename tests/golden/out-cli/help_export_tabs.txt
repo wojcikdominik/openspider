@@ -186,6 +186,7 @@ H2:Non-sequential
 H2:Over X Characters
 Hreflang:All
 Hreflang:Contains Hreflang
+Hreflang:Hreflang Language Differs From HTML Lang
 Hreflang:Inconsistent Language & Region Return Links
 Hreflang:Incorrect Language & Region Codes
 Hreflang:Missing
@@ -198,6 +199,7 @@ Hreflang:Non-200 Hreflang URLs
 Hreflang:Non-Canonical Return Links
 Hreflang:Not Using Canonical
 Hreflang:Outside <head>
+Hreflang:Self Reference Only
 Hreflang:Unlinked Hreflang URLs
 Images:All
 Images:Alt Text Over X Characters
@@ -206,6 +208,7 @@ Images:Incorrectly Sized Images
 Images:Missing Alt Attribute
 Images:Missing Alt Text
 Images:Missing Size Attributes
+Images:Missing Title Attribute
 Images:Over X KB
 Internal:All
 Internal:CSS
@@ -234,6 +237,7 @@ JavaScript:Page Title Only In Rendered HTML
 JavaScript:Page Title Updated By JavaScript
 JavaScript:Pages With Blocked Resources
 JavaScript:Pages With JavaScript Errors
+JavaScript:Render Wait Limit Reached
 Link Metrics:All
 Links:All
 Links:Follow & Nofollow Internal Inlinks To Page
@@ -243,6 +247,7 @@ Links:Internal Outlinks With No Anchor Text
 Links:Non-Descriptive Anchor Text In Internal Outlinks
 Links:Non-Indexable Page Inlinks Only
 Links:Outlinks To Localhost
+Links:Pages With Empty Anchor Tags
 Links:Pages With High Crawl Depth
 Links:Pages With High External Outlinks
 Links:Pages With High Internal Outlinks
@@ -385,6 +390,18 @@ Sitemaps:URLs In Sitemap
 Sitemaps:URLs Not In Sitemap
 Sitemaps:XML Sitemap With Over 50MB
 Sitemaps:XML Sitemap With Over 50k URLs
+Social:All
+Social:Open Graph Incomplete
+Social:Open Graph Missing
+Social:Open Graph Relative URL
+Social:Social Image Below Minimum Size
+Social:Social Image Below Recommended Size
+Social:Social Image Not 200
+Social:Social Image Over X MB
+Social:Social Image Unsupported Format
+Social:Twitter Card Incomplete
+Social:Twitter Card Invalid Type
+Social:Twitter Card Missing
 Structured Data:All
 Structured Data:Contains Structured Data
 Structured Data:JSON-LD URLs

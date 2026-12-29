@@ -24,6 +24,7 @@ os-cli/linux_server | läuft im Schritt golden (linux-core.sh) einzeln gegen die
 os-cli/run_task_cli | startet Chromium
 os-cli/run_task_inproc | führt den Taskplaner-Lauf im eigenen Prozess aus (prozessweiter Geheimnisspeicher)
 os-engine/core_limits | startet Chromium
+os-export/acceptance_social_rendering | startet Chromium
 os-export/links_bench | Benchmark, misst den Speicher des Prozesses
 os-export/pipeline_bench | Benchmark, misst den Speicher des Prozesses
 os-export/pipeline_perf | Benchmark, misst den Speicher des Prozesses

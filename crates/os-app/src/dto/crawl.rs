@@ -17,8 +17,10 @@ pub struct ValidateStartUrlArgs {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct NormalizedUrl {
-    /// Normalisierte Start-URL.
+    /// Normalisierte Start-URL ohne Zugangsdaten.
     pub normalized: String,
+    /// Die Eingabe enthielt Name oder Kennwort; `normalized` enthält sie nicht mehr (CRAWL-001).
+    pub credentials_removed: bool,
 }
 
 /// Quelle der URL-Liste (`crawl.parseList`).
@@ -159,6 +161,10 @@ pub struct CrawlSummaryDto {
     pub schema_version: u32,
     /// Besitzer; fremde laufende Crawls öffnet die App nur lesend live (F-14).
     pub owner: CrawlOwner,
+    /// Der pausierte Crawl wartet nur auf nicht antwortende Hosts, sein Prozess prüft weiter (CRAWL-149); er nimmt „Pausieren“ und
+    /// „Fortsetzen“ an.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_for_hosts: Option<bool>,
 }
 
 /// Argument von `crawl.saveAs`.

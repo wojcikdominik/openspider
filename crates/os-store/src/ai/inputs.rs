@@ -14,6 +14,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::error::StoreError;
+use crate::owner::immediate;
 
 /// Bildkontext eines Bildes der Seite.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -143,7 +144,7 @@ pub fn write_all(conn: &Connection, rows: &[(i64, StoredInputs)]) -> Result<usiz
     if rows.is_empty() {
         return Ok(0);
     }
-    let tx = conn.unchecked_transaction()?;
+    let tx = immediate(conn)?;
     let mut bytes = 0;
     for (url_id, inputs) in rows {
         bytes += write(&tx, *url_id, inputs)?;

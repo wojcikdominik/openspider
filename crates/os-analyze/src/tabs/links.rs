@@ -61,6 +61,17 @@ const NO_ANCHOR: &str = "EXISTS (SELECT 1 FROM links l JOIN urls t ON t.id = l.t
     WHERE l.source_id = u.id AND l.link_type = 'Hyperlink' AND l.crawlable = 1 AND t.is_internal = 1 \
     AND COALESCE(l.anchor, '') COLLATE OS_ANCHOR = '' AND COALESCE(l.alt_text, '') COLLATE OS_ANCHOR = '')";
 
+/// Leere Link-Elemente der Seite (TECH-147), beim Parsen gezählt; leer bei Crawl-Dateien ohne diese Zählung.
+const EMPTY_ANCHORS: &str =
+    "(SELECT e.v_int FROM url_ext e WHERE e.url_id = u.id AND e.key = 'link.empty_anchors')";
+
+/// Die Datei enthält die Fakten, die der Parser mit TECH-091 und TECH-147 zugleich eingeführt hat (die Zählung steht an
+/// jeder ausgewerteten HTML-Seite, auch mit 0) – oder keine HTML-Seite, an der sie fehlen könnten.
+pub(crate) const HTML_FACTS_CAPTURED: &str =
+    "EXISTS (SELECT 1 FROM url_ext e WHERE e.key = 'link.empty_anchors') \
+    OR NOT EXISTS (SELECT 1 FROM urls u WHERE u.is_internal = 1 AND u.content_class = 'HTML' \
+        AND u.status_code BETWEEN 200 AND 299)";
+
 fn column(key: &'static str, sql: &'static str, kind: ColumnKind) -> ColumnDef {
     ColumnDef {
         key,
@@ -162,6 +173,7 @@ pub fn tab() -> TabDef {
                 ColumnKind::Int,
             ),
             column("Unique External JS Outlinks", "NULL", ColumnKind::Int),
+            column("Empty Anchor Tags", EMPTY_ANCHORS, ColumnKind::Int),
         ],
         filters: vec![
             filter("All", "1", false),
@@ -188,6 +200,14 @@ pub fn tab() -> TabDef {
                 UNCRAWLABLE_PAGE,
                 false,
             ),
+            FilterDef {
+                requires: vec![crate::defs::Requirement::Captured(HTML_FACTS_CAPTURED)],
+                ..filter(
+                    "Pages With Empty Anchor Tags",
+                    "u.id IN (SELECT url_id FROM url_ext WHERE key = 'link.empty_anchors' AND v_int > 0)",
+                    false,
+                )
+            },
         ],
         default_sort: vec![SortKey {
             column: "Address".to_string(),

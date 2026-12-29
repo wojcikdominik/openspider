@@ -88,7 +88,9 @@ impl Price {
             return Some(Self::OpenRouter(Box::new(m)));
         }
         if provider == "ollama" {
-            return Some(Self::Rates(crate::adapters::ollama::rates()));
+            return Some(Self::Rates(crate::adapters::ollama::cloud::rates(
+                &plan.model,
+            )));
         }
         env.prices
             .rates(provider, model, &plan.model.endpoint)

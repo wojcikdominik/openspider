@@ -40,6 +40,11 @@ fn only_os_store_installs_the_sandbox() {
         let mut hits = Vec::new();
         scan(&src, &mut hits);
         if dir.ends_with("os-store") {
+            // Ausnahme (Ja des Nutzers vom 28.12.2026): Das Vorauslesen für `links_target` liest über den
+            // Fortschritts-Aufruf nur den Stand des eigenen Aufbaus ab; es führt kein fremdes SQL aus (PERF-003).
+            hits.retain(|h| {
+                !(h.contains("link_readahead.rs") && h.ends_with(": sqlite3_progress_handler"))
+            });
             own = hits;
         } else {
             assert!(hits.is_empty(), "{hits:?}");

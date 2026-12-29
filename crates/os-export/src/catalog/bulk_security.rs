@@ -119,7 +119,7 @@ fn forms(
     let query = format!("SELECT s.address, json_extract(f.value,'$.action'), json_extract(f.value,'$.raw'), json_extract(f.value,'$.path'), json_extract(f.value,'$.position'), t.size_bytes, CASE WHEN t.state='done' AND t.status_code>0 THEN t.status_code END, COALESCE(t.status,'Not Crawled') FROM url_ext e JOIN urls s ON s.id=e.url_id, json_each(e.v_text) f LEFT JOIN urls t ON t.url=json_extract(f.value,'$.action') WHERE e.key='security.forms' AND {HTML_SOURCE} AND {condition} ORDER BY json_extract(f.value,'$.action') COLLATE OS_TEXT, s.address COLLATE OS_TEXT, CAST(f.key AS INTEGER)");
     let mut stmt = sql(job.file.conn().prepare(&query))?;
     let mut rows = sql(stmt.query([]))?;
-    let kinds = links_export::link_kinds();
+    let kinds = links_export::link_kinds_of(job.file)?;
     let mut count = 0;
     while let Some(row) = sql(rows.next())? {
         let text =
@@ -137,26 +137,26 @@ fn forms(
         };
         let bytes = sql(row.get::<_, Option<i64>>(5))?.map_or(Value::Null, Value::Int);
         let status = sql(row.get::<_, Option<i64>>(6))?.map_or(Value::Null, Value::Int);
-        writer.row(
-            &kinds,
-            &[
-                Value::from("Form"),
-                text(0)?,
-                action,
-                bytes,
-                Value::Null,
-                Value::Null,
-                status,
-                text(7)?,
-                Value::from("True"),
-                Value::Null,
-                Value::Null,
-                Value::from(path_type),
-                text(3)?,
-                text(4)?,
-                Value::from("HTML"),
-            ],
-        )?;
+        let mut values = vec![
+            Value::from("Form"),
+            text(0)?,
+            action,
+            bytes,
+            Value::Null,
+            Value::Null,
+            status,
+            text(7)?,
+            Value::from("True"),
+            Value::Null,
+            Value::Null,
+            Value::from(path_type),
+            text(3)?,
+            text(4)?,
+            Value::from("HTML"),
+        ];
+        // Formulare sind keine Hyperlinks: `Position Rule` bleibt leer (INTEG-085).
+        values.resize(kinds.len(), Value::Null);
+        writer.row(&kinds, &values)?;
         count += 1;
     }
     Ok(count)
@@ -170,6 +170,7 @@ pub(crate) fn stream_references(
     condition: &str,
     internal: bool,
 ) -> Result<u64, ExportError> {
+    let rule_sql = os_store::position_rules::RULE_SQL;
     let query = format!(
         r#"WITH refs AS (
         SELECT e.url_id, r.value, CAST(r.key AS INTEGER) AS idx
@@ -198,26 +199,37 @@ pub(crate) fn stream_references(
              l.anchor, CASE WHEN t.state='done' AND t.status_code>0 THEN t.status_code END,
              CASE WHEN t.state IS NULL OR t.state<>'done' OR t.status_code IS NULL THEN 'Not Crawled' ELSE t.status END,
              CASE WHEN l.follow<>0 THEN 'True' ELSE 'False' END, l.target_attr, l.rel, l.path_type,
-             l.link_path, l.link_position, l.link_origin, CASE WHEN t.is_internal=1 THEN 'True' ELSE 'False' END
+             l.link_path, l.link_position, l.link_origin, CASE WHEN t.is_internal=1 THEN 'True' ELSE 'False' END,
+             CASE WHEN l.id>0 THEN {rule_sql} END
        FROM security_links l JOIN urls s ON s.id=l.source_id LEFT JOIN urls t ON t.id=l.target_id
        WHERE {condition} ORDER BY COALESCE(t.address,l.resolved,l.target_raw) COLLATE OS_TEXT,
              s.address COLLATE OS_TEXT, l.position, l.id"#
     );
     let mut stmt = sql(job.file.conn().prepare(&query))?;
     let mut rows = sql(stmt.query([]))?;
-    let mut kinds = links_export::link_kinds();
+    let mut kinds = if internal {
+        links_export::link_kinds()
+    } else {
+        links_export::link_kinds_of(job.file)?
+    };
+    let rule = kinds.len() > links_export::LINK_COLUMNS.len();
     if internal {
         kinds.push(os_analyze::ColumnKind::Text);
     }
+    let columns = kinds.len() - usize::from(rule);
     let mut count = 0;
     while let Some(row) = sql(rows.next())? {
         let mut values = Vec::with_capacity(kinds.len());
-        for i in 0..kinds.len() {
+        for i in 0..columns {
             values.push(if i == 3 || i == 6 {
                 sql(row.get::<_, Option<i64>>(i))?.map_or(Value::Null, Value::Int)
             } else {
                 sql(row.get::<_, Option<String>>(i))?.map_or(Value::Null, Value::Text)
             });
+        }
+        if rule {
+            let name = sql(row.get::<_, Option<String>>(columns + 1))?;
+            values.push(name.map_or(Value::Null, Value::Text));
         }
         writer.row(&kinds, &values)?;
         count += 1;

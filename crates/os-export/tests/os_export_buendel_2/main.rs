@@ -5,6 +5,12 @@
 #[path = "../../../../tests/buendel/waechter.rs"]
 mod buendel_waechter;
 
+#[path = "../acceptance_social_checks.rs"]
+pub mod acceptance_social_checks;
+
+#[path = "../acceptance_social_images.rs"]
+pub mod acceptance_social_images;
+
 #[path = "../bulk_links_m2.rs"]
 pub mod bulk_links_m2;
 

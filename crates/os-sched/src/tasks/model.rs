@@ -122,6 +122,9 @@ pub enum Overlap {
     Skip,
 }
 
+/// Höchstdauer einer Pause in Stunden ohne eigene Angabe (OUT-286).
+pub const DEFAULT_MAX_PAUSE_H: u32 = 24;
+
 /// Ausführung (OUT-163, OUT-166, OUT-167, OUT-171).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Execution {
@@ -143,6 +146,9 @@ pub struct Execution {
     /// Mit dem vorherigen Crawl des Projekts vergleichen (OUT-152).
     #[serde(default)]
     pub auto_compare: bool,
+    /// Pausierte Läufe beenden nach (h); 0 = unbegrenzt, fehlt = [`DEFAULT_MAX_PAUSE_H`] (OUT-286).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_pause_h: Option<u32>,
 }
 
 impl Default for Execution {
@@ -154,6 +160,7 @@ impl Default for Execution {
             wake: false,
             timeout_min: None,
             auto_compare: false,
+            max_pause_h: None,
         }
     }
 }

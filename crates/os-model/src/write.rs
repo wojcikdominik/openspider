@@ -76,6 +76,42 @@ pub struct WriteBatch {
     /// KI-Eingaben neu gecrawlter Seiten → `page_ai_inputs` (08 AI-032, „Neu crawlen“): in derselben Transaktion wie die
     /// Seite, deren alten Eintrag `PageWrite::replace` löscht. Während eines Crawls schreibt sie die KI-Warteschlange.
     pub ai_inputs: Vec<crate::ai::hook::PageAiFields>,
+    /// Social-Metadaten je Seite → `social_tags` (TECH-320); ersetzt die bisherigen Angaben der Seite.
+    pub social_tags: Vec<SocialTagsWrite>,
+    /// Geprüfte Social-Bilder → `social_images` (TECH-323).
+    pub social_images: Vec<SocialImageWrite>,
+}
+
+/// Social-Metadaten einer Seite (TECH-320).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SocialTagsWrite {
+    /// Seite.
+    pub url_id: UrlId,
+    /// Angaben in Dokumentreihenfolge.
+    pub tags: Vec<crate::SocialTag>,
+}
+
+/// Ergebnis der Prüfung eines Social-Bilds (TECH-323).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SocialImageWrite {
+    /// Adresse aus den Social-Metadaten, aufgelöst.
+    pub url: String,
+    /// Adresse der letzten Antwort nach Weiterleitungen.
+    pub final_url: String,
+    /// Endstatus; 0 ohne Antwort.
+    pub status_code: u16,
+    /// Statustext.
+    pub status: String,
+    /// `Content-Type` der Antwort.
+    pub content_type: Option<String>,
+    /// Bildformat nach dem Dateikopf, ersatzweise nach `Content-Type`; `None` = kein bekanntes Bildformat.
+    pub format: Option<String>,
+    /// Dateigröße in Bytes.
+    pub size_bytes: Option<u64>,
+    /// Breite und Höhe aus dem Dateikopf.
+    pub dimensions: Option<(u32, u32)>,
+    /// Zeitpunkt der Prüfung.
+    pub fetched_at: Timestamp,
 }
 
 /// Ein Beleg (CRAWL-153). Schlüssel ist `(signal, pattern)`: Ein zweiter Eintrag ersetzt Messwerte, Beispiele und die Zahl

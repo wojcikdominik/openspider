@@ -163,6 +163,10 @@ pub(crate) const INT_RANGES: &[IntRange] = &[
     r("limits.max_page_kb", 0, Some(1 << 30)),
     r("speed.threads", 1, Some(200)),
     r("speed.max_per_host", 1, Some(200)),
+    r("speed.unresponsive.after_s", 10, Some(3600)),
+    r("speed.unresponsive.min_failures", 1, Some(100)),
+    r("speed.unresponsive.probe_interval_s", 1, Some(600)),
+    r("speed.unresponsive.max_pause_min", 0, Some(u32::MAX as i64)),
     r("advanced.response_timeout_s", 1, Some(3600)),
     r("robots.retries", 0, Some(10)),
     r("robots.retry_delay_s", 0, Some(3600)),
@@ -229,6 +233,9 @@ pub(crate) const INT_RANGES: &[IntRange] = &[
     r("dataforseo.llm.top_n", 1, Some(500)),
     r("dataforseo.llm.results_per_keyword", 1, Some(100)),
     r("rendering.tabs", 1, Some(64)),
+    r("rendering.idle_window_ms", 100, Some(5_000)),
+    r("rendering.idle_max_s", 1, Some(60)),
+    r("rendering.idle_ignore_open_s", 1, Some(60)),
     r("rendering.restart_after_pages", 1, Some(1 << 30)),
     r("rendering.restart_memory_mb", 64, Some(1 << 20)),
     r("rendering.page_timeout_s", 1, Some(3600)),
@@ -781,6 +788,48 @@ impl CrawlConfig {
                     rep,
                     format!("link_positions.rules[{i}].position"),
                     "darf nicht leer sein",
+                );
+            }
+        }
+
+        // „Nicht verfolgen“ (INTEG-085)
+        let mut names = std::collections::HashSet::new();
+        for (i, r) in self.link_positions.exclude.iter().enumerate() {
+            let at = |field: &str| format!("link_positions.exclude[{i}]{field}");
+            if r.name.trim().is_empty() {
+                bad(rep, at(".name"), "darf nicht leer sein");
+            } else if !names.insert(r.name.trim()) {
+                bad(rep, at(".name"), "Name ist nicht eindeutig");
+            }
+            if r.positions.is_empty() && r.path_contains.is_empty() {
+                bad(
+                    rep,
+                    at(""),
+                    "mindestens eine Position oder ein Pfad-Teilstring erforderlich",
+                );
+            }
+            for p in &r.positions {
+                if !self.link_positions.rules.iter().any(|k| k.position == *p) {
+                    bad(
+                        rep,
+                        at(".positions"),
+                        format!("unbekannte Position \"{p}\""),
+                    );
+                }
+            }
+            // Ein leerer Teilstring träfe jeden Link.
+            if r.path_contains.iter().any(|p| p.trim().is_empty()) {
+                bad(
+                    rep,
+                    at(".path_contains"),
+                    "leere Teilstrings sind unzulässig",
+                );
+            }
+            if let Err(e) = fancy_regex::Regex::new(&r.allow_url) {
+                bad(
+                    rep,
+                    at(".allow_url"),
+                    format!("ungültiger regulärer Ausdruck: {e}"),
                 );
             }
         }

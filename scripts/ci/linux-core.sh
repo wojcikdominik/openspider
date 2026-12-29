@@ -2,7 +2,7 @@
 # Linux-Serverbetrieb von Kern, CLI und MCP-STDIO (OUT-273, Etappe E0, Paket M2-V01).
 #
 # Aufruf:  scripts/ci/linux-core.sh [schritt ...]
-#   Schritte: fmt | clippy | chromium | disk | test | release | golden | all (Standard: all)
+#   Schritte: fmt | clippy | chromium | disk | test | test-app | test-rest | release | golden | all (Standard: all)
 #
 #   fmt       cargo fmt --all --check
 #   clippy    cargo clippy --workspace --exclude openspider-desktop --all-targets --locked -- -D warnings
@@ -15,6 +15,7 @@
 #             mit der Skip-Liste scripts/ci/linux-core-skips.txt (Ziel: leer), in zwei Teilen (erst os-app, dann der
 #             Rest; dazwischen werden die Testprogramme gelöscht); prüft je Teil nach dem Kompilieren `disk`;
 #             die Zeitbudget-Tests (Modul `zeitbudget`) laufen je Teil danach seriell über scripts/ci/zeitbudget.sh
+#   test-app  nur der erste, test-rest nur der zweite Teil von `test` (zwei parallele Jobs in linux-core.yml)
 #   release   cargo build --release -p os-cli --locked; Binärdatei nach target/linux-core/openspider
 #   golden    os-cli-Test tests/linux_server.rs gegen die Release-Binärdatei (Crawl von out-basic-site, Golden
 #             Internal:All, MCP-STDIO, Fehler statt Hänger bei fehlendem Geheimnis)
@@ -203,10 +204,23 @@ drop_test_binaries() {
   df -h "$CARGO_TARGET" | tail -n 1
 }
 
-step_test() {
+prepare_test() {
   log "cargo test (ohne openspider-desktop), OPENSPIDER_SECRET_STORE=$OPENSPIDER_SECRET_STORE, ohne D-Bus"
   [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] || die "DBUS_SESSION_BUS_ADDRESS darf im Testlauf nicht gesetzt sein"
   load_skips
+}
+
+step_test_app() {
+  prepare_test
+  run_test_part -p os-app
+}
+
+step_test_rest() {
+  prepare_test
+  run_test_part --workspace --exclude openspider-desktop --exclude os-app
+}
+
+step_test() {
   # 15.12.2026: Die rund 1 000 Testprogramme des Workspace belegen ohne Debuginfo 118 GiB; auf int/server-2 blieben vor
   # dem Testlauf 0,8 GiB frei (Lauf 49402393063, auf main zuvor 5,9 GiB). Wie im Job `spec-coverage` (ci.yml) laufen die
   # Tests deshalb in zwei Teilen: erst os-app, dann der Rest; dazwischen werden die Testprogramme gelöscht. Umfang und
@@ -215,12 +229,12 @@ step_test() {
   # Fehler beim Kompilieren bliebe unbemerkt. Der zweite Teil läuft auch nach einem roten ersten.
   local first=0 second=0
   set +e
-  ( set -e; run_test_part -p os-app )
+  ( set -e; step_test_app )
   first=$?
   set -e
   drop_test_binaries
   set +e
-  ( set -e; run_test_part --workspace --exclude openspider-desktop --exclude os-app )
+  ( set -e; step_test_rest )
   second=$?
   set -e
   [ "$first" -eq 0 ] || return "$first"
@@ -278,8 +292,8 @@ main() {
   for s in "${steps[@]}"; do
     case "$s" in
       all) run_all ;;
-      fmt | clippy | chromium | disk | test | release | golden) timed "$s" "step_$s" ;;
-      *) die "Unbekannter Schritt: $s (fmt | clippy | chromium | disk | test | release | golden | all)" ;;
+      fmt | clippy | chromium | disk | test | test-app | test-rest | release | golden) timed "$s" "step_${s//-/_}" ;;
+      *) die "Unbekannter Schritt: $s (fmt | clippy | chromium | disk | test | test-app | test-rest | release | golden | all)" ;;
     esac
   done
 }

@@ -127,7 +127,7 @@ pub async fn notify_task_with_context(
     context: &DeliveryContext<'_>,
 ) -> Result<bool, MailError> {
     use crate::history::RunResult;
-    if matches!(record.result, RunResult::Skipped | RunResult::Running) {
+    if record.result == RunResult::Skipped || record.result.is_open() {
         return Ok(false);
     }
     let settings =

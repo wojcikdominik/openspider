@@ -6,7 +6,9 @@ mod runtime;
 #[cfg(test)]
 mod tests;
 
-pub use manage::{network_warning, snippet_name, PendingImport, SnippetManager};
+pub use manage::{
+    network_warning, placeholder_warning, snippet_name, PendingImport, SnippetManager,
+};
 pub use runtime::run;
 
 use os_model::{

@@ -121,7 +121,7 @@ pub fn dynamic_entries(cfg: &CrawlConfig) -> Vec<DynamicEntry> {
                     &condition,
                     &[],
                     LinkOrder::Inlinks,
-                    &links_export::link_kinds(),
+                    &links_export::link_kinds_of(job.file)?,
                     writer,
                 )
             }),

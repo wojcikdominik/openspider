@@ -389,6 +389,8 @@ string_enum! {
         /// Grenze des Ressourcentyps erreicht (CRAWL-157); welcher Typ es war, steht im URL-Flag
         /// [`crate::ext::FLAG_RESOURCE_LIMIT`].
         ResourceLimit => "resource_limit",
+        /// Nur über Links erreichbar, die eine Positionsregel nicht verfolgt (INTEG-085).
+        PositionRule => "position_rule",
     }
 }
 
@@ -533,6 +535,16 @@ string_enum! {
         #[default]
         Text => "text",
         JavaScript => "javascript",
+    }
+}
+
+string_enum! {
+    /// Warte-Strategie des Renderings nach `load` (CRAWL-150).
+    #[derive(Default)]
+    pub enum RenderWaitStrategy {
+        #[default]
+        Fixed => "fixed",
+        NetworkIdle => "network_idle",
     }
 }
 

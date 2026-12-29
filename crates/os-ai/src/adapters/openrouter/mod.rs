@@ -776,7 +776,8 @@ impl OpenRouterAdapter {
                 self.reasoning_skipped.fetch_add(1, Ordering::Relaxed);
             }
         }
-        let body = self.request_body(request, repair);
+        let mut body = self.request_body(request, repair);
+        crate::adapters::extra::top_level(&mut body);
         let structured = request.response_schema.is_some();
         crate::decisions::tester::probe::sent(&body);
         let started = Instant::now();

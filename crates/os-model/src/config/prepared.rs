@@ -9,10 +9,6 @@ use crate::enums::string_enum;
 /// Abschnitte und Schlüssel, die noch kein Paket freigeschaltet hat. `--help set`, Vorschläge bei Tippfehlern und
 /// Schlüssellisten nennen sie nicht; ein Profil oder `--set` darf sie setzen. Das Fachpaket streicht seine Zeile hier.
 pub const PREPARED_KEYS: &[&str] = &[
-    // Social-Tab (03 TECH-320, TECH-323)
-    "extraction.social",
-    "extraction.social_images",
-    "social",
     // DataForSEO (09): B01 und die übrigen Pakete
     "link_metrics",
     "dataforseo",

@@ -193,6 +193,47 @@ async fn ignoring_robots_crawls_the_start_url_without_a_start_dialog() {
     assert!(start_notices(&notices).is_empty(), "{notices:?}");
 }
 
+// Eigener Header ohne Erlaubnis: Nach dem Lauf meldet die App einmal, dass Lighthouse ohne ihn lief, ohne Namen und Wert.
+// spec: INTEG-132
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_reports_once_that_lighthouse_got_no_own_headers() {
+    use std::os::unix::fs::PermissionsExt;
+    let site = os_testsite::TestSite::start("ui/fx-ui-basic")
+        .await
+        .unwrap();
+    for allowed in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        // Ersatz-CLI ohne Bericht: Fehler je Seite, der Lauf geht weiter.
+        let cli = dir.path().join("lighthouse");
+        std::fs::write(&cli, "#!/bin/sh\necho 13.0.0\n").unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let app = app(dir.path());
+        let mut cfg = config(RobotsMode::Ignore);
+        cfg.limits.max_urls = 5;
+        cfg.api.psi.enabled = true;
+        cfg.api.psi.local = true;
+        cfg.api.psi.send_headers = allowed;
+        cfg.api.psi.lighthouse_path = Some(cli);
+        cfg.http.headers = vec![os_model::HeaderEntry {
+            name: "X-Fixture".into(),
+            value: "geheim".into(),
+            host: None,
+        }];
+        let (state, notices) = crawl(&app, &format!("{}/", site.base_url()), cfg).await;
+        assert_eq!(state, CrawlState::Completed, "{notices:?}");
+        let found: Vec<_> = notices
+            .iter()
+            .filter(|n| n.code == "lighthouse-headers-withheld")
+            .collect();
+        assert_eq!(found.len(), usize::from(!allowed), "{notices:?}");
+        for notice in found {
+            assert_eq!(notice.level, NoticeLevel::Warning);
+            assert!(notice.args.is_empty(), "{notice:?}");
+        }
+    }
+}
+
 // Nur eine Sperre per `Disallow` meldet `start-robots`; eine nicht erreichbare robots.txt bleibt ein Fehlschlag (B4-UNREACH).
 // spec: UI-019
 // spec: CRAWL-128
@@ -313,4 +354,47 @@ async fn a_failed_run_sends_no_success_mail_but_a_robots_block_does() {
     let messages = messages_after(&mock, Duration::from_secs(10), 1).await;
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert!(!messages[0].contains("[FAILED]"), "{}", messages[0]);
+}
+
+// Name und Kennwort der Start-URL erscheinen weder im Crawl noch in der Meldung, die einmal kommt.
+// spec: CRAWL-001
+// spec: OUT-225
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn credentials_in_the_start_url_are_removed_and_reported_once() {
+    let site = os_testsite::TestSite::start("out-basic-site")
+        .await
+        .unwrap();
+    let base = site.base_url();
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path());
+    let start = format!("{base}/").replace("://", "://nutzer:geheim-001@");
+    let normalized = app
+        .dispatch(ctx(), "crawl.validateStartUrl", json!({ "input": start }))
+        .await
+        .unwrap();
+    assert_eq!(
+        normalized,
+        json!({ "normalized": format!("{base}/"), "credentialsRemoved": true })
+    );
+    let plain = app
+        .dispatch(
+            ctx(),
+            "crawl.validateStartUrl",
+            json!({ "input": format!("{base}/@a/b@c") }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(plain["credentialsRemoved"], false);
+    let (_, notices) = crawl(&app, &start, config(RobotsMode::Respect)).await;
+    let found = notices
+        .iter()
+        .filter(|n| n.code == "start-credentials-removed")
+        .count();
+    assert_eq!(found, 1, "{notices:?}");
+    let list = app
+        .dispatch(ctx(), "crawls.list", json!({ "show": "all" }))
+        .await
+        .unwrap();
+    assert_eq!(list[0]["startUrl"], format!("{base}/"));
+    assert!(!list.to_string().contains("geheim-001"), "{list}");
 }

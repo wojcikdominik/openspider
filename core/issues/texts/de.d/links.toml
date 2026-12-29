@@ -38,3 +38,8 @@ fix = "Verlinke die Seite von einer passenden indexierbaren Seite."
 what = "Die Seite enthält gespeicherte interne Navigation ohne crawlbaren Hyperlink."
 why = "Suchmaschinen finden Ziele möglicherweise nicht, wenn die Navigation nur per Skript erfolgt."
 fix = "Verwende für Navigationslinks ein Ankerelement mit regulärem href."
+
+[issues.links-pages-with-empty-anchor-tags]
+what = "Die Seite enthält mindestens einen Link, der weder Text noch ein Bild mit Alternativtext umschließt."
+why = "Suchmaschinen erhalten keinen Ankertext, und ohne zusätzliche Auszeichnung ist der Link für Screenreader namenlos."
+fix = "Gib dem Link einen sichtbaren Text oder dem enthaltenen Bild einen Alternativtext. Entferne überflüssige leere Links."

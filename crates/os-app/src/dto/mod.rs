@@ -38,6 +38,7 @@ pub mod events;
 /// evnxt-Konto und „An die Cloud senden“ (EV-04, additiv).
 pub mod evnxt;
 pub mod export;
+pub mod host_pause;
 pub mod mail;
 pub mod mcp;
 /// Chromium-Bereitstellung (M3-K01, K2-61 additiv).
@@ -66,6 +67,7 @@ pub use error::*;
 pub use events::*;
 pub use evnxt::*;
 pub use export::*;
+pub use host_pause::*;
 pub use mail::*;
 pub use mcp::*;
 pub use render_provision::*;
@@ -225,6 +227,7 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         TestRulesArgs,
         RuleStep,
         RuleTrace,
+        PositionRulePreview,
         ConfigProfileInfo,
         ProfileSaveArgs,
         SetDefaultProfileArgs,
@@ -265,6 +268,9 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         ProjectCreateArgs,
         ProjectRenameArgs,
         ProjectLockArgs,
+        ProjectDeleteArgs,
+        CrawlControlRequest,
+        CrawlControlArgs,
         SerpDevice,
         SerpEdit,
         SerpArgs,
@@ -280,6 +286,7 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         HeadersDto,
         SourceWhich,
         SourceMode,
+        SourceMarkdown,
         SourceOpenArgs,
         SourceDoc,
         SourceLinesArgs,
@@ -357,9 +364,11 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         OverviewTab,
         OverviewPartition,
         OverviewDto,
+        IssueShowDto,
         IssuesArgs,
         SegmentShare,
         IssueRow,
+        IssueCatalogEntry,
         IssueExplainArgs,
         IssueText,
         SiteStructureView,
@@ -497,6 +506,10 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         ErrorRecheckArgs,
         ErrorRecheckPreview,
         ErrorRecheckResult,
+        // CRAWL-149 (28.12.2026, additiv): Host-Pause bei Nichtantwort.
+        PausedHostDto,
+        HostActionDto,
+        HostActionArgs,
     )
 }
 
@@ -680,6 +693,7 @@ pub const TYPE_NAMES: &[&str] = &[
     "TestRulesArgs",
     "RuleStep",
     "RuleTrace",
+    "PositionRulePreview",
     "ConfigProfileInfo",
     "ProfileSaveArgs",
     "SetDefaultProfileArgs",
@@ -720,6 +734,9 @@ pub const TYPE_NAMES: &[&str] = &[
     "ProjectCreateArgs",
     "ProjectRenameArgs",
     "ProjectLockArgs",
+    "ProjectDeleteArgs",
+    "CrawlControlRequest",
+    "CrawlControlArgs",
     "SerpDevice",
     "SerpEdit",
     "SerpArgs",
@@ -735,6 +752,7 @@ pub const TYPE_NAMES: &[&str] = &[
     "HeadersDto",
     "SourceWhich",
     "SourceMode",
+    "SourceMarkdown",
     "SourceOpenArgs",
     "SourceDoc",
     "SourceLinesArgs",
@@ -812,9 +830,11 @@ pub const TYPE_NAMES: &[&str] = &[
     "OverviewTab",
     "OverviewPartition",
     "OverviewDto",
+    "IssueShowDto",
     "IssuesArgs",
     "SegmentShare",
     "IssueRow",
+    "IssueCatalogEntry",
     "IssueExplainArgs",
     "IssueText",
     "SiteStructureView",
@@ -952,4 +972,7 @@ pub const TYPE_NAMES: &[&str] = &[
     "ErrorRecheckArgs",
     "ErrorRecheckPreview",
     "ErrorRecheckResult",
+    "PausedHostDto",
+    "HostActionDto",
+    "HostActionArgs",
 ];

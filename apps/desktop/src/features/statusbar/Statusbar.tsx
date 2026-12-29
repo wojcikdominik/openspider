@@ -1,9 +1,10 @@
 import { loginStatus } from "../config/pages/auth-forms/session";
 import { useEffect, useId, useState } from "react";
 import { currentLanguage, i18n, useFormat, useT } from "../../i18n";
-import { useSession, type SessionState } from "../../state/session";
+import { isFinishing, useSession, type SessionState } from "../../state/session";
 import { McpMenu } from "./McpMenu";
 import { EvnxtStatusItem } from "../evnxt";
+import { HostPauseStatus } from "../host-pause/HostPauseStatus";
 import { AiCostField } from "../ai/cost/CostField";
 import { ProgressBar } from "../../ui/primitives/Feedback";
 import { Tooltip } from "../../ui/primitives/Tooltip";
@@ -28,8 +29,8 @@ export function useStatusSnapshot(): SessionState {
     let painted = Date.now();
     const paint = () => { timer = undefined; painted = Date.now(); setSnapshot(useSession.getState()); };
     const off = useSession.subscribe((next, before) => {
-      if (next.crawl === before.crawl && next.mcp === before.mcp && next.throttled === before.throttled &&
-        next.crawlDelays === before.crawlDelays && next.openingCrawl === before.openingCrawl && next.openError === before.openError &&
+      if (next.crawl === before.crawl && next.finishingShown === before.finishingShown && next.mcp === before.mcp && next.throttled === before.throttled &&
+        next.crawlDelays === before.crawlDelays && next.rejectedSitemaps === before.rejectedSitemaps && next.openingCrawl === before.openingCrawl && next.openError === before.openError &&
         next.analysis === before.analysis && next.analysisStarting === before.analysisStarting && next.analysisResult === before.analysisResult) return;
       if (timer !== undefined) return;
       const since = Date.now() - painted;
@@ -94,10 +95,26 @@ function ThrottleHint({ hosts }: { hosts: string[] }) {
   </span>;
 }
 
+/**
+ * UI-013: every field stays in the bar, but these three give way when the space gets tight (narrow window, wide system
+ * font): the label is shortened with an ellipsis, the value stays readable and the tooltip holds the full text.
+ */
+function YieldingField({ text }: { text: string }) {
+  const cut = text.lastIndexOf(": ") + 1;
+  return <span className="os-status-yield" title={text}><span>{text.slice(0, cut)}</span><span>{text.slice(cut)}</span></span>;
+}
+
+/** UI-013: text of the crawl phase; CRAWL-130: „Finishing crawl“ instead of „Running“ once that phase has lasted 1 s;
+ * CRAWL-149: „Paused – no response“ while the whole crawl waits for unresponsive hosts. */
+export function crawlPhaseText(t: (key: string) => string, crawl: SessionState["crawl"], finishingShown: boolean): string {
+  if ((crawl?.phase === "running" || crawl?.phase === "paused") && crawl.waitingForHosts) return t("status-waiting-hosts");
+  return t(finishingShown && isFinishing(crawl) ? "status-finishing" : `status-${crawl?.phase ?? "idle"}`);
+}
+
 export function Statusbar() {
   const t = useT();
   const f = useFormat();
-  const { crawl: c, mcp, throttled, crawlDelays, openingCrawl, openError, analysis: storedAnalysis, analysisStarting, analysisResult } = useStatusSnapshot();
+  const { crawl: c, finishingShown, mcp, throttled, crawlDelays, rejectedSitemaps, openingCrawl, openError, analysis: storedAnalysis, analysisStarting, analysisResult } = useStatusSnapshot();
   const analysis = analysisStarting ? { steps: [], running: true, current: null, percent: 0 } : storedAnalysis;
   const [sessionLost, setSessionLost] = useState(false);
   useEffect(() => {
@@ -112,7 +129,7 @@ export function Statusbar() {
   const comparing = useComparison((s) => !!s.session);
   // CRAWL-126: "Paused"/"Stopped" are reported at once; the WAL merge may still finish in the background.
   const stopped = c?.endReason === "stopped";
-  const phase = analysis?.running ? t("status-analysis") : stopped && c?.merging ? t("status-stopped-merging") : stopped ? t("n03-status-stopped") : c?.phase === "paused" && c.merging ? t("status-paused-merging") : t(`status-${c?.phase ?? "idle"}`);
+  const phase = analysis?.running ? t("status-analysis") : stopped && c?.merging ? t("status-stopped-merging") : stopped ? t("n03-status-stopped") : c?.phase === "paused" && c.merging ? t("status-paused-merging") : crawlPhaseText(t, c, finishingShown);
   const unknown = "–";
   const current = analysis?.steps.find((s) => s.step === analysis.current);
   const index = current ? analysis!.steps.indexOf(current) + 1 : null;
@@ -129,18 +146,20 @@ export function Statusbar() {
     {sessionLost && <span role="status" className="os-status-warning">{t("form-login-session-lost")}</span>}
     <span data-testid="crawl-phase">{phase}{c?.endReason === "limit_reached" && ` (${t("status-limit")})`}</span>
     {throttledHosts(throttled).length > 0 ? <ThrottleHint hosts={throttledHosts(throttled)} /> : MEMORY_THROTTLE in throttled && <span className="os-status-warning">{t("status-throttled")}</span>}
+    <HostPauseStatus hosts={c?.pausedHosts ?? []} />
     {c?.phase === "running" && delayEntries(crawlDelays).map(entry => <span key={entry.key} title={entry.hosts.join(", ")}>{t(entry.messageKey, { seconds: f.decimal(entry.seconds), effectiveSeconds: f.decimal(entry.effectiveSeconds) })}</span>)}
+    {rejectedSitemaps.map(({ entry, relative }, i) => <span key={i} className="os-status-warning" data-testid="status-sitemap-rejected">{t(relative ? "status-sitemap-relative" : "status-sitemap-invalid", { entry })}</span>)}
     <span>{t("status-rate", { value: f.decimal(c?.rate ?? 0) })}</span>
     <span>{t("status-average", { value: f.decimal(c?.avgRate ?? 0) })}</span>
     <span>{t("status-count", { done: f.integer(c?.crawled ?? 0), total: f.integer((c?.crawled ?? 0) + (c?.queued ?? 0)), percent: c?.percent ?? 0 })}</span>
-    <span>{t("status-queued", { value: f.integer(c?.queued ?? 0) })}</span>
-    <span>{t("status-eta", { value: c?.etaS == null ? unknown : f.duration(c.etaS) })}</span>
-    <span>{t("status-threads", { value: c?.activeThreads ?? 0 })}</span>
+    <YieldingField text={t("status-queued", { value: f.integer(c?.queued ?? 0) })} />
+    <span>{t("status-eta", { value: c?.etaS == null || isFinishing(c) ? unknown : f.duration(c.etaS) })}</span>
+    <YieldingField text={t("status-threads", { value: c?.activeThreads ?? 0 })} />
     <span className={c?.memoryStage === "paused" ? "os-status-danger" : c?.memoryStage === "warning" ? "os-status-warning" : undefined}>
       {t("status-memory", { used: memory(c?.memoryUsedBytes), limit: memory(c?.memoryLimitBytes) })}
       {c?.memoryStage && c.memoryStage !== "normal" && ` (${t(`status-memory-${c.memoryStage}`)})`}
     </span>
-    <span>{t("status-file", { value: memory(c?.fileBytes) })}</span>
+    <YieldingField text={t("status-file", { value: memory(c?.fileBytes) })} />
     </div>
     <McpMenu>
       {mcp?.kind === "connected" ? t(mcp.clients === 1 ? "status-mcp-client" : "status-mcp-clients", { count: mcp.clients }) : mcp?.kind === "ready" ? t("status-mcp-ready", { port: mcp.port }) : t("status-mcp-off")}

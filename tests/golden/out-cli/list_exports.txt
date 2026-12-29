@@ -256,6 +256,8 @@ Hreflang:All
 Hreflang:All Inlinks
 Hreflang:Contains Hreflang
 Hreflang:Contains Hreflang Inlinks
+Hreflang:Hreflang Language Differs From HTML Lang
+Hreflang:Hreflang Language Differs From HTML Lang Inlinks
 Hreflang:Inconsistent Language & Region Return Links
 Hreflang:Inconsistent Language & Region Return Links Inlinks
 Hreflang:Incorrect Language & Region Codes
@@ -280,6 +282,8 @@ Hreflang:Not Using Canonical
 Hreflang:Not Using Canonical Inlinks
 Hreflang:Outside <head>
 Hreflang:Outside <head> Inlinks
+Hreflang:Self Reference Only
+Hreflang:Self Reference Only Inlinks
 Hreflang:Unlinked Hreflang URLs
 Hreflang:Unlinked Hreflang URLs Inlinks
 Images:All
@@ -290,6 +294,7 @@ Images:Background Images Inlinks
 Images:Images Missing Alt Attribute Inlinks
 Images:Images Missing Alt Text Inlinks
 Images:Images Missing Size Attributes Inlinks
+Images:Images Missing Title Attribute
 Images:Images Over 100 KB Inlinks
 Images:Images Over X KB Inlinks
 Images:Images With Alt Text Over 100 Characters Inlinks
@@ -299,6 +304,7 @@ Images:Incorrectly Sized Images Inlinks
 Images:Missing Alt Attribute
 Images:Missing Alt Text
 Images:Missing Size Attributes
+Images:Missing Title Attribute
 Images:Over X KB
 Internal:All
 Internal:CSS
@@ -340,6 +346,7 @@ JavaScript:Pages With Blocked Resources
 JavaScript:Pages With JavaScript Errors
 JavaScript:Pages With JavaScript Errors Inlinks
 JavaScript:Pages With JavaScript Issues
+JavaScript:Render Wait Limit Reached
 Link Metrics:All
 Link Metrics:All Inlinks
 Links:All
@@ -361,6 +368,7 @@ Links:Non-Indexable Page Inlinks Only
 Links:Non-Indexable Page Inlinks Only (Bulk)
 Links:Outlinks To Localhost
 Links:Outlinks To Localhost (Bulk)
+Links:Pages With Empty Anchor Tags
 Links:Pages With High Crawl Depth
 Links:Pages With High External Outlinks
 Links:Pages With High Internal Outlinks
@@ -627,6 +635,19 @@ Sitemaps:XML Sitemap Over 50MB Details
 Sitemaps:XML Sitemap With Over 50MB
 Sitemaps:XML Sitemap With Over 50k URLs
 Sitemaps:XML Sitemap With Over 50k URLs Details
+Social:All
+Social:All Social Images
+Social:Open Graph Incomplete
+Social:Open Graph Missing
+Social:Open Graph Relative URL
+Social:Social Image Below Minimum Size
+Social:Social Image Below Recommended Size
+Social:Social Image Not 200
+Social:Social Image Over X MB
+Social:Social Image Unsupported Format
+Social:Twitter Card Incomplete
+Social:Twitter Card Invalid Type
+Social:Twitter Card Missing
 Structured Data:All
 Structured Data:Contains Structured Data
 Structured Data:Contains Structured Data Triples
@@ -681,6 +702,7 @@ Validation:Resource Over XMB Inlinks
 Web:All Cookies
 Web:All HTTP Request Headers
 Web:All HTTP Response Headers
+Web:All Page Markdown
 Web:All Page Source
 Web:All Page Text
 Web:All Rendered Page Source

@@ -166,6 +166,7 @@ pub(super) fn model_views(e: &CustomEndpoint) -> Vec<ModelView> {
                 structured_mode: c
                     .text
                     .then(|| mode.unwrap_or_default().as_str().to_string()),
+                cloud: false,
             }
         })
         .collect()

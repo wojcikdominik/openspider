@@ -20,8 +20,14 @@ pub mod acceptance_k4_106_mcp;
 #[path = "../acceptance_k4_19_cli.rs"]
 pub mod acceptance_k4_19_cli;
 
+#[path = "../acceptance_lighthouse_headers_cli.rs"]
+pub mod acceptance_lighthouse_headers_cli;
+
 #[path = "../acceptance_n01_cli.rs"]
 pub mod acceptance_n01_cli;
+
+#[path = "../acceptance_own_headers_cli.rs"]
+pub mod acceptance_own_headers_cli;
 
 #[path = "../acceptance_version.rs"]
 pub mod acceptance_version;

@@ -19,7 +19,7 @@ pub struct ConsentKey {
     pub task: String,
     pub fields: FieldSet,
     /// Ursprung eines eigenen Endpunkts (Schema, Host, Port): Eine geänderte Adresse braucht eine neue Einwilligung
-    /// (AI-018, Nachtrag 22.12.2026). Feste Anbieter: `None`.
+    /// (AI-018, Nachtrag 22.12.2026). Modelle in Ollamas Cloud: `ollama-cloud` (AI-006). Sonst `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
 }
@@ -303,6 +303,19 @@ impl ConsentGate {
                 added: key.fields.clone(),
             },
             ConsentMode::Dialog => s.book.check_key(key),
+        }
+    }
+
+    /// Any consent of this provider and task, whatever its fields and origin. Only for calls that send no content, such as
+    /// a model list; a request needs [`ConsentGate::check`].
+    pub fn any_for(&self, provider: &str, task: &str) -> bool {
+        let s = self.state.read().expect("consent lock");
+        match s.mode {
+            ConsentMode::Cli { flag } => flag,
+            ConsentMode::Dialog => {
+                let mut records = s.book.records.iter();
+                records.any(|r| r.key.provider == provider && r.key.task == task)
+            }
         }
     }
 

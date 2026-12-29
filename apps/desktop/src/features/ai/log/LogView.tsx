@@ -16,6 +16,7 @@ import { openExport } from "../../export";
 import { lockHint, useAiCrawlLock } from "../cost/lock";
 import {
   NO_FILTER,
+  OLLAMA_CLOUD,
   REQUEST_LOG_EXPORT,
   SUM_COLUMNS,
   isMoneyColumn,
@@ -87,6 +88,7 @@ function SumRow({ columns, totals, label, sep, kind }: { columns: string[]; tota
       {columns.map((c, i) => {
         if (i === 0) return <th key={c} scope="row" data-col={c}>{label}</th>;
         const unknown = c === "Cost (USD)" && (totals.priceUnknown ?? 0) > 0;
+        if (unknown && totals.provider === OLLAMA_CLOUD) return <td key={c} data-col={c}>{t("ai-log-cost-unknown")}</td>;
         const text = c === "Provider" ? (totals.provider ?? "") : c === "Task" ? totals.task : c === "Model" ? totals.model : sumCell(c, totals, sep);
         return <td key={c} data-col={c}>{unknown ? t("ai-cost-plus-unknown", { amount: text }) : text}</td>;
       })}
@@ -97,6 +99,7 @@ function SumRow({ columns, totals, label, sep, kind }: { columns: string[]; tota
 function LogTable({ view, sep }: { view: View; sep: string }) {
   const t = useT();
   if (view.rows.length === 0) return <p className="os-hint" data-ai-log-empty>{t("ai-log-empty")}</p>;
+  const provider = view.columns.indexOf("Provider");
   return (
     <div className="os-ai-scroll os-ai-log-scroll" role="region" aria-label={t("ai-log-table")} tabIndex={0}>
       <table className="os-ai-table os-ai-log-table" data-ai-log-table>
@@ -106,7 +109,7 @@ function LogTable({ view, sep }: { view: View; sep: string }) {
         <tbody>
           {view.rows.map((row, r) => (
             <tr key={r} data-ai-log-row={r}>
-              {row.map((cell, i) => <td key={view.columns[i]} data-col={view.columns[i]}>{rowCell(view.columns[i] ?? "", cell, sep)}</td>)}
+              {row.map((cell, i) => <td key={view.columns[i]} data-col={view.columns[i]}>{view.columns[i] === "Cost (USD)" && cell === "" && row[provider] === OLLAMA_CLOUD ? t("ai-log-cost-unknown") : rowCell(view.columns[i] ?? "", cell, sep)}</td>)}
             </tr>
           ))}
         </tbody>

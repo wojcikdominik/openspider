@@ -204,7 +204,7 @@ fn expected_mixed() -> Restrictions {
         blocked_robots_unreachable: 1,
         pages_truncated: 1,
         pages_links_capped: 1,
-        hosts_given_up: None,
+        hosts_given_up: Some(0),
         blocked_robots: 1,
         blocked_private_target: 1,
         trap_patterns: 0,
@@ -229,9 +229,9 @@ fn every_reason_counts_distinct_internal_urls_that_were_not_fetched() {
     let m = values(&path);
     assert_eq!(m, as_manifest(&expected));
     assert_eq!(v(&m, "restricted").as_deref(), Some("1"));
-    // `hosts_given_up` bleibt NULL (CRAWL-149 fehlt), die S4-Werte sind gesetzt und 0.
-    assert_eq!(v(&m, "hosts_given_up"), None);
+    // Kein Host wurde aufgegeben (CRAWL-149), die S4-Werte sind gesetzt und 0.
     for key in [
+        "hosts_given_up",
         "discarded_pattern_cap",
         "discarded_trap_guard",
         "trap_patterns",
@@ -311,11 +311,7 @@ fn a_crawl_without_any_restriction_has_zeros_and_restricted_0() {
     sink.finish().unwrap();
     let m = values(&path);
     for key in KEYS {
-        let expected = match *key {
-            "hosts_given_up" => None,
-            _ => Some("0".to_string()),
-        };
-        assert_eq!(v(&m, key), expected, "{key}");
+        assert_eq!(v(&m, key).as_deref(), Some("0"), "{key}");
     }
 }
 
@@ -530,4 +526,52 @@ fn the_migration_carries_truncation_facts_over_into_flags() {
             (2, "links_capped".to_string())
         ]
     );
+}
+
+// spec: CRAWL-149
+// spec: CRAWL-154
+#[test]
+fn given_up_hosts_count_while_their_urls_have_no_response() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("aufgegeben.ospider");
+    CrawlFile::create(&path, &init(14), StorageProfile::Balanced).unwrap();
+    let mut sink = sink(&path, StorageProfile::Balanced);
+    let mut answered = url(2, "/", true, UrlState::Queued, None, 1);
+    answered.url = "http://wieder.test/".into();
+    answered.address = answered.url.clone();
+    answered.origin = "http://wieder.test".into();
+    let event = |host: &str, code: &str| os_model::CrawlEvent {
+        at: os_model::Timestamp::UNIX_EPOCH,
+        kind: "warn".into(),
+        code: code.into(),
+        message: format!(
+            "Host {host}: nach 300 s Pause aufgegeben; 1 URLs ohne Antwort gespeichert"
+        ),
+    };
+    let b = WriteBatch {
+        new_urls: vec![
+            url(1, "/", true, UrlState::Queued, None, 0),
+            answered,
+            url(3, "/", false, UrlState::Queued, None, 1),
+        ],
+        pages: vec![
+            blocked_page(1, NoResponseReason::ConnectionRefused),
+            page(2, vec![]),
+            blocked_page(3, NoResponseReason::ConnectionRefused),
+        ],
+        events: vec![
+            event("site.test", restrictions::HOST_ABANDONED),
+            event("site.test", restrictions::HOST_ABANDONED),
+            event("wieder.test", restrictions::HOST_ABANDONED),
+            event("other.test", restrictions::HOST_ABANDONED),
+        ],
+        meta: vec![("state".into(), "Completed".into())],
+        ..WriteBatch::default()
+    };
+    sink.write(b).unwrap();
+    sink.finish().unwrap();
+    let m = values(&path);
+    // Doppelte Ereignisse, ein inzwischen antwortender und ein externer Host zählen nicht.
+    assert_eq!(v(&m, "hosts_given_up").as_deref(), Some("1"));
+    assert_eq!(v(&m, "restricted").as_deref(), Some("1"));
 }

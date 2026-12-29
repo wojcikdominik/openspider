@@ -1,5 +1,5 @@
 export { Button, IconButton, type ButtonProps, type IconButtonProps, type ButtonVariant } from "./Button";
-export { TextField, SearchField, Switch, Checkbox, RadioGroup, Select, type RadioOption } from "./fields";
+export { FieldTitleContext, TextField, SearchField, Switch, Checkbox, RadioGroup, Select, type RadioOption } from "./fields";
 export { Dialog, DialogFooter, useTopmostEscape, type DialogProps, type DialogFooterProps } from "./Dialog";
 export { Tabs, type TabSpec } from "./Tabs";
 export { Menu, MenuBody, type MenuEntry } from "./Menu";

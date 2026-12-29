@@ -14,11 +14,12 @@ use futures_util::future::BoxFuture;
 fn validate<'a>(_: &'a App, _: CallCtx, args: serde_json::Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         let a: ValidateStartUrlArgs = parse_args(args)?;
-        let url = os_url::parse_start_url(&a.input).map_err(|e| {
+        let start = os_url::parse_crawl_start(&a.input).map_err(|e| {
             CmdError::invalid_input("err-start-url", "input").with_detail(e.to_string())
         })?;
         to_json(&NormalizedUrl {
-            normalized: url.encoded,
+            normalized: start.url.encoded,
+            credentials_removed: start.credentials_removed,
         })
     })
 }

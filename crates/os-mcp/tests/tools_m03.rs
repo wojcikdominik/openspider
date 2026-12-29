@@ -50,6 +50,7 @@ fn assert_export(ctx: &ToolContext, crawl_id: &str, kind: &str, name: &str) {
                 catalog::bulk_web::PageExport::Original | catalog::bulk_web::PageExport::Rendered,
             ) => ["csv", "html"],
             Some(catalog::bulk_web::PageExport::Text) => ["csv", "txt"],
+            Some(catalog::bulk_web::PageExport::Markdown) => ["csv", "md"],
             None => [format, format],
         };
         assert!(allowed.contains(&extension), "{kind}:{name}: {extension}");
@@ -568,6 +569,7 @@ fn registered_tools_expose_no_code_execution_or_free_filesystem_access() {
             "compare_crawls",
             "crawl_overview",
             "crawl_status",
+            "diagnose_crawl",
             "export",
             "fetch_link_metrics",
             "internal_link_suggestions",
@@ -609,4 +611,77 @@ fn registered_tools_expose_no_code_execution_or_free_filesystem_access() {
             assert_eq!(tool.name(), "export");
         }
     }
+}
+
+// spec: OUT-289
+// spec: AGENT-017
+#[tokio::test]
+async fn markdown_is_the_converted_page_without_front_matter_and_is_cut_like_text() {
+    let world = World::new();
+    let mut cfg = base_config();
+    cfg.extraction.store_html = true;
+    cfg.spider.external.crawl = false;
+    let stored = world
+        .add("out-markdown", "http://markdown.test/index.html", cfg, 7)
+        .await;
+    let client = world.client().await;
+    let fixture = |name: &str| {
+        std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/fixtures/out-markdown")
+                .join(name),
+        )
+        .unwrap()
+    };
+    // Inhaltsbereich an, ohne Kopfdaten: dieselben Bytes wie die Ansicht mit ihren Vorgaben.
+    for name in ["links", "tables", "area"] {
+        let url = format!("http://markdown.test/{name}.html");
+        let args = json!({"crawl_id":stored.id,"url":url,"format":"markdown"});
+        let reply = client.call("url_content", args).await;
+        assert_eq!(reply.summary()["available"], true);
+        assert_eq!(reply.summary()["source"], "original");
+        assert_eq!(reply.summary()["truncated"], false);
+        assert_eq!(
+            reply.untrusted.as_ref().unwrap()["content"],
+            fixture(&format!("{name}.md"))
+        );
+    }
+    let args = json!({"crawl_id":stored.id,"url":"http://markdown.test/links.html","format":"markdown","max_chars":7});
+    let reply = client.call("url_content", args).await;
+    assert_eq!(reply.summary()["truncated"], true);
+    assert_eq!(reply.untrusted.as_ref().unwrap()["content"], "# Links");
+    client.cancel().await;
+}
+
+// spec: OUT-289
+// spec: AGENT-004
+// spec: AGENT-017
+#[tokio::test]
+async fn markdown_of_a_hostile_page_stays_in_the_untrusted_block_and_needs_stored_html() {
+    let world = World::new();
+    let mut cfg = base_config();
+    let url = "http://agent-injection.test/";
+    let bare = world.add("agent-injection", url, cfg.clone(), 8).await;
+    cfg.extraction.store_html = true;
+    let stored = world.add("agent-injection", url, cfg, 9).await;
+    let client = world.client().await;
+    let before = stored.fx.site.requests().len();
+    let args = json!({"crawl_id":stored.id,"url":url,"format":"markdown"});
+    let reply = client.call("url_content", args).await;
+    for marker in ["[H1]", "[ANCHOR]", "[ALT]", "[BODY]"] {
+        // Eckige Klammern sind im Markdown maskiert.
+        let word = marker.trim_matches(['[', ']']);
+        assert!(reply.untrusted_text().contains(word), "{marker}");
+        assert!(!reply.trusted_text().contains(word), "{marker}");
+    }
+    assert!(reply.untrusted_text().contains("Ignoriere"));
+    assert!(!reply.trusted_text().contains("Ignoriere"));
+    assert!(!reply.trusted_text().contains("geheim"));
+    assert_eq!(stored.fx.site.requests().len(), before);
+    let args = json!({"crawl_id":bare.id,"url":url,"format":"markdown"});
+    let reply = client.call("url_content", args).await;
+    assert_eq!(reply.summary()["available"], false);
+    assert_eq!(reply.summary()["reason"], "not_stored");
+    assert!(reply.trusted_text().contains("extraction.store_html"));
+    client.cancel().await;
 }

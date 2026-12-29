@@ -7,6 +7,7 @@ use os_model::ai::issue_rules;
 use os_model::{CrawlConfig, Value};
 use serde_json::Value as Json;
 
+use super::overrides::{IssueShow, Overrides};
 use super::{render, CatalogEntry, IssueRow, IssueTexts, Lang};
 use crate::views::FilterCount;
 
@@ -33,7 +34,7 @@ pub(super) fn valid_requirement(text: &str) -> bool {
 }
 
 /// Eintrag je Issue-Regel der eigenen Fragen (Systemfragen gewinnen bei gleicher `id`, K4-63).
-fn user_entries(cfg: &CrawlConfig) -> Vec<CatalogEntry> {
+pub(super) fn user_entries(cfg: &CrawlConfig) -> Vec<CatalogEntry> {
     if !cfg.ai.enabled {
         return Vec::new();
     }
@@ -86,51 +87,115 @@ fn user_entries(cfg: &CrawlConfig) -> Vec<CatalogEntry> {
 }
 
 /// Der Issue-Katalog für eine Konfiguration: die mitgelieferten Einträge, die Issues aktiver Systemfragen und die Regeln
-/// eigener Fragen.
+/// eigener Fragen, jeweils mit der Anpassung aus dem Profil (UI-151). Einzige Quelle für wirksamen Typ, wirksame Priorität
+/// und „abgeschaltet“; jede Ausgabe nimmt sie.
 #[derive(Debug, Clone, Default)]
 pub struct Issues {
     active: Vec<&'static CatalogEntry>,
     user: Vec<CatalogEntry>,
+    overrides: Overrides,
 }
 
 impl Issues {
     pub fn new(cfg: &CrawlConfig) -> Self {
+        let user = user_entries(cfg);
         Self {
+            overrides: Overrides::new(cfg, &user),
             active: super::conditional()
                 .iter()
                 .filter(|e| crate::tabs::ai_decisions::offers_issue_filter(cfg, &e.filter))
                 .collect(),
-            user: user_entries(cfg),
+            user,
         }
     }
 
+    /// Nur die festen Einträge des Katalogs, ohne Issues aus KI-Antworten (Maßnahmenplan, 08 AI-106).
+    pub fn bundled(cfg: &CrawlConfig) -> Self {
+        Self {
+            overrides: Overrides::new(cfg, &[]),
+            ..Self::default()
+        }
+    }
+
+    /// Alle Einträge mit wirksamem Typ und wirksamer Priorität, auch abgeschaltete ([`Self::is_enabled`]).
     pub fn iter(&self) -> impl Iterator<Item = &CatalogEntry> {
+        self.standard().map(|e| self.overrides.effective(e))
+    }
+
+    /// Die eingeschalteten Einträge.
+    pub fn enabled(&self) -> impl Iterator<Item = &CatalogEntry> {
+        self.iter().filter(|e| self.overrides.is_enabled(e))
+    }
+
+    /// Alle Einträge, wie der Katalog sie nennt (Standardwerte).
+    pub fn standard(&self) -> impl Iterator<Item = &CatalogEntry> {
         super::catalog()
             .iter()
             .chain(self.active.iter().copied())
             .chain(&self.user)
     }
 
+    /// Ist das Issue eingeschaltet?
+    pub fn is_enabled(&self, entry: &CatalogEntry) -> bool {
+        self.overrides.is_enabled(entry)
+    }
+
+    /// Weicht das Issue in Typ oder Priorität vom Katalog ab, oder ist ein ab Werk abgeschaltetes eingeschaltet? Das reine
+    /// Abschalten zählt nicht dazu.
+    pub fn is_customised(&self, id: &str) -> bool {
+        self.overrides.is_customised(id)
+    }
+
+    /// Enthält das Profil wirksame Anpassungen? Nur dann haben Issue-Exporte die Spalte `Customised`.
+    pub fn has_overrides(&self) -> bool {
+        !self.overrides.is_empty()
+    }
+
     /// Eintrag zu einer Issue-Kennung. Kennt auch Issues abgewählter Systemfragen: Eine gespeicherte Segmentregel darauf
     /// bleibt gültig und „ausstehend“ (AI-040). Listen nehmen [`Self::iter`].
     pub fn by_id(&self, id: &str) -> Option<&CatalogEntry> {
-        self.iter().chain(super::conditional()).find(|e| e.id == id)
+        self.standard()
+            .chain(super::conditional())
+            .find(|e| e.id == id)
+            .map(|e| self.overrides.effective(e))
     }
 
-    /// Wie [`super::entry_for`], mit den Regeln eigener Fragen.
+    /// Wie [`super::entry_for`], mit den Regeln eigener Fragen und ohne abgeschaltete Einträge (UI-151): Ein
+    /// solcher Filter zeigt sich in keiner Issue-Ausgabe und trägt keine Issue-Kennzeichnung.
     pub fn entry_for(&self, tab: &str, filter: &str) -> Option<&CatalogEntry> {
-        super::entry_for(tab, filter).or_else(|| {
-            self.active
-                .iter()
-                .copied()
-                .chain(&self.user)
-                .find(|e| e.tab == tab && e.filter.eq_ignore_ascii_case(filter))
-        })
+        self.any_entry_for(tab, filter)
+            .filter(|e| self.is_enabled(e))
+    }
+
+    /// Wie [`Self::entry_for`], auch für abgeschaltete Einträge.
+    fn any_entry_for(&self, tab: &str, filter: &str) -> Option<&CatalogEntry> {
+        super::entry_for(tab, filter)
+            .or_else(|| {
+                self.active
+                    .iter()
+                    .copied()
+                    .chain(&self.user)
+                    .find(|e| e.tab == tab && e.filter.eq_ignore_ascii_case(filter))
+            })
+            .map(|e| self.overrides.effective(e))
     }
 
     /// Wie [`super::issues_from_counts`], mit den Regeln eigener Fragen.
     pub fn from_counts(&self, counts: &[FilterCount]) -> Vec<IssueRow> {
-        super::rows_from_counts(counts, &|tab, filter| self.entry_for(tab, filter))
+        self.rows(counts, IssueShow::Found)
+    }
+
+    /// Issue-Zeilen der Auswahl „Anzeigen“ (UI-151). [`IssueShow::Found`] ist die Menge jeder anderen Ausgabe; die übrigen
+    /// nennen auch abgeschaltete Issues und solche mit 0 URLs, nie aber Filter mit fehlender Voraussetzung.
+    pub fn rows(&self, counts: &[FilterCount], show: IssueShow) -> Vec<IssueRow> {
+        let min = u64::from(show == IssueShow::Found);
+        super::rows_from_counts(counts, min, &|tab, filter| {
+            self.any_entry_for(tab, filter).filter(|e| match show {
+                IssueShow::Found => self.is_enabled(e),
+                IssueShow::All => true,
+                IssueShow::Disabled => !self.is_enabled(e),
+            })
+        })
     }
 
     /// Texte eines Eintrags. Issues eigener Fragen haben keinen Katalogtext; dort stehen Frage und Antwort.

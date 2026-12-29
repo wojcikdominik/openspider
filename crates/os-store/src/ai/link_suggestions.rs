@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use super::cache::{self, CacheRow};
 use super::requests::{insert_with_details, RequestDetails, RequestRecord};
 use super::suggestions::ReviewStatus;
+use crate::owner::atomic;
 use crate::StoreError;
 
 /// Verbindungstyp, damit Aufrufer ohne eigene `rusqlite`-Abhängigkeit ihn benennen können.
@@ -315,20 +316,6 @@ pub fn all(conn: &Connection) -> Result<Vec<Suggestion>, StoreError> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-fn savepoint<T>(
-    conn: &Connection,
-    work: impl FnOnce() -> Result<T, StoreError>,
-) -> Result<T, StoreError> {
-    conn.execute_batch("SAVEPOINT ai_link_suggestions")?;
-    let result = work();
-    conn.execute_batch(if result.is_ok() {
-        "RELEASE ai_link_suggestions"
-    } else {
-        "ROLLBACK TO ai_link_suggestions; RELEASE ai_link_suggestions"
-    })?;
-    result
-}
-
 fn write(conn: &Connection, s: &Suggestion) -> Result<(), StoreError> {
     conn.prepare_cached(
         "UPDATE ai_link_suggestions SET anchor = ?2, context = ?3, similarity = ?4, status = ?5, request_id = ?6 \
@@ -384,7 +371,7 @@ pub fn begin(
     pairs: &[Pair],
     settings_json: &str,
 ) -> Result<Vec<Suggestion>, StoreError> {
-    savepoint(conn, || {
+    atomic(conn, || {
         set_settings(conn, settings_json)?;
         let wanted: BTreeSet<(i64, i64)> = pairs.iter().map(|p| (p.source, p.target)).collect();
         let mut known: BTreeMap<(i64, i64), Suggestion> = BTreeMap::new();
@@ -444,7 +431,7 @@ pub fn begin(
 
 /// Setzt den Status von Zeilen ohne Ergebnis (wartet auf Bestätigung).
 pub fn set_status(conn: &Connection, ids: &[i64], status: &str) -> Result<(), StoreError> {
-    savepoint(conn, || {
+    atomic(conn, || {
         let mut stmt =
             conn.prepare_cached("UPDATE ai_link_suggestions SET status = ?2 WHERE id = ?1")?;
         for id in ids {
@@ -465,7 +452,7 @@ pub struct LinkCommit {
 
 /// Schreibt Protokoll, Cache und Zeile in einem Zug (AI-020). Eine Entscheidung des Nutzers während des Laufs bleibt.
 pub fn commit(conn: &Connection, c: &LinkCommit) -> Result<(), StoreError> {
-    savepoint(conn, || {
+    atomic(conn, || {
         let mut last = None;
         for (record, details) in &c.requests {
             last = Some(insert_with_details(conn, record, details)?);
@@ -605,7 +592,7 @@ pub fn review(conn: &Connection, ids: &[i64], to: ReviewStatus) -> Result<Review
         ));
     }
     let limits = Limits::from_settings(settings(conn)?.as_deref());
-    savepoint(conn, || {
+    atomic(conn, || {
         let mut rows = all(conn)?;
         let mut result = Reviewed::default();
         for id in ids {

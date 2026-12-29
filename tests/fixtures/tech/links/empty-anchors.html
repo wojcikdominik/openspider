@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Empty anchors</title>
+</head>
+<body>
+<h1>Empty anchors</h1>
+<!-- leer: 9 Elemente -->
+<a href="/l1/"></a>
+<a href="/l1/">   </a>
+<a href="/l1/"><img src="/img/logo.png" alt=""></a>
+<a href="/l1/"><img src="/img/logo.png"></a>
+<a href="/l1/"><span class="icon"></span></a>
+<a href="/l1/" aria-label="Warenkorb"></a>
+<a href="/l1/" title="Warenkorb"></a>
+<a href="https://ext.test/empty"></a>
+<a href="/l1/" rel="nofollow"></a>
+<!-- nicht leer oder kein Link-Element -->
+<a href="/l1/">Mehr</a>
+<a href="/l1/"><img src="/img/logo.png" alt="Logo"></a>
+<a id="sprungmarke"></a>
+<map name="karte"><area shape="rect" coords="0,0,9,9" href="/l1/"></map>
+<a href="/empty-anchors-none.html">Seite ohne leere Links</a>
+<a href="/empty-anchors-external.html">Seite mit externem leeren Link</a>
+</body>
+</html>

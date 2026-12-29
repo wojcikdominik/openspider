@@ -39,8 +39,10 @@ use crate::diag;
 use crate::error::EngineError;
 use crate::frontier::{Cand, Core, CrawlScope, FoundVia, Pop, Purpose};
 use crate::list_input::{self, ListOutcome};
+use crate::position_rules::PositionRules;
 use crate::progress::ProgressTracker;
-use crate::sitemaps::SitemapSeed;
+use crate::sitemaps::{RejectedSitemap, SitemapSeed};
+use crate::social::Next;
 use crate::types::{CrawlRequest, CrawlSource, CrawlSummary, EngineDeps, FinishedHook};
 use crate::worker::{self, Control, Shared, STOP_NONE, STOP_PAUSE, STOP_STOP};
 use crate::writer_thread::WriterThread;
@@ -103,6 +105,11 @@ impl CrawlHandle {
             .map_err(|_| EngineError::Invalid("Crawl wurde beendet".into()))?
     }
 
+    #[cfg(test)]
+    pub(crate) fn control(&self) -> Arc<Control> {
+        Arc::clone(&self.control)
+    }
+
     /// Kennung des Crawls.
     pub fn crawl_id(&self) -> CrawlId {
         self.crawl_id
@@ -131,12 +138,37 @@ impl CrawlHandle {
         self.writer.flush_if_idle()
     }
 
+    /// Schreibseite für [`crate::testing::pace_clock`].
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn weak_writer(&self) -> crate::writer_thread::WeakWriterSender {
+        self.writer.clone()
+    }
+
     /// Pausiert den Crawl: keine neuen Abrufe, laufende werden gespeichert, Zustand `Paused`, die
     /// Warteschlange bleibt in der Datei. `wait()` liefert danach die Zusammenfassung (kein Abschluss-Hook).
     pub fn pause(&self) {
         self.control.stop.store(STOP_PAUSE, Ordering::SeqCst);
         self.network_waits.cancel();
         self.control.notify.notify_one();
+    }
+
+    /// Wie [`pause`](Self::pause), aber der Prozess bleibt Besitzer und wartet auf das Fortsetzen (OUT-286): `owner_pid`
+    /// bleibt gesetzt; Heartbeat und Freigabe übernimmt danach [`crate::control::Listener`].
+    pub fn pause_and_wait(&self) {
+        self.control.hold.store(true, Ordering::SeqCst);
+        self.pause();
+    }
+
+    /// „Fortsetzen“ aus einem anderen Prozess (OUT-286), solange die Engine noch arbeitet: Steht der Crawl nur wegen
+    /// pausierter Hosts (CRAWL-149), enden alle Host-Pausen. `false`: Eine Pause oder ein Stopp ist schon angefordert,
+    /// der Lauf endet gleich; fortsetzen muss dann, wer auf sein Ende wartet.
+    pub fn resume_request(&self) -> bool {
+        if self.control.stop.load(Ordering::SeqCst) != STOP_NONE {
+            return false;
+        }
+        self.control.resume_hosts.store(true, Ordering::SeqCst);
+        self.control.notify.notify_one();
+        true
     }
 
     /// Beendet den Crawl; die Warteschlange bleibt erhalten. Laufende Abrufe werden noch gespeichert.
@@ -151,6 +183,16 @@ impl CrawlHandle {
         self.control
             .threads
             .store(n.clamp(1, MAX_THREADS), Ordering::SeqCst);
+        self.control.notify.notify_one();
+    }
+
+    /// Eingriff bei einem pausierten Host (CRAWL-149); ohne Wirkung, wenn er nicht (mehr) pausiert.
+    pub fn host_action(&self, host: &str, action: crate::host_pause::HostAction) {
+        self.control
+            .host_actions
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push((host.to_string(), action));
         self.control.notify.notify_one();
     }
 
@@ -214,9 +256,13 @@ fn parse_config(cfg: &CrawlConfig) -> ParseConfig {
     p
 }
 
-/// Ausgangspunkte für Sitemaps beim Start: `sitemaps.urls` und eine Start-URL, die auf `.xml`/`.xml.gz` endet.
-pub(crate) fn initial_sitemap_seeds(cfg: &CrawlConfig, start: Option<&Url>) -> Vec<SitemapSeed> {
-    let mut seeds = crate::sitemaps::configured_seeds(cfg);
+/// Ausgangspunkte für Sitemaps beim Start: `sitemaps.urls` und eine Start-URL, die auf `.xml`/`.xml.gz` endet; dazu die
+/// verworfenen Einträge (CRAWL-148).
+pub(crate) fn initial_sitemap_seeds(
+    cfg: &CrawlConfig,
+    start: Option<&Url>,
+) -> (Vec<SitemapSeed>, Vec<RejectedSitemap>) {
+    let (mut seeds, rejected) = crate::sitemaps::configured_seeds(cfg, start);
     if let Some(start) = start {
         if list_input::is_sitemap_url(start) {
             seeds.push(SitemapSeed {
@@ -225,7 +271,7 @@ pub(crate) fn initial_sitemap_seeds(cfg: &CrawlConfig, start: Option<&Url>) -> V
             });
         }
     }
-    seeds
+    (seeds, rejected)
 }
 
 /// Rückfall `JavaScript-Rendering` → Fehler (CRAWL-077: kein stiller Rückfall auf den Textmodus).
@@ -268,8 +314,10 @@ pub async fn start_crawl<F: Fetch>(
             crate::heap(|| start_serp(fetcher, req, deps, rows, label)).await
         }
         CrawlSource::Spider { start_url } => {
-            let mut start = os_url::parse_start_url(start_url)
-                .map_err(|e| EngineError::Invalid(format!("Start-URL: {e}")))?;
+            // CRAWL-001: Alle Wege (App, CLI, MCP, Planer) legen den Crawl hier an; ab hier gibt es keine Zugangsdaten mehr.
+            let mut start = os_url::parse_crawl_start(start_url)
+                .map_err(|e| EngineError::Invalid(format!("Start-URL: {e}")))?
+                .url;
             if req.config.advanced.crawl_fragments {
                 if let Some((_, fragment)) = start_url.split_once('#') {
                     start.url.set_fragment(Some(fragment));
@@ -310,6 +358,7 @@ fn prepare_fresh(
         cfg.scope.regex_partial_match,
     )
     .map_err(|e| EngineError::Invalid(e.to_string()))?;
+    PositionRules::compile(&cfg)?;
     let now = deps.clock.now();
     Ok(Fresh {
         cfg: Arc::new(cfg),
@@ -320,7 +369,11 @@ fn prepare_fresh(
 }
 
 /// Metadaten des ersten Batches.
-fn start_meta(deps: &EngineDeps, now: os_model::Timestamp) -> Vec<(String, String)> {
+fn start_meta(
+    deps: &EngineDeps,
+    cfg: &CrawlConfig,
+    now: os_model::Timestamp,
+) -> Vec<(String, String)> {
     vec![
         (
             "state".to_string(),
@@ -330,6 +383,7 @@ fn start_meta(deps: &EngineDeps, now: os_model::Timestamp) -> Vec<(String, Strin
         ("heartbeat_at".to_string(), now.to_db()),
         ("owner_kind".to_string(), deps.owner_kind.to_string()),
         ("owner_pid".to_string(), std::process::id().to_string()),
+        crate::social::captured_meta(cfg),
     ]
 }
 
@@ -384,7 +438,7 @@ async fn start_spider<F: Fetch>(
 
     // Start-URL und Metadaten. Ist die Start-URL eine Sitemap-Datei, holt sie ausschließlich der Sitemap-Ingest
     // (K-41a); ihre URL-Zeile entsteht mit dem Ergebnis des Abrufs, nicht als Crawl-URL.
-    let seeds = initial_sitemap_seeds(&cfg, Some(&start.url));
+    let (seeds, rejected_sitemaps) = initial_sitemap_seeds(&cfg, Some(&start.url));
     let start_is_sitemap = seeds.iter().any(|s| s.found_via == "start");
     let mut first = WriteBatch::default();
     if !start_is_sitemap {
@@ -410,8 +464,11 @@ async fn start_spider<F: Fetch>(
             &mut first,
         );
     }
-    first.meta = start_meta(&deps, now);
+    first.meta = start_meta(&deps, &cfg, now);
     first.events.extend(start_disk_event(&req.file, &deps));
+    first
+        .events
+        .extend(rejected_sitemaps.iter().map(|r| r.event(now)));
     if writer.sender().send(first).await.is_err() {
         return Err(writer_error(writer.finish().err()));
     }
@@ -432,6 +489,7 @@ async fn start_spider<F: Fetch>(
         paused_total: Duration::ZERO,
         primed_origins: HashSet::new(),
         seeds,
+        rejected_sitemaps,
     }))
 }
 
@@ -506,7 +564,7 @@ async fn start_list<F: Fetch>(
     }
 
     let mut first = WriteBatch::default();
-    let mut seeds = initial_sitemap_seeds(&cfg, None);
+    let (mut seeds, rejected_sitemaps) = initial_sitemap_seeds(&cfg, None);
     let mut rows: Vec<(u64, String, Option<i64>, &'static str)> = Vec::new();
     for e in &plan.entries {
         let id = match (&e.url, e.outcome) {
@@ -596,8 +654,11 @@ async fn start_list<F: Fetch>(
     ] {
         first.counters.push((key.to_string(), value as i64));
     }
-    first.meta = start_meta(&deps, now);
+    first.meta = start_meta(&deps, &cfg, now);
     first.events.extend(start_disk_event(&req.file, &deps));
+    first
+        .events
+        .extend(rejected_sitemaps.iter().map(|r| r.event(now)));
     let writer = WriterThread::spawn(open_sink(&deps, &req.file)?);
     if writer.sender().send(first).await.is_err() {
         return Err(writer_error(writer.finish().err()));
@@ -619,6 +680,7 @@ async fn start_list<F: Fetch>(
         paused_total: Duration::ZERO,
         primed_origins: HashSet::new(),
         seeds,
+        rejected_sitemaps,
     }))
 }
 
@@ -666,7 +728,7 @@ async fn start_serp<F: Fetch>(
     let scope = CrawlScope::new(Scope::new(&anchor, &cfg.scope));
     let writer = WriterThread::spawn(open_sink(&deps, &req.file)?);
     let first = WriteBatch {
-        meta: start_meta(&deps, now),
+        meta: start_meta(&deps, &cfg, now),
         ..Default::default()
     };
     if writer.sender().send(first).await.is_err() {
@@ -689,6 +751,7 @@ async fn start_serp<F: Fetch>(
         paused_total: Duration::ZERO,
         primed_origins: HashSet::new(),
         seeds: Vec::new(),
+        rejected_sitemaps: Vec::new(),
     }))
 }
 
@@ -718,6 +781,8 @@ pub(crate) struct Setup<F: Fetch> {
     pub paused_total: Duration,
     pub primed_origins: HashSet<String>,
     pub seeds: Vec<SitemapSeed>,
+    /// Verworfene Einträge aus `sitemaps.urls`, einmalig für App und Kommandozeile gemeldet (CRAWL-148).
+    pub rejected_sitemaps: Vec<RejectedSitemap>,
 }
 
 /// Bausteine für den gemeinsamen Zustand (auch für „Neu crawlen“ benutzt).
@@ -756,6 +821,9 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         memory_threads: AtomicU32::new(u32::MAX),
         stop: AtomicU8::new(STOP_NONE),
         reason: Mutex::new(None),
+        host_actions: Mutex::default(),
+        resume_hosts: Default::default(),
+        hold: Default::default(),
     });
     let render_session = crate::render_glue::Session::new(
         &init.cfg,
@@ -763,6 +831,11 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         init.fetcher.target_protection(),
         init.fetcher.target_guard(),
     );
+    // Start, Fortsetzen, Übernehmen und „Neu crawlen“ weisen ungültige Regeln vorher ab; hier endet der Lauf sofort.
+    let (position_rules, rule_error) = match PositionRules::compile(&init.cfg) {
+        Ok(rules) => (rules, None),
+        Err(e) => (PositionRules::default(), Some(e)),
+    };
     let sh = Arc::new(Shared {
         render_session,
         sitemap_ingest_lock: Default::default(),
@@ -773,18 +846,20 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         clock: init.clock,
         scope: init.scope,
         rules: init.rules,
+        position_rules,
         core: Mutex::new(init.core),
         ctl: Arc::clone(&control),
         writer: init.writer,
         progress: Mutex::new(init.tracker),
-        abort: AtomicBool::new(false),
-        error: Mutex::new(None),
+        abort: AtomicBool::new(rule_error.is_some()),
+        error: Mutex::new(rule_error),
         host_pacer: crate::host_pace::HostPacer::new(init.cfg.speed.max_per_host),
         start_url: init.start_encoded,
         cfg: init.cfg,
         primed_origins: init.primed_origins,
         ai: Default::default(),
         store_ai_inputs: AtomicBool::new(false),
+        social: Default::default(),
     });
     sh.host_pacer.configure(&sh.cfg);
     (sh, control)
@@ -826,6 +901,7 @@ pub(crate) fn launch<F: Fetch>(setup: Setup<F>) -> CrawlHandle {
         paused_total,
         primed_origins,
         seeds,
+        rejected_sitemaps,
     } = setup;
     let deps = crate::memory::resource_deps(deps);
     // Nur Kennung und Betriebsparameter loggen: URLs und Konfiguration können Geheimnisse enthalten.
@@ -838,6 +914,7 @@ pub(crate) fn launch<F: Fetch>(setup: Setup<F>) -> CrawlHandle {
         core.frontier
             .enable_spill(crate::queue::queue_window(), file.clone());
     }
+    core.host_pauses = crate::host_pause::HostPauses::new(&cfg, deps.owner_kind);
     let hidden_result = crate::frontier::restore_hidden(&file, &cfg, &mut core);
     let mut tracker = make_tracker(
         &cfg,
@@ -848,13 +925,13 @@ pub(crate) fn launch<F: Fetch>(setup: Setup<F>) -> CrawlHandle {
         paused_total,
     );
     tracker.track_file(&file);
-    let api_ctx = os_integrations::ApiCtx {
+    let api_ctx = Box::new(os_integrations::ApiCtx {
         cfg: (*cfg).clone(),
         secrets: os_integrations::crawl_glue::environment_view_for(deps.secrets.clone(), &cfg),
         network: fetcher.network_settings().unwrap_or_default(),
         allow_api_override: false,
         quota_ledger: None,
-    };
+    });
     let (sh, control) = make_shared(SharedInit {
         fetcher,
         cfg,
@@ -867,6 +944,10 @@ pub(crate) fn launch<F: Fetch>(setup: Setup<F>) -> CrawlHandle {
         start_encoded,
         primed_origins,
     });
+    // Fortgesetzter Crawl: Aus dem früheren Lauf können Social-Bilder offen sein.
+    if crawled > 0 {
+        sh.social.mark(&sh.cfg);
+    }
     if let Some(renderer) = &deps.renderer {
         let _ = sh.render_session.injected.set(renderer.clone());
     }
@@ -884,6 +965,7 @@ pub(crate) fn launch<F: Fetch>(setup: Setup<F>) -> CrawlHandle {
         .snapshot(deps.clock.monotonic(), queued, discovered, 0);
     crate::memory::guard_start(&sh);
     let (progress_tx, progress_rx) = watch::channel(initial);
+    sh.host_pacer.report_rejected_sitemaps(rejected_sitemaps);
     let network_notices = sh.host_pacer.notices();
     let network_waits = sh.host_pacer.cancellation();
     let counted = writer.sender().downgrade();
@@ -917,7 +999,8 @@ pub(crate) fn launch<F: Fetch>(setup: Setup<F>) -> CrawlHandle {
 }
 
 struct RunParts<F: Fetch> {
-    api_ctx: os_integrations::ApiCtx,
+    /// Rund 5 KB; hier und in [`run`] nur ein Zeiger, sonst läge der Wert mehrfach in dessen Future (CRAWL-001).
+    api_ctx: Box<os_integrations::ApiCtx>,
     sh: Arc<Shared<F>>,
     writer: WriterThread,
     progress_tx: watch::Sender<Progress>,
@@ -944,22 +1027,105 @@ enum End {
 }
 
 fn publish<F: Fetch>(sh: &Shared<F>, tx: &watch::Sender<Progress>) {
-    let (queued, discovered, active, memory) = {
+    let now = sh.clock.monotonic();
+    let (queued, paused_hosts, discovered, active, memory) = {
         let core = sh.core.lock().unwrap_or_else(|p| p.into_inner());
         (
-            core.frontier.len() as u64,
+            core.waiting(),
+            core.paused_hosts(now),
             core.discovered(),
             core.active as u32,
             core.memory(),
         )
     };
     diag::record_core_memory(&memory);
-    let snapshot = sh
+    let mut snapshot = sh
         .progress
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .snapshot(sh.clock.monotonic(), queued, discovered, active);
+        .snapshot(now, queued, discovered, active);
+    snapshot.paused_hosts = paused_hosts;
     tx.send_replace(snapshot);
+}
+
+/// Ende ohne Eingriff: Kein Abruf läuft mehr und es ist keiner mehr zu starten.
+fn natural_end(core: &Core) -> Option<End> {
+    if core.active != 0 || core.holds_failures() {
+        None
+    } else if core.frontier.is_empty() && core.deferred.is_empty() {
+        Some(End::QueueEmpty)
+    } else if core.started >= core.max_urls {
+        Some(End::LimitReached)
+    } else {
+        None
+    }
+}
+
+/// Das Ende, das vor einem Pause- oder Stoppwunsch schon feststand; `None`, wenn der Wunsch noch etwas anhält (auch eine
+/// unterbrochene Sitemap-Aufnahme vor dem ersten Abruf).
+fn end_before_request(core: &Core) -> Option<End> {
+    natural_end(core).filter(|_| core.finished_undisturbed)
+}
+
+/// Meldet den Fortschritt weiter im üblichen Takt, während nur noch der Abschluss geschrieben wird (CRAWL-130): Die Zeit läuft
+/// weiter, die Rate fällt auf 0. Eine eigene Aufgabe, damit der Takt nicht am Schreiben hängt. Sie endet mit
+/// [`stop`](Self::stop), spätestens beim Fallenlassen.
+struct ClosingTicker(JoinHandle<()>);
+
+impl ClosingTicker {
+    fn start<F: Fetch>(sh: &Arc<Shared<F>>, tx: &Arc<watch::Sender<Progress>>) -> Self {
+        // Nur schwach: Der gemeinsame Zustand hält den Writer offen und darf nicht am Takt hängen.
+        let (sh, tx) = (Arc::downgrade(sh), Arc::downgrade(tx));
+        ClosingTicker(tokio::spawn(async move {
+            let mut tick = interval_at(Instant::now() + PROGRESS_INTERVAL, PROGRESS_INTERVAL);
+            tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                let (Some(sh), Some(tx)) = (sh.upgrade(), tx.upgrade()) else {
+                    return;
+                };
+                publish(&sh, &tx);
+            }
+        }))
+    }
+
+    /// Beendet den Takt und wartet darauf: Danach kommt keine Meldung mehr von hier.
+    async fn stop(mut self) {
+        self.0.abort();
+        let _ = (&mut self.0).await;
+    }
+}
+
+impl Drop for ClosingTicker {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Meldet den Endzustand als letzte Meldung des Laufs. Eine Pause steht im Tracker schon fest.
+async fn publish_end<F: Fetch>(
+    sh: &Shared<F>,
+    tx: &watch::Sender<Progress>,
+    ticker: Option<ClosingTicker>,
+    state: CrawlState,
+    reason: Option<EndReason>,
+) {
+    if let Some(ticker) = ticker {
+        ticker.stop().await;
+        sh.progress
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .finish(sh.clock.monotonic(), state, reason);
+    }
+    publish(sh, tx);
+}
+
+/// Der Fortschritt als Metadatum der Crawl-Datei (CRAWL-130).
+pub(crate) fn snapshot_batch(progress: &Progress) -> Result<WriteBatch, EngineError> {
+    let text = serde_json::to_string(progress).map_err(|e| EngineError::Invalid(e.to_string()))?;
+    let mut batch = WriteBatch::default();
+    batch.meta.push(("progress_snapshot".into(), text));
+    Ok(batch)
 }
 
 fn rule_events<F: Fetch>(sh: &Shared<F>, batch: &mut WriteBatch) {
@@ -1005,6 +1171,7 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
         ended,
     } = parts;
     let ctl = Arc::clone(&sh.ctl);
+    let progress_tx = Arc::new(progress_tx);
 
     // Sitemaps aus Konfiguration bzw. Start-URL bzw. Liste
     if !seeds.is_empty() {
@@ -1042,13 +1209,22 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
     let queue_failures = Arc::new(AtomicU32::new(0));
 
     let mut last_snapshot = clock.monotonic();
+    let mut snapshot_stored = false;
     let mut added = sh.add_rx.lock().await;
     let end = loop {
         diag::inc(&diag::STATS.run_loops);
         if sh.abort.load(Ordering::SeqCst) || sh.writer.failed() {
             break End::Failed;
         }
-        match ctl.stop.load(Ordering::SeqCst) {
+        let requested = ctl.stop.load(Ordering::SeqCst);
+        // CRAWL-130: Eine Pause oder ein Stopp nach dem letzten Abruf ändert das Ende des Crawls nicht.
+        // Offene Social-Bilder (TECH-323) sind noch Abrufe.
+        if requested != STOP_NONE && !sh.social.open() {
+            if let Some(end) = end_before_request(&sh.lock_core()) {
+                break end;
+            }
+        }
+        match requested {
             STOP_STOP => break End::Stopped,
             STOP_PAUSE => break End::Paused,
             _ => {}
@@ -1059,6 +1235,8 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
             .threads
             .load(Ordering::SeqCst)
             .min(ctl.memory_threads.load(Ordering::SeqCst)) as usize;
+        // CRAWL-149: Prüfabrufe und entschiedene Fehlschläge vor den regulären Abrufen, sonst fänden sie keinen Platz.
+        start_host_step(&sh, &file, target, &mut set, &mut maint);
         loop {
             let popped = {
                 let mut core = sh.core.lock().unwrap_or_else(|p| p.into_inner());
@@ -1079,6 +1257,12 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
                 None => break,
             }
         }
+        // Erst jetzt sind die URLs pausierter Hosts zurückgestellt und offene Fehlschläge entscheidbar.
+        let hosts_due = start_host_step(&sh, &file, target, &mut set, &mut maint);
+        if !crate::heap(|| crate::host_pause::report(&sh, &writer)).await {
+            sh.abort.store(true, Ordering::SeqCst);
+            continue;
+        }
         // Ende? Außerdem: ist Auslagern oder Nachladen der Warteschlange fällig?
         {
             let mut core = sh.core.lock().unwrap_or_else(|p| p.into_inner());
@@ -1089,18 +1273,23 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
                     Arc::clone(&queue_failures),
                 ));
             }
-            if core.active == 0 {
-                if core.frontier.is_empty() && core.deferred.is_empty() {
-                    break End::QueueEmpty;
-                }
-                if core.started >= core.max_urls {
-                    break End::LimitReached;
+            if let Some(end) = natural_end(&core) {
+                match sh.social.next() {
+                    Next::Done => break end,
+                    Next::Start => {
+                        let (sh, file) = (Arc::clone(&sh), file.clone());
+                        set.spawn(crate::heap(move || crate::social::run(sh, file)));
+                    }
+                    Next::Running => {}
                 }
             }
         }
         let due = sh
             .lock_core()
             .next_due()
+            .into_iter()
+            .chain(hosts_due)
+            .min()
             .map(|due| due.saturating_sub(clock.monotonic()));
         tokio::select! {
             _ = tokio::time::sleep(due.unwrap_or(Duration::from_secs(3600))), if due.is_some() => {},
@@ -1132,9 +1321,8 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
                             ctl.stop.store(STOP_PAUSE, Ordering::SeqCst);
                         }
                     }
-                    let mut batch = WriteBatch::default();
-                    batch.meta.push(("progress_snapshot".into(), serde_json::to_string(&snapshot).map_err(|e| EngineError::Invalid(e.to_string()))?));
-                    if sh.writer.send(batch).await.is_err() { sh.abort.store(true, Ordering::SeqCst); }
+                    snapshot_stored = true;
+                    if sh.writer.send(snapshot_batch(&snapshot)?).await.is_err() { sh.abort.store(true, Ordering::SeqCst); }
                 }
             },
             _ = heartbeat.tick() => {
@@ -1169,6 +1357,25 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
     }
     // Auch ein beim Pausieren noch laufender Abruf kann eine Wiederholung zurückstellen.
     sh.lock_core().restore_deferred();
+    // PERF-003, CRAWL-130: Alle Abrufe sind fertig; ihre Zahl wird jetzt gemeldet, noch als `Running`. Der Endzustand folgt
+    // erst nach dem letzten Schreibaufruf (unten), und der baut bei großen Crawls rund eine Minute lang den Linkindex auf.
+    // Ohne diese Meldung blieben die Abrufe seit dem letzten Takt so lange ungemeldet. Die Meldung trägt `finishing`,
+    // außer beim Pausieren (CRAWL-130, Nachtrag 28.12.2026).
+    if end != End::Paused {
+        sh.progress
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .begin_finishing();
+    }
+    publish(&sh, &progress_tx);
+    // Wer den Crawl aus einem anderen Prozess ansieht, liest den Fortschritt aus der Datei. Ein Schreibfehler zeigt sich
+    // unten beim Endzustand. Nur wenn dieser Lauf ihn schon im Takt geschrieben hat: Mit stehender Uhr bleibt die Datei
+    // wiederholbar (CRAWL-124), denn der Fortschritt enthält Messwerte.
+    let closing = (end != End::Paused && snapshot_stored).then(|| progress_tx.borrow().clone());
+    if let Some(progress) = &closing {
+        let _ = sh.writer.send(snapshot_batch(progress)?).await;
+    }
+    let ticker = (end != End::Paused).then(|| ClosingTicker::start(&sh, &progress_tx));
     // CRAWL-146 (Nachtrag 11.12.2026): Mit dem Lauf endet jede Drosselung; ein fortgesetzter Lauf beginnt ungedrosselt.
     sh.host_pacer.report_run_end();
 
@@ -1201,10 +1408,11 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
         End::Paused => (CrawlState::Paused, None),
         End::Failed => (CrawlState::Failed, None),
     };
-    let now_mono = clock.monotonic();
     let crawled = {
         let mut tracker = sh.progress.lock().unwrap_or_else(|p| p.into_inner());
-        tracker.finish(now_mono, state, reason);
+        if ticker.is_none() {
+            tracker.finish(clock.monotonic(), state, reason);
+        }
         tracker.crawled()
     };
     // Der Endzustand wird erst veröffentlicht, wenn er samt freigegebenem `owner_pid` dauerhaft in der Datei steht
@@ -1223,12 +1431,19 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
         };
         if let Err(e) = materialized {
             // Beobachter des Fortschritts erfahren das Ende auch auf diesem Fehlerweg.
-            publish(&sh, &progress_tx);
+            publish_end(&sh, &progress_tx, ticker, state, reason).await;
             return Err(e);
         }
     }
 
-    let mut last = WriteBatch::default();
+    // Mit dem Endzustand gilt `finishing` auch in der Datei nicht mehr; ein fortgesetzter Lauf beginnt ohne.
+    let mut last = match closing {
+        Some(progress) => snapshot_batch(&Progress {
+            finishing: false,
+            ..progress
+        })?,
+        None => WriteBatch::default(),
+    };
     // CRAWL-153: Das Signal `level` entsteht bei jedem Ende durch die Engine, nicht bei Pause oder Fehler.
     if state == CrawlState::Completed && crate::trap_guard::wants_level(&sh.cfg) {
         let written = sh.writer.flush().await.is_ok();
@@ -1246,11 +1461,19 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
     ));
     let at = clock.now().to_db();
     last.meta.push(("heartbeat_at".to_string(), at.clone()));
-    // Der Prozess besitzt den Crawl nicht mehr (F-14 des M2-Konzepts); der Determinismus-Test bleibt gültig.
-    last.meta.push(("owner_pid".to_string(), String::new()));
+    let reason_code = (state == CrawlState::Paused)
+        .then(|| ctl.reason.lock().unwrap_or_else(|p| p.into_inner()).take())
+        .flatten();
+    // OUT-286: Eine angeforderte Pause mit wartendem Prozess behält den Besitzer; eine Pause, die die Engine selbst auslöst
+    // (Speicherplatz, Arbeitsspeicher), nicht.
+    let held =
+        state == CrawlState::Paused && reason_code.is_none() && ctl.hold.load(Ordering::SeqCst);
+    if !held {
+        // Der Prozess besitzt den Crawl nicht mehr (F-14 des M2-Konzepts); der Determinismus-Test bleibt gültig.
+        last.meta.push(("owner_pid".to_string(), String::new()));
+    }
     if state == CrawlState::Paused {
         last.meta.push(("paused_at".to_string(), at));
-        let reason_code = ctl.reason.lock().unwrap_or_else(|p| p.into_inner()).take();
         last.meta.push((
             "pause_reason".to_string(),
             reason_code
@@ -1282,7 +1505,7 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
     // AGENT-020, CRAWL-126: Zustand, Endgrund und die Freigabe der Besitzer-Metadaten (`owner_pid`) sind jetzt
     // dauerhaft; erst danach meldet der Fortschritt den Endzustand (auch bei einem Schreibfehler, damit Beobachter
     // nicht auf „Running“ stehen bleiben).
-    publish(&sh, &progress_tx);
+    publish_end(&sh, &progress_tx, ticker, state, reason).await;
     write_ok = write_ok && writer.checkpoint().await.is_ok();
 
     let shared_error = sh.error.lock().unwrap_or_else(|p| p.into_inner()).take();
@@ -1304,18 +1527,19 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
         ));
     }
 
-    let summary = CrawlSummary {
+    let mut summary = CrawlSummary {
         crawl_id,
         file,
         state,
         end_reason: reason,
         crawled,
+        lighthouse_headers_withheld: false,
     };
     if state == CrawlState::Completed {
         if let Some(api_run) = api_run {
             let path = summary.file.clone();
             let runtime = tokio::runtime::Handle::current();
-            tokio::task::spawn_blocking(move || {
+            let collected = tokio::task::spawn_blocking(move || {
                 let file = CrawlFile::open(&path, os_store::OpenMode::ReadWrite)?;
                 runtime
                     .block_on(api_run.collect(&file))
@@ -1323,6 +1547,7 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
             })
             .await
             .map_err(|e| EngineError::Join(e.to_string()))??;
+            summary.lighthouse_headers_withheld = collected.lighthouse_headers_withheld;
         }
     }
     // M4-D05 (08 AI-020 [M4], Nachträge K4-13 und 28.11.2026): Der Endzustand steht in der Datei und ist gemeldet;
@@ -1541,6 +1766,26 @@ fn network_failure(reason: Option<&str>) -> Option<os_model::NoResponseReason> {
         .flatten()
 }
 
+/// Führt die fälligen Schritte der Host-Pause aus (CRAWL-149) und liefert die Zeit des nächsten. Eigene Funktion, damit ihre
+/// Zwischenwerte nicht in der Zukunft der Steuerschleife liegen.
+fn start_host_step<F: Fetch>(
+    sh: &Arc<Shared<F>>,
+    file: &Path,
+    target: usize,
+    set: &mut JoinSet<()>,
+    maint: &mut JoinSet<()>,
+) -> Option<Duration> {
+    let step = crate::host_pause::step(sh, target);
+    for item in step.start {
+        set.spawn(worker::process(Arc::clone(sh), item));
+    }
+    for lookup in step.lookups {
+        let (sh, file) = (Arc::clone(sh), file.to_path_buf());
+        maint.spawn(crate::host_pause::look_up(sh, file, lookup));
+    }
+    step.due
+}
+
 /// Ob die einzige abgerufene Seite die Start-URL ohne Antwort ist, weil sie oder ihre robots.txt am Netz scheiterte ([`start_failure`]).
 async fn start_url_unreachable(writer: &WriterThread, file: &Path, start_url: &str) -> bool {
     if writer.flush().await.is_err() {
@@ -1560,11 +1805,11 @@ async fn start_url_unreachable(writer: &WriterThread, file: &Path, start_url: &s
 // K2-61: API work runs off the asynchronous worker threads; SQLite connections stay on that thread.
 async fn initialize_apis<F: Fetch>(
     path: &Path,
-    ctx: os_integrations::ApiCtx,
+    ctx: Box<os_integrations::ApiCtx>,
     clock: Arc<dyn Clock>,
     writer: &WriterThread,
     sh: &Arc<Shared<F>>,
-) -> Result<Option<os_integrations::crawl_glue::ApiRun>, EngineError> {
+) -> Result<Option<Box<os_integrations::crawl_glue::ApiRun>>, EngineError> {
     if os_integrations::crawl_glue::enabled(&ctx.cfg).is_empty() {
         return Ok(None);
     }
@@ -1575,11 +1820,11 @@ async fn initialize_apis<F: Fetch>(
     let path = path.to_path_buf();
     let runtime = tokio::runtime::Handle::current();
     let (run, candidates) = tokio::task::spawn_blocking(move || {
-        let mut run = os_integrations::crawl_glue::ApiRun::new(
-            ctx,
+        let mut run = Box::new(os_integrations::crawl_glue::ApiRun::new(
+            *ctx,
             clock,
             path.with_extension("api-quotas.json"),
-        );
+        ));
         for warning in run
             .validate(false)
             .map_err(|e| EngineError::Invalid(e.to_string()))?
@@ -1686,5 +1931,29 @@ mod future_size_tests {
             bytes <= 16 * 1024,
             "Crawl runner future: {bytes} bytes exceeds 16 KiB"
         );
+    }
+}
+
+#[cfg(test)]
+mod late_request_tests {
+    use super::*;
+
+    // spec: CRAWL-130
+    #[test]
+    fn a_late_request_keeps_the_end_and_an_earlier_one_does_not() {
+        // Noch kein Abruf fertig (z. B. Pause während der Sitemap-Aufnahme): Der Wunsch gilt.
+        let mut core = Core::new(5, None);
+        assert_eq!(end_before_request(&core), None);
+
+        // Der letzte Abruf endete vor dem Wunsch: Das Ende steht fest.
+        core.finished_undisturbed = true;
+        assert_eq!(end_before_request(&core), Some(End::QueueEmpty));
+
+        // Es läuft noch ein Abruf, oder er lief beim Wunsch noch: Der Wunsch gilt.
+        core.start_worker(true);
+        assert_eq!(end_before_request(&core), None);
+        core.finish_worker(true);
+        core.finished_undisturbed = false;
+        assert_eq!(end_before_request(&core), None);
     }
 }

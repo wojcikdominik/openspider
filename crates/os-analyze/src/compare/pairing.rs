@@ -16,6 +16,7 @@ use os_model::CancelToken;
 use os_store::CrawlFile;
 use roaring::RoaringBitmap;
 
+use super::change::notification::start_address;
 use super::mapping::UrlMapping;
 use super::CompareError;
 
@@ -77,6 +78,20 @@ fn existing(
     Ok(())
 }
 
+/// Adresse ohne Zugangsdaten (`http`/`https`, normalisiert).
+fn bare(url: &str) -> Option<String> {
+    let authority = url.split_once("://")?.1.split(['/', '?', '#']).next()?;
+    authority.contains('@').then(|| start_address(url))
+}
+
+/// Trägt die Start-URL Zugangsdaten? Bis zur Klarstellung zu CRAWL-001 (29.12.2026) erbten alle relativen Links sie.
+fn inherited_credentials(file: &CrawlFile) -> Result<bool, CompareError> {
+    Ok(file
+        .meta()?
+        .start_url
+        .is_some_and(|start| bare(&start).is_some()))
+}
+
 impl Pairing {
     /// Bildet die Paare; `mapping` bildet Previous-URLs auf Current-URLs ab.
     pub fn build(
@@ -93,6 +108,9 @@ impl Pairing {
             by_url.insert(url, id);
             Ok(())
         })?;
+        // CRAWL-001: Eine Datei von früher und eine neue nennen dieselbe Seite mit und ohne Zugangsdaten.
+        let legacy = inherited_credentials(current)? || inherited_credentials(previous)?;
+        let mut unmatched: Vec<(u32, String)> = Vec::new();
         // Ziel-Kennung → (Rang, Previous-URL, Previous-Kennung, unterlegene URLs).
         struct Candidate {
             rank: usize,
@@ -113,6 +131,9 @@ impl Pairing {
                 )
             };
             let Some(target) = target else {
+                if legacy {
+                    unmatched.push((id, mapping.apply(&url).url));
+                }
                 return Ok(());
             };
             match best.get_mut(&target) {
@@ -166,6 +187,26 @@ impl Pairing {
                     winner: c.url,
                     losers: c.losers,
                 });
+            }
+        }
+        if !unmatched.is_empty() {
+            // Genaue Treffer gehen vor; hier nur, was auf beiden Seiten noch keinen Partner hat.
+            let mut free: HashMap<String, u32> = HashMap::new();
+            for (url, id) in &by_url {
+                if !pairing.paired_current.contains(*id) {
+                    let known = free
+                        .entry(bare(url).unwrap_or_else(|| url.clone()))
+                        .or_insert(*id);
+                    *known = (*known).min(*id);
+                }
+            }
+            for (id, url) in unmatched {
+                if let Some(target) = free.remove(&bare(&url).unwrap_or(url)) {
+                    pairing.cur_to_prev.insert(target, id);
+                    pairing.prev_to_cur.insert(id, target);
+                    pairing.paired_current.insert(target);
+                    pairing.paired_previous.insert(id);
+                }
             }
         }
         pairing

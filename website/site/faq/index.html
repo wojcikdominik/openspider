@@ -9,7 +9,9 @@
 <link rel="alternate" hreflang="de" href="https://openspider.de/faq/">
 <link rel="alternate" hreflang="en" href="https://openspider.de/en/faq/">
 <link rel="alternate" hreflang="x-default" href="https://openspider.de/faq/">
-<link rel="stylesheet" href="/assets/site.css?v=20261104">
+<link rel="preload" href="/assets/schrift/inter-4.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/openspider.css?v=202612287">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612287">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="Häufige Fragen | OpenSpider">
@@ -29,18 +31,73 @@
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-<style>main code{overflow-wrap:anywhere}</style>
+<script src="/assets/inhalt.js?v=202612287" defer></script>
 </head>
 <body>
-<a class="skip" href="#main">Zum Inhalt</a>
-<div class="wrap">
-<header class="site-header">
-<a class="brand" href="/" aria-label="OpenSpider · Startseite"><img src="/assets/brand/openspider-mark.svg" width="40" height="40" alt="">OpenSpider</a>
-<nav aria-label="Hauptnavigation"><a href="/funktionen/">Funktionen</a><a href="/download/">Download</a><a href="/faq/" aria-current="page">FAQ</a><a class="language" href="/en/faq/" lang="en" hreflang="en" aria-label="Read in English">EN</a></nav>
+<a class="sprung" href="#main">Zum Inhalt</a>
+<!-- bau:kopf -->
+<header class="kopf">
+<a class="marke" href="/" aria-label="OpenSpider, Startseite"><img src="/assets/brand/openspider-mark.svg" width="36" height="36" alt="">OpenSpider</a>
+<nav aria-label="Hauptnavigation"><a href="/funktionen/">Funktionen</a><a href="/handbuch/">Handbuch</a><a href="/blog/">Blog</a><a href="/teams/">Teams</a><a href="/enterprise/">Enterprise</a></nav>
+<div class="kopf-rechts"><a href="/en/faq/" lang="en" hreflang="en" aria-label="Read in English">EN</a><a class="kopf-laden" href="/download/">Herunterladen</a></div>
 </header>
-<main id="main" tabindex="-1">
-<section class="page-intro"><p class="eyebrow">OpenSpider</p><h1>Häufige Fragen</h1></section><div class="faq"><section><h2>Ist OpenSpider Open Source?</h2><p>Ja. Der Quellcode ist unter Apache-2.0 veröffentlicht und auf GitHub zugänglich. Name und Logo sind von dieser Lizenz ausgenommen.</p></section><section><h2>Wo liegen meine Crawl-Daten?</h2><p>OpenSpider läuft lokal. Jeder Crawl wird als SQLite-Datei auf deinem Rechner gespeichert. Beim Crawlen werden die von dir gewählten Websites kontaktiert. Optionale externe Integrationen stellen Verbindungen zum jeweiligen Anbieter her. Dazu gehören auch die KI-Funktionen: Sie senden erst Daten, wenn du ein Konto verbunden und eingewilligt hast.</p></section><section><h2>Brauche ich ein Konto?</h2><p>Nein, zum Crawlen, Auswerten und Exportieren nicht. Für optionale externe Dienste verwendest du eigene Zugangsdaten: KI-Anbieter, Google Search Console, Google Analytics 4, PageSpeed Insights und Linkmetriken. <a href="/funktionen/#integrationen">Voraussetzungen je Dienst</a>.</p></section><section id="ki"><h2>Welche KI-Funktionen gibt es?</h2><p>OpenSpider ordnet Seiten mit KI-Fragen ein und schlägt Titles und Meta Descriptions vor. Du brauchst ein eigenes Konto bei Anthropic, OpenAI oder OpenRouter oder einen lokalen Ollama-Server; die Kosten rechnet dein Anbieter ab, ein Budget je Crawl begrenzt sie. Unter Einstellungen → Allgemein lässt sich die KI ganz ausschalten. <a href="/handbuch/ki/">Handbuch KI</a>.</p></section><section id="url-grenze"><h2>Gibt es eine Grenze für die Zahl der URLs?</h2><p>Keine durch eine Lizenz. Voreingestellt sind höchstens 5 Millionen URLs je Crawl; den Wert änderst du unter Konfiguration → Spider → Grenzen. Speicherbedarf und Dateigröße wachsen mit dem Crawl.</p></section><section><h2>Welche Plattformen werden unterstützt?</h2><p>Die Desktop-App zielt auf macOS und Windows. Linux x86_64 wird für Kern und CLI unterstützt; eine Linux-Desktop-App ist bewusst nicht vorgesehen. Hinweise zur CLI findest du im <a href="/handbuch/#cli">Handbuch</a>. Das <a href="https://github.com/wojcikdominik/openspider#build-the-cli-from-source">README erklärt das Bauen aus dem Quellcode</a>.</p></section><section><h2>Was bedeutet MCP?</h2><p>Das Model Context Protocol verbindet einen KI-Agenten mit OpenSpider. Er kann damit beispielsweise Issues und URL-Details aus gespeicherten Crawls abfragen. Über das Menü „MCP“ verbindest du Claude Desktop, Claude Code, Codex oder Cursor mit einem Klick. Standardmäßig sind nur lesende Werkzeuge freigegeben. Mit der Option „Agent darf Crawls starten“ kann der Agent Crawls auch starten, pausieren, fortsetzen und stoppen. Ein gestoppter Crawl bleibt beendet. <a href="/handbuch/#mcp">MCP einrichten</a>.</p></section><section><h2>Wo kann ich OpenSpider herunterladen?</h2><p>OpenSpider gibt es kostenlos für macOS und Windows. Die <a href="/download/">Download-Seite</a> lädt immer die aktuelle stabile Version und erklärt, welche Datei du brauchst und was beim ersten Start zu beachten ist.</p></section><section><h2>Setzt diese Website Cookies oder Tracker ein?</h2><p>Diese statische Website verwendet keine Cookies, Tracker, externen Schriftarten oder eingebetteten Dienste. Hinweise zur serverseitigen Verarbeitung stehen in der <a href="/datenschutz/">Datenschutzerklärung</a>.</p></section><section id="installation"><h2>Wo steht die Installationsanleitung?</h2><p>Das <a href="/handbuch/">Benutzerhandbuch</a> erklärt Gatekeeper, SmartScreen, stille MSI-/NSIS-Installation und das Entfernen von Benutzerdaten. Dort stehen auch die <a href="/handbuch/#paketmanager">Befehle für Homebrew</a>; winget ist geplant und noch nicht verfügbar.</p></section><section id="updates"><h2>Sendet OpenSpider Telemetrie?</h2><p>Die Update-Prüfung ist keine Telemetrie: Sie sendet nur Version, Betriebssystem und Architektur. GitHub sieht die IP-Adresse der Verbindung. Unter Einstellungen → Updates oder mit <code>OPENSPIDER_DISABLE_UPDATE_CHECK=1</code> abschaltbar. Chromium lädt OpenSpider nur, wenn du es anforderst. <a href="/handbuch/#updates">Datenschutz der Updates</a>.</p></section><section id="chromium"><h2>Muss ich Chrome oder Chromium installieren?</h2><p>Nur für JavaScript-Rendering. Chromium ist nicht im Installer enthalten. Auf Wunsch lädt OpenSpider eine geprüfte Version herunter (Konfiguration → Spider → Seitendarstellung, rund 200 MB, SHA-256-Prüfung); ein bereits installiertes Chrome funktioniert ebenfalls. Ohne JavaScript-Rendering ist kein Browser nötig. <a href="/handbuch/#chromium">Chromium im Handbuch</a>.</p></section><section id="warnungen"><h2>Warum warnt macOS oder Windows beim ersten Start?</h2><p>Unter macOS fragt Gatekeeper einmal, ob du die aus dem Internet geladene App öffnen willst. Unter Windows kann SmartScreen bei einem neuen Zertifikat trotz gültiger Signatur warnen; prüfe über „Weitere Informationen“ den Herausgeber. Bei „beschädigt“, unbekanntem Herausgeber oder ungültiger Signatur nicht öffnen und Schutzfunktionen nicht abschalten. Ablauf im <a href="/handbuch/#macos">Handbuch</a>.</p></section><section id="pruefsumme"><h2>Wie prüfe ich meinen Download?</h2><p>Jedes Release enthält die Datei <code>SHA256SUMS</code> mit den Prüfsummen aller Dateien. Die <a href="/download/#sha256">Download-Seite</a> zeigt die Befehle für macOS, Windows und Linux.</p></section><section id="paketmanager"><h2>Gibt es OpenSpider über Homebrew, winget oder Docker?</h2><p>Homebrew: Ja, unter macOS über den Tap <code>wojcikdominik/homebrew-openspider</code> mit dem Cask <code>openspider</code>; die drei Befehle (Tap einbinden, Tap vertrauen, installieren) stehen im <a href="/handbuch/#paketmanager">Handbuch</a>. winget: geplant, noch nicht verfügbar. Docker: Es gibt ein Dockerfile zum Selbstbauen für Linux-Server (CLI, Exporte, MCP, keine Weboberfläche), aber kein öffentliches Image. <a href="/handbuch/#docker">Docker im Handbuch</a>.</p></section><section id="sprachen"><h2>Welche Sprachen hat die Oberfläche?</h2><p>Deutsch und Englisch.</p></section><section id="neuigkeiten"><h2>Zeigt OpenSpider, was nach einem Update neu ist?</h2><p>Ja. Nach einem Update zeigt die App einmal den Dialog „Neu in OpenSpider“ mit den Release-Notes, ohne Netzwerkzugriff. Hilfe → „Neuigkeiten“ öffnet ihn jederzeit. <a href="/handbuch/#updates">Details</a>.</p></section><section id="version-1"><h2>Welche Version ist aktuell?</h2><p>Die aktuelle stabile Version ist <span data-release="version">1.1.3</span> vom <time data-release="date" datetime="2026-12-25">25. Dezember 2026</time>. Was sich mit jeder Version geändert hat, steht unter <a href="/neuigkeiten/">Neuigkeiten</a>. Die erste stabile Version 1.0 erschien am 20. November 2026.</p></section><section id="beta-programm"><h2>Wer kann Rückmeldung geben?</h2><p>Alle, ohne Anmeldung: SEO-Freelancer, Inhouse-Teams und Agenturen. Testaufgaben und das Formular für deine Rückmeldung stehen auf der Seite <a href="/beta/">„Rückmeldung“</a>.</p></section></div></main>
-<footer><div><strong>OpenSpider</strong><p>Für Menschen und KI-Agenten.</p><small>Code: Apache-2.0</small></div><nav aria-label="Weitere Links"><a href="/handbuch/">Handbuch</a><a href="/neuigkeiten/">Neuigkeiten</a><a href="/impressum/">Impressum</a><a href="/datenschutz/">Datenschutz</a><a href="https://github.com/wojcikdominik/openspider">GitHub ↗</a></nav></footer>
+<!-- /bau:kopf -->
+<main id="main" tabindex="-1" class="lese">
+<div class="lese-kopf">
+<h1>Häufige Fragen</h1>
 </div>
+<div class="nachschlagen">
+<nav class="inhalt" aria-label="Themen"><ul>
+<li><a href="#programm">Das Programm</a></li>
+<li><a href="#daten">Deine Daten</a></li>
+<li><a href="#einrichten">Installation</a></li>
+<li><a href="#agenten">KI und Agenten</a></li>
+<li><a href="#mitmachen">Mitmachen</a></li>
+</ul></nav>
+<div class="prosa">
+<section id="programm"><h2>Das Programm</h2>
+<h3>Ist OpenSpider Open Source?</h3><p>Ja. Der Quellcode ist unter Apache-2.0 veröffentlicht und auf GitHub zugänglich. Name und Logo sind von dieser Lizenz ausgenommen.</p>
+<h3 id="version-1">Welche Version ist aktuell?</h3><p>Die aktuelle stabile Version ist <span data-release="version">1.1.4</span> vom <time data-release="date" datetime="2026-12-28">28. Dezember 2026</time>. Was sich mit jeder Version geändert hat, steht unter <a href="/neuigkeiten/">Neuigkeiten</a>. Die erste stabile Version 1.0 erschien am 20. November 2026.</p>
+<h3>Welche Plattformen werden unterstützt?</h3><p>Die Desktop-App zielt auf macOS und Windows. Linux x86_64 wird für Kern und CLI unterstützt; eine Linux-Desktop-App ist bewusst nicht vorgesehen. Hinweise zur CLI findest du im <a href="/handbuch/#cli">Handbuch</a>. Das <a href="https://github.com/wojcikdominik/openspider#build-the-cli-from-source">README erklärt das Bauen aus dem Quellcode</a>.</p>
+<h3 id="sprachen">Welche Sprachen hat die Oberfläche?</h3><p>Deutsch und Englisch.</p>
+<h3 id="url-grenze">Gibt es eine Grenze für die Zahl der URLs?</h3><p>Keine durch eine Lizenz. Voreingestellt sind höchstens 5 Millionen URLs je Crawl; den Wert änderst du unter Konfiguration → Spider → Grenzen. Speicherbedarf und Dateigröße wachsen mit dem Crawl.</p>
+<h3 id="geplant">Was kommt als Nächstes?</h3><p>Rankings, Backlinks und Zitate in KI-Übersichten je URL. Geplant, noch ohne Termin.</p>
+<h3>Wo kann ich OpenSpider herunterladen?</h3><p>OpenSpider gibt es kostenlos für macOS und Windows. Die <a href="/download/">Download-Seite</a> lädt immer die aktuelle stabile Version und erklärt, welche Datei du brauchst und was beim ersten Start zu beachten ist.</p>
+</section>
+<section id="daten"><h2>Deine Daten</h2>
+<h3>Wo liegen meine Crawl-Daten?</h3><p>OpenSpider läuft lokal. Jeder Crawl wird als SQLite-Datei auf deinem Rechner gespeichert. Beim Crawlen werden die von dir gewählten Websites kontaktiert. Optionale externe Integrationen stellen Verbindungen zum jeweiligen Anbieter her. Dazu gehören auch die KI-Funktionen: Sie senden erst Daten, wenn du einen Anbieter verbunden und eingewilligt hast. Mit einem evnxt-Konto kannst du fertige Crawls freiwillig an evnxt senden; ohne deine Einwilligung passiert das nicht. <a href="/handbuch/#cloud-crawl">Was dabei wohin geht</a>.</p>
+<h3>Brauche ich ein Konto?</h3><p>Nein, zum Crawlen, Auswerten und Exportieren nicht. Für optionale externe Dienste verwendest du eigene Zugangsdaten: KI-Anbieter, Google Search Console, Google Analytics 4, PageSpeed Insights, Linkmetriken und evnxt. <a href="/handbuch/#integrationen">Voraussetzungen je Dienst</a>.</p>
+<h3 id="updates">Sendet OpenSpider Telemetrie?</h3><p>Die Update-Prüfung ist keine Telemetrie: Sie sendet nur Version, Betriebssystem und Architektur. GitHub sieht die IP-Adresse der Verbindung. Unter Einstellungen → Updates oder mit <code>OPENSPIDER_DISABLE_UPDATE_CHECK=1</code> abschaltbar. Chromium lädt OpenSpider nur, wenn du es anforderst. <a href="/handbuch/#updates">Datenschutz der Updates</a>.</p>
+<h3>Setzt diese Website Cookies oder Tracker ein?</h3><p>Diese statische Website verwendet keine Cookies, Tracker, externen Schriftarten oder eingebetteten Dienste. Hinweise zur serverseitigen Verarbeitung stehen in der <a href="/datenschutz/">Datenschutzerklärung</a>.</p>
+</section>
+<section id="einrichten"><h2>Installation</h2>
+<h3 id="installation">Wo steht die Installationsanleitung?</h3><p>Das <a href="/handbuch/">Benutzerhandbuch</a> erklärt Gatekeeper, SmartScreen, stille MSI-/NSIS-Installation und das Entfernen von Benutzerdaten. Dort stehen auch die <a href="/handbuch/#paketmanager">Befehle für Homebrew</a>; winget ist geplant und noch nicht verfügbar.</p>
+<h3 id="warnungen">Warum warnt macOS oder Windows beim ersten Start?</h3><p>Unter macOS fragt Gatekeeper einmal, ob du die aus dem Internet geladene App öffnen willst. Unter Windows kann SmartScreen bei einem neuen Zertifikat trotz gültiger Signatur warnen; prüfe über „Weitere Informationen“ den Herausgeber. Bei „beschädigt“, unbekanntem Herausgeber oder ungültiger Signatur nicht öffnen und Schutzfunktionen nicht abschalten. Ablauf im <a href="/handbuch/#macos">Handbuch</a>.</p>
+<h3 id="pruefsumme">Wie prüfe ich meinen Download?</h3><p>Jedes Release enthält die Datei <code>SHA256SUMS</code> mit den Prüfsummen aller Dateien. Die <a href="/download/#sha256">Download-Seite</a> zeigt die Befehle für macOS, Windows und Linux.</p>
+<h3 id="paketmanager">Gibt es OpenSpider über Homebrew, winget oder Docker?</h3><p>Homebrew: Ja, unter macOS über den Tap <code>wojcikdominik/homebrew-openspider</code> mit dem Cask <code>openspider</code>; die drei Befehle (Tap einbinden, Tap vertrauen, installieren) stehen im <a href="/handbuch/#paketmanager">Handbuch</a>. winget: geplant, noch nicht verfügbar. Docker: Es gibt ein Dockerfile zum Selbstbauen für Linux-Server (CLI, Exporte, MCP, keine Weboberfläche), aber kein öffentliches Image. <a href="/handbuch/#docker">Docker im Handbuch</a>.</p>
+<h3 id="chromium">Muss ich Chrome oder Chromium installieren?</h3><p>Nur für JavaScript-Rendering. Chromium ist nicht im Installer enthalten. Auf Wunsch lädt OpenSpider eine geprüfte Version herunter (Konfiguration → Spider → Seitendarstellung, rund 200 MB, SHA-256-Prüfung); ein bereits installiertes Chrome funktioniert ebenfalls. Ohne JavaScript-Rendering ist kein Browser nötig. <a href="/handbuch/#chromium">Chromium im Handbuch</a>.</p>
+<h3 id="neuigkeiten">Zeigt OpenSpider, was nach einem Update neu ist?</h3><p>Ja. Nach einem Update zeigt die App einmal den Dialog „Neu in OpenSpider“ mit den Release-Notes, ohne Netzwerkzugriff. Hilfe → „Neuigkeiten“ öffnet ihn jederzeit. <a href="/handbuch/#updates">Details</a>.</p>
+</section>
+<section id="agenten"><h2>KI und Agenten</h2>
+<h3 id="ki">Welche KI-Funktionen gibt es?</h3><p>OpenSpider ordnet Seiten mit KI-Fragen ein, findet Seiten mit ähnlichem Thema, beantwortet Fragen zum Crawl und schlägt Texte, interne Links und Weiterleitungen vor. Du brauchst ein eigenes Konto bei Anthropic, OpenAI, OpenRouter oder Gemini, einen eigenen Endpunkt mit OpenAI-kompatibler Schnittstelle oder Ollama. Lokale Ollama-Modelle laufen auf deinem Rechner und kosten nichts; bei Cloud-Modellen von Ollama gehen die Daten an Ollama. Die Kosten rechnet dein Anbieter ab. Ein Budget je Crawl begrenzt sie, sofern OpenSpider den Preis des Modells kennt. Unter Einstellungen → Allgemein lässt sich die KI ganz ausschalten. <a href="/handbuch/ki/">Handbuch KI</a>.</p>
+<h3>Was bedeutet MCP?</h3><p>Das Model Context Protocol verbindet einen KI-Agenten mit OpenSpider. Er kann damit beispielsweise Issues und URL-Details aus gespeicherten Crawls abfragen. Über das Menü „MCP“ verbindest du Claude Desktop, Claude Code, Codex oder Cursor mit einem Klick. Standardmäßig sind nur lesende Werkzeuge freigegeben. Mit der Option „Agent darf Crawls starten“ kann der Agent Crawls auch starten, pausieren, fortsetzen und stoppen. Ein gestoppter Crawl bleibt beendet. <a href="/handbuch/#mcp">MCP einrichten</a>.</p>
+</section>
+<section id="mitmachen"><h2>Mitmachen</h2>
+<h3 id="beta-programm">Wer kann Rückmeldung geben?</h3><p>Alle, ohne Anmeldung. Testaufgaben und das Formular für deine Rückmeldung stehen auf der Seite <a href="/beta/">„Rückmeldung“</a>.</p>
+</section>
+
+</div>
+</div>
+</main>
+<!-- bau:fuss -->
+<footer class="fuss">
+<p>OpenSpider<br>Open Source, Apache-2.0</p>
+<nav aria-label="Weitere Links">
+<ul><li><a href="/funktionen/">Funktionen</a></li><li><a href="/download/">Download</a></li><li><a href="/teams/">Teams</a></li><li><a href="/enterprise/">Enterprise</a></li></ul>
+<ul><li><a href="/handbuch/">Handbuch</a></li><li><a href="/faq/" aria-current="page">Häufige Fragen</a></li><li><a href="/neuigkeiten/">Neuigkeiten</a></li><li><a href="/blog/">Blog</a></li><li><a href="/beta/">Rückmeldung</a></li></ul>
+<ul><li><a href="https://github.com/wojcikdominik/openspider">GitHub</a></li><li><a href="/impressum/">Impressum</a></li><li><a href="/datenschutz/">Datenschutz</a></li></ul>
+</nav>
+</footer>
+<!-- /bau:fuss -->
 </body>
 </html>

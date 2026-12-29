@@ -717,16 +717,25 @@ fn export_detail<'a>(
                                         )
                                         .map_err(|e| store_error(&e))?;
                                         if names.is_none() {
-                                            let header = os_export::links_export::link_header();
+                                            let header =
+                                                os_export::links_export::link_header_of(file)
+                                                    .map_err(export_error)?;
                                             out.header(&header).map_err(export_error)?;
                                             names = Some(header);
                                         }
-                                        for row in &p.rows {
-                                            out.row(
-                                                &os_export::links_export::link_kinds(),
-                                                &row[..15],
-                                            )
-                                            .map_err(export_error)?;
+                                        let kinds =
+                                            os_export::links_export::link_kinds_of(file)
+                                                .map_err(export_error)?;
+                                        let rules = if kinds.len() > 15 {
+                                            os_store::position_rules::names(file.conn(), &p.keys)
+                                                .map_err(|e| store_error(&e))?
+                                        } else {
+                                            Vec::new()
+                                        };
+                                        for (i, row) in p.rows.iter().enumerate() {
+                                            let mut row = row[..15].to_vec();
+                                            row.extend(rules.get(i).cloned().map(Value::from));
+                                            out.row(&kinds, &row).map_err(export_error)?;
                                         }
                                         offset += p.rows.len() as u64;
                                         if p.rows.is_empty() || offset >= p.total {
@@ -914,13 +923,21 @@ fn named<'a>(
                                         Some(f) => f(&job).map_err(export_error)?,
                                         None => e.header.iter().map(|n| (*n).into()).collect(),
                                     };
+                                    let header =
+                                        os_export::links_export::header_for(job.file, header)
+                                            .map_err(export_error)?;
                                     out.header(&header).map_err(export_error)?;
                                     (e.run)(&job, out.as_mut()).map_err(export_error)?;
                                 } else if let Some(e) = core::dynamic_entries(&s.config)
                                     .into_iter()
                                     .find(|e| e.name == name)
                                 {
-                                    out.header(&e.header).map_err(export_error)?;
+                                    let header = os_export::links_export::header_for(
+                                        job.file,
+                                        e.header.clone(),
+                                    )
+                                    .map_err(export_error)?;
+                                    out.header(&header).map_err(export_error)?;
                                     (e.run)(&job, out.as_mut()).map_err(export_error)?;
                                 } else if name == core::bulk_issues::BULK_NAME {
                                     core::bulk_issues::export_to(&job, out.as_mut(), &mut context)

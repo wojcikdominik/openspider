@@ -226,7 +226,9 @@ fn a_nul_character_hides_no_second_statement() {
         );
         let error = evaluate(&path, sql, &json!({}), None).unwrap_err();
         assert!(
-            error.contains("not authorized: invalid character"),
+            error
+                .to_string()
+                .contains("not authorized: invalid character"),
             "{sql:?}: {error}"
         );
     }

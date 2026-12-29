@@ -1,5 +1,5 @@
 # HTTP headers page (M2-U13)
-config-headers-desc = Custom request headers are sent to the hosts of the crawl domain. External hosts only receive a header if you name them.
+config-headers-desc = Custom request headers are sent only to the hosts of the crawled website, never to other hosts. If a CDN needs a header, enter it under “Treat these CDNs as internal”.
 config-headers-table = Request headers
 config-headers-hint = One row per header. Leave the host empty to send the header to all hosts of the crawl domain.
 config-headers-name = Name

@@ -500,7 +500,12 @@ fn batch_keeps_original_and_rendered_sources_and_indexes_in_either_order() {
 #[test]
 fn page_index_is_published_only_after_success_and_cleaned_on_midstream_failure() {
     use os_export::catalog::bulk_web::{export_pages, PageExport};
-    for kind in [PageExport::Original, PageExport::Rendered, PageExport::Text] {
+    for kind in [
+        PageExport::Original,
+        PageExport::Rendered,
+        PageExport::Text,
+        PageExport::Markdown,
+    ] {
         for existing in [false, true] {
             for cancel_during_export in [false, true] {
                 let dir = tempfile::tempdir().unwrap();
@@ -518,6 +523,7 @@ fn page_index_is_published_only_after_success_and_cleaned_on_midstream_failure()
                     PageExport::Original => "page_source",
                     PageExport::Rendered => "page_source/rendered",
                     PageExport::Text => "page_text",
+                    PageExport::Markdown => "page_markdown",
                 };
                 let out = dir.path().join(subdir);
                 std::fs::create_dir_all(&out).unwrap();

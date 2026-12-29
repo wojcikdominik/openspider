@@ -38,8 +38,19 @@ pub struct AiConfig {
     /// ohne zugehörige aktive Frage bleiben ohne Wirkung. Leer wird nicht geschrieben.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub routing: BTreeMap<String, QuestionRouting>,
+    /// Einstellungen für alle Prompts eines Anbieters (04 INTEG-190), je Anbieterkennung. Leer wird nicht geschrieben.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub prompt_providers: BTreeMap<String, PromptProvider>,
     /// „Lokale Vorprüfung“ der Seitensprache (08 AI-057).
     pub language_check: LanguageCheck,
+}
+
+/// Einstellungen für alle Prompts eines Anbieters.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct PromptProvider {
+    /// „Prompts auch bei leerer Eingabe senden“ (04 INTEG-190).
+    pub send_empty_input: bool,
 }
 
 /// „Lokale Vorprüfung“ (08 AI-057): Bestätigt der Sprachdetektor die deklarierte Sprache, wird kein Request gesendet.

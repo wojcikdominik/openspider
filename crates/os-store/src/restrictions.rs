@@ -32,6 +32,10 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::StoreError;
 
+/// `crawl_events.code`: Der Crawl hat einen nicht antwortenden Host aufgegeben (CRAWL-149). Die Meldung beginnt mit
+/// `Host <host>: `.
+pub const HOST_ABANDONED: &str = "host_abandoned";
+
 /// Die Manifest-Schlüssel aus CRAWL-154 in der Reihenfolge der Spec-Tabelle.
 pub const KEYS: &[&str] = &[
     "queue_remaining",
@@ -102,7 +106,8 @@ pub struct Restrictions {
     pub pages_truncated: u64,
     /// Abgerufene interne Seiten, bei denen „Max. Links pro URL“ Links verworfen hat (CRAWL-074).
     pub pages_links_capped: u64,
-    /// Nach CRAWL-149 aufgegebene interne Hosts; `None`, solange CRAWL-149 nicht umgesetzt ist.
+    /// Nach CRAWL-149 aufgegebene interne Hosts, von denen noch URLs ohne Antwort in der Datei stehen; `None` nur ohne
+    /// berechneten Stand.
     pub hosts_given_up: Option<u64>,
     /// Von einer Regel der robots.txt gesperrte interne URLs (geprüft bis zum Ende).
     pub blocked_robots: u64,
@@ -295,10 +300,46 @@ pub fn compute(conn: &Connection) -> Result<Restrictions, StoreError> {
         |row| row.get(0),
     )?);
 
-    // CRAWL-149 ist nicht umgesetzt.
-    r.hosts_given_up = None;
+    r.hosts_given_up = Some(hosts_given_up(conn)?);
     Ok(r)
 }
+
+/// Aufgegebene interne Hosts (CRAWL-149). Ein Host, dessen URLs später doch geantwortet haben, zählt nicht mehr.
+fn hosts_given_up(conn: &Connection) -> Result<u64, StoreError> {
+    let mut stmt = conn.prepare_cached("SELECT message FROM crawl_events WHERE code = ?1")?;
+    let hosts = stmt
+        .query_map([HOST_ABANDONED], |row| row.get::<_, String>(0))?
+        .filter_map(|message| match message {
+            Ok(m) => {
+                let host = m.strip_prefix("Host ")?.split_once(": ")?.0;
+                Some(Ok(host.to_string()))
+            }
+            Err(e) => Some(Err(e)),
+        })
+        .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+    let mut open = conn.prepare_cached(
+        "SELECT EXISTS(SELECT 1 FROM urls WHERE is_internal = 1 AND state = 'done' AND status_code = 0 \
+                         AND discovered_via <> 'robots_txt' \
+                         AND origin IN ('http://' || ?1, 'https://' || ?1))",
+    )?;
+    let mut n = 0;
+    for host in hosts {
+        n += u64::from(open.query_row([&host], |row| row.get::<_, bool>(0))?);
+    }
+    Ok(n)
+}
+
+/// Externe Prüfungen mit versuchtem Abruf. Das `+` vor `state` hält SQLite davon ab, über `urls_state` jede abgerufene
+/// Zeile aus der breiten Tabelle zu lesen (bei 1 Mio. Seiten rund 10 s im letzten Schreibaufruf des Crawls, PERF-003);
+/// gelesen werden so nur die externen Zeilen (`urls_class`) und die mit der Flagge.
+const EXTERNAL_CHECKED_SQL: &str = "SELECT COUNT(*) FROM urls \
+      WHERE +state = 'done' \
+        AND (is_internal = 0 OR id IN (SELECT url_id FROM url_flags WHERE flag = ?1 AND value IS NULL)) \
+        AND COALESCE(no_response_reason, '') \
+            NOT IN ('blocked_by_robots', 'blocked_by_robots_unreachable', 'blocked_private_target') \
+        AND discovered_via <> 'robots_txt' \
+        AND NOT (discovered_via = 'sitemap' \
+                 AND id IN (SELECT url_id FROM sitemaps WHERE url_id IS NOT NULL))";
 
 /// Bildet die Zähler aus CRAWL-156 und CRAWL-157 aus dem aktuellen Stand der Crawl-Datei.
 ///
@@ -309,14 +350,7 @@ pub fn compute(conn: &Connection) -> Result<Restrictions, StoreError> {
 pub fn compute_skips(conn: &Connection) -> Result<Skips, StoreError> {
     let mut s = Skips {
         external_urls_checked: count(conn.query_row(
-            "SELECT COUNT(*) FROM urls \
-              WHERE state = 'done' \
-                AND (is_internal = 0 OR id IN (SELECT url_id FROM url_flags WHERE flag = ?1 AND value IS NULL)) \
-                AND COALESCE(no_response_reason, '') \
-                    NOT IN ('blocked_by_robots', 'blocked_by_robots_unreachable', 'blocked_private_target') \
-                AND discovered_via <> 'robots_txt' \
-                AND NOT (discovered_via = 'sitemap' \
-                         AND id IN (SELECT url_id FROM sitemaps WHERE url_id IS NOT NULL))",
+            EXTERNAL_CHECKED_SQL,
             [os_model::ext::FLAG_EXTERNAL_CHECK],
             |row| row.get(0),
         )?),
@@ -426,7 +460,7 @@ pub fn legacy_url_limit_kind(
     }
 }
 
-/// Schreibt die Werte in `crawl_meta` (Upsert; `hosts_given_up` bleibt ohne Eintrag und damit NULL).
+/// Schreibt die Werte in `crawl_meta` (Upsert).
 pub fn stamp(conn: &Connection) -> Result<Restrictions, StoreError> {
     let r = compute(conn)?;
     let mut put = conn.prepare_cached(
@@ -479,5 +513,43 @@ pub fn on_state(conn: &Connection, state: &str) -> Result<(), StoreError> {
             stamp(conn).map(|_| ())
         }
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use os_model::time::IdSource as _;
+
+    // spec: PERF-003, CRAWL-156
+    #[test]
+    fn counting_the_external_checks_does_not_read_every_fetched_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("plan.ospider");
+        let at = os_model::Timestamp::from_db("2026-01-01T00:00:00.000Z").unwrap();
+        let init = crate::CrawlInit {
+            crawl_id: os_model::SeededIds::new(1).new_crawl_id(at),
+            mode: os_model::CrawlMode::Spider,
+            start_url: Some("https://site.test/".into()),
+            list_source: None,
+            project: "Projekt".into(),
+            name: "Plan".into(),
+            config: os_model::CrawlConfig::default(),
+            created_at: at,
+        };
+        let file = crate::CrawlFile::create(&path, &init, crate::StorageProfile::Balanced).unwrap();
+        let mut stmt = file
+            .conn()
+            .prepare(&format!("EXPLAIN QUERY PLAN {EXTERNAL_CHECKED_SQL}"))
+            .unwrap();
+        let plan: Vec<String> = stmt
+            .query_map([os_model::ext::FLAG_EXTERNAL_CHECK], |r| r.get(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let plan = plan.join(" | ");
+        assert!(plan.contains("urls_class (is_internal=?)"), "{plan}");
+        assert!(!plan.contains("urls_state"), "{plan}");
+        assert!(!plan.contains("SCAN urls"), "{plan}");
     }
 }

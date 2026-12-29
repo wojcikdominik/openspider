@@ -301,6 +301,12 @@ fn all_fields_changed() -> CrawlConfig {
         },
         issues: IssuesConfig {
             ignore_non_indexable: false,
+            overrides: vec![IssueOverride {
+                id: "page-titles-duplicate".into(),
+                enabled: Some(false),
+                issue_type: Some(IssueType::Warning),
+                priority: Some(IssuePriority::Low),
+            }],
         },
         pdf: PdfConfig {
             store: true,

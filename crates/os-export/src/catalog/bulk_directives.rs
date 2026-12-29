@@ -33,7 +33,7 @@ fn run(job: &TableJob<'_>, writer: &mut dyn TableWriter) -> Result<u64, ExportEr
         ),
         &plan.params,
         crate::links_export::LinkOrder::Inlinks,
-        &crate::links_export::link_kinds(),
+        &crate::links_export::link_kinds_of(job.file)?,
         writer,
     )
 }

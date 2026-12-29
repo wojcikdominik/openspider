@@ -21,6 +21,10 @@ import { taskError } from "./model";
 // A missing catalog must not prevent preserving existing export selections.
 const ignoreCatalogReadiness = () => undefined;
 
+// OUT-286: paused runs end after this time unless the task says otherwise; the core stores the hours in 32 bits.
+const DEFAULT_MAX_PAUSE_H = 24;
+const MAX_PAUSE_H = 0xffffffff;
+
 export function TaskEditor({ initial, onClose, onSaved }: { initial: TaskDef; onClose(): void; onSaved(): void }) {
   const t = useT();
   const [task, setTask] = useState<TaskDef>(() => structuredClone(initial));
@@ -90,6 +94,7 @@ export function TaskEditor({ initial, onClose, onSaved }: { initial: TaskDef; on
     <p>{t("tasks-local-time")}</p>
     {scheduleError && <p role="alert">{scheduleError}</p>}
     <Checkbox isSelected={task.execution.runIfMissed} onChange={runIfMissed => patch({ execution: { ...task.execution, runIfMissed } })}>{t("tasks-catch-up")}</Checkbox>
+    <TextField type="number" label={t("tasks-max-pause")} description={t("tasks-max-pause-note")} value={String(task.execution.maxPauseH ?? DEFAULT_MAX_PAUSE_H)} onChange={v => patch({ execution: { ...task.execution, maxPauseH: Math.min(MAX_PAUSE_H, Math.max(0, Math.trunc(Number(v)) || 0)) } })} />
   </>;
   const spider = <>
     <label className="os-field">{t("tasks-mode")}<select value={task.crawl.source.kind} onChange={e => patch({ crawl: { ...task.crawl, source: e.target.value === "list" ? { kind: "list", path: "" } : { kind: "spider", url: "" } } })}><option value="spider">Spider</option><option value="list">{t("tasks-list-mode")}</option></select></label>

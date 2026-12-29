@@ -155,3 +155,40 @@ test("Content is selectable only when both real crawl files contain stored conte
     expect(await page.evaluate(() => window.cfgFixture.invoke("compare.contentAvailable"))).toBe(false);
   } finally { await new Promise<void>((resolve, reject) => server.close(e => e ? reject(e) : resolve())); }
 });
+
+// spec: INTEG-085
+test("the core refuses incomplete do-not-follow rules and saves a complete one", async ({ page }) => {
+  const d = await open(page, "link_positions");
+  await d.getByRole("button", { name: "Add “do not follow” rule" }).click();
+  const rule = d.getByRole("group", { name: "Rule 1", exact: true });
+  await page.clock.runFor(200);
+  await expect(d.getByRole("button", { name: "OK", exact: true })).toBeDisabled();
+  await rule.getByRole("textbox", { name: "Name", exact: true }).fill("Footer links");
+  const named = d.getByRole("group", { name: "Footer links", exact: true });
+  await named.getByRole("checkbox", { name: "Footer", exact: true }).check();
+  await named.getByRole("textbox", { name: /^Follow anyway/ }).fill("(");
+  await page.clock.runFor(200);
+  await expect(d.getByRole("button", { name: "OK", exact: true })).toBeDisabled();
+  await named.getByRole("textbox", { name: /^Follow anyway/ }).fill(".*\\?color=[a-z]+");
+  await page.clock.runFor(200);
+  await d.getByRole("button", { name: "OK", exact: true }).click();
+  await expect(d).toHaveCount(0);
+  expect((await saved(page)).config.link_positions?.exclude).toEqual([{ name: "Footer links", positions: ["Footer"], path_contains: [], allow_url: ".*\\?color=[a-z]+", scope: "internal" }]);
+});
+
+// spec: CRAWL-150
+test("network idle greys out the AJAX timeout and is saved with its limits", async ({ page }) => {
+  const d = await open(page, "rendering.wait_strategy");
+  const ajax = d.getByRole("textbox", { name: "AJAX timeout", exact: true });
+  await expect(ajax).toBeEnabled();
+  await d.getByText("Until the page is quiet (network idle)", { exact: true }).click();
+  await expect(ajax).toBeDisabled();
+  await expect(d.locator('[data-setting-anchor="rendering.ajax_timeout_s"]')).toHaveAttribute("title", /network idle/);
+  const limit = d.getByRole("textbox", { name: "Wait at most", exact: true });
+  // Die Grenzen prüft der Kern (`e2e/acceptance/crawl150-network-idle.independent.spec.ts`); die Attrappe kennt sie nicht.
+  await limit.fill("4");
+  await page.clock.runFor(200);
+  await d.getByRole("button", { name: "OK", exact: true }).click();
+  await expect(d).toHaveCount(0);
+  expect((await saved(page)).config.rendering).toMatchObject({ wait_strategy: "network_idle", idle_window_ms: 500, idle_max_s: 4, idle_ignore_open_s: 2 });
+});

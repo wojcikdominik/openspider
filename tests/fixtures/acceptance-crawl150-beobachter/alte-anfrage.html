@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Alte Anfrage</title>
+<script>function da(name){const p=document.createElement("p");p.id="da-"+name;document.body.append(p)}</script></head>
+<body><h1>Alte Anfrage</h1>
+<img src="/langsam.png" alt="Punkt">
+<script>
+  // Offen seit Dokumentbeginn, weit über das Ruhefenster hinaus; Inhalt 3 s nach load.
+  fetch("/daten-9000");
+  addEventListener("load", () => setTimeout(() => da("spaet"), 3000));
+</script>
+</body></html>

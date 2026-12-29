@@ -1,5 +1,5 @@
 //! Projekte der Crawl-Verwaltung (M2-O02, OUT-228/229).
-use super::crawls::{admin, management_guard};
+use super::crawls::{admin, batch, management_guard};
 use crate::dto::*;
 use crate::registry::{CmdResult, CommandMeta, Registry};
 use crate::runtime::error::{parse_args, store_error, to_json};
@@ -21,6 +21,14 @@ fn dispatch<'a>(
     action: &'static str,
 ) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
+        // OUT-287: Löschen läuft über denselben Weg wie das Löschen einzelner Crawls (offene Sitzungen, Puffer, Regeln).
+        if action == "projects.delete" {
+            let cloned = app.clone();
+            let handle = app.ops().spawn("op-crawls", true, move |token, progress| {
+                Box::pin(batch(cloned, args, action, token, progress))
+            });
+            return to_json(&handle);
+        }
         let _guard = management_guard(app).await;
         let now = app.config().clock.now();
         match action {
@@ -66,20 +74,21 @@ fn dispatch<'a>(
 }
 pub fn register(r: &mut Registry) {
     macro_rules! command {
-        ($name:literal,$args:literal,$ret:literal) => {
+        ($name:literal,$args:literal,$ret:literal,$long:literal) => {
             r.register(
                 CommandMeta {
                     name: $name,
                     args: $args,
                     ret: $ret,
-                    long_running: false,
+                    long_running: $long,
                 },
                 |app, ctx, args| dispatch(app, ctx, args, $name),
             );
         };
     }
-    command!("projects.list", "void", "ProjectInfo[]");
-    command!("projects.create", "ProjectCreateArgs", "ProjectInfo");
-    command!("projects.rename", "ProjectRenameArgs", "void");
-    command!("projects.lock", "ProjectLockArgs", "void");
+    command!("projects.list", "void", "ProjectInfo[]", false);
+    command!("projects.create", "ProjectCreateArgs", "ProjectInfo", false);
+    command!("projects.rename", "ProjectRenameArgs", "void", false);
+    command!("projects.lock", "ProjectLockArgs", "void", false);
+    command!("projects.delete", "ProjectDeleteArgs", "CountResult", true);
 }

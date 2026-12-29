@@ -17,7 +17,7 @@ use os_analyze::{ColumnDef, ColumnKind, FilterKind, Requirement};
 use os_model::{AnalysisStep, CrawlConfig};
 
 /// UI-004 (ohne AMP, AI und die Tabs von M4/M5): Reihenfolge der Tabs im Produkt.
-const UI_ORDER: [&str; 35] = [
+const UI_ORDER: [&str; 36] = [
     "Internal",
     "External",
     "Security",
@@ -37,6 +37,7 @@ const UI_ORDER: [&str; 35] = [
     "JavaScript",
     "Links",
     "Structured Data",
+    "Social",
     "Sitemaps",
     "PageSpeed",
     "Mobile",
@@ -192,7 +193,7 @@ fn filters_match_the_registry_files_in_id_order_kind_and_requirements() {
                     | Requirement::RenderingOrConfig(key)
                     | Requirement::Coverage { config: key, .. } => Some((*key).to_string()),
                     Requirement::AnyConfig(_) => Some("extraction.structured_data".into()),
-                    Requirement::Rendering => None,
+                    Requirement::Rendering | Requirement::Captured(_) => None,
                 })
                 .collect();
             let actual_rendering = f.requires.contains(&Requirement::Rendering);
@@ -260,8 +261,8 @@ fn the_stub_table_is_the_m2_registry_file() {
     );
     assert_eq!(
         M2_FILTERS.len(),
-        201,
-        "201 statische Filter des Registers (207 Einträge abzüglich 6 dynamischer Platzhalter; +2 Change Detection, TECH-309/310; +2 Embeddings, INTEG-181/182)"
+        202,
+        "202 statische Filter des Registers (208 Einträge abzüglich 6 dynamischer Platzhalter; +2 Change Detection, TECH-309/310; +2 Embeddings, INTEG-181/182; +1 Rendering, CRAWL-150)"
     );
 }
 

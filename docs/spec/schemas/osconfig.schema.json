@@ -111,6 +111,13 @@
           "$ref": "#/$defs/AiPolicy",
           "default": "unrestricted"
         },
+        "prompt_providers": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PromptProvider"
+          },
+          "description": "Einstellungen für alle Prompts eines Anbieters (04 INTEG-190), je Anbieterkennung. Leer wird nicht geschrieben.",
+          "type": "object"
+        },
         "prompts": {
           "default": [],
           "items": true,
@@ -475,7 +482,8 @@
               "window_s": 60
             },
             "local": false,
-            "metric_groups": []
+            "metric_groups": [],
+            "send_headers": false
           },
           "description": "PageSpeed Insights."
         }
@@ -1952,6 +1960,14 @@
           "default": "crlf",
           "description": "Zeilenende in CSV-Dateien."
         },
+        "markdown": {
+          "$ref": "#/$defs/MarkdownExportConfig",
+          "default": {
+            "content_area": true,
+            "front_matter": true
+          },
+          "description": "Bulk-Export „Web: All Page Markdown“ (OUT-289)."
+        },
         "show_credentials": {
           "default": false,
           "description": "Zugangsdaten in Request-Header-Exporten anzeigen (OUT-048, Standard aus).",
@@ -2579,13 +2595,78 @@
       },
       "type": "object"
     },
+    "IssueOverride": {
+      "description": "Anpassung eines Issues: nur die Werte, die vom Katalog abweichen (UI-151).",
+      "properties": {
+        "enabled": {
+          "description": "Eingeschaltet; ohne Wert gilt der Katalog.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Kennung im Issue-Katalog, z. B. `page-titles-duplicate`.",
+          "type": "string"
+        },
+        "priority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IssuePriority"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Priorität; ohne Wert gilt der Katalog."
+        },
+        "type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IssueType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Typ; ohne Wert gilt der Katalog."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "IssuePriority": {
+      "enum": [
+        "High",
+        "Medium",
+        "Low"
+      ],
+      "type": "string"
+    },
+    "IssueType": {
+      "enum": [
+        "Issue",
+        "Warning",
+        "Opportunity"
+      ],
+      "type": "string"
+    },
     "IssuesConfig": {
-      "description": "Issue-Berechnung (CRAWL-089).",
+      "description": "Issue-Berechnung (CRAWL-089) und eigene Einstufung (UI-151).",
       "properties": {
         "ignore_non_indexable": {
           "default": true,
           "description": "Nicht indexierbare URLs aus Problemfiltern ausnehmen.",
           "type": "boolean"
+        },
+        "overrides": {
+          "description": "Abweichungen vom Issue-Katalog (UI-151); ohne Abweichung fehlt der Abschnitt in der Datei.",
+          "items": {
+            "$ref": "#/$defs/IssueOverride"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -2969,6 +3050,43 @@
       },
       "type": "object"
     },
+    "LinkPositionExclude": {
+      "description": "Eine Regel „Nicht verfolgen“ (INTEG-085). Sie trifft einen Link, wenn seine Position in `positions` steht oder sein\nPfad einen Teilstring aus `path_contains` enthält und das Ziel nicht auf `allow_url` passt.",
+      "properties": {
+        "allow_url": {
+          "default": "",
+          "description": "URL-Muster (Dialekt und Abgleich wie Include); passende Ziele werden trotzdem verfolgt. Leer = keine Ausnahme.",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "description": "Anzeigename, eindeutig; steht in der Spalte `Position Rule`.",
+          "type": "string"
+        },
+        "path_contains": {
+          "default": [],
+          "description": "Teilstrings des Link-Pfads (case-sensitiv), z. B. `div[@class='facets']`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "positions": {
+          "default": [],
+          "description": "Positionsnamen aus `link_positions.rules`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "scope": {
+          "$ref": "#/$defs/LinkPositionScope",
+          "default": "internal",
+          "description": "Interne Ziele (Standard) oder alle."
+        }
+      },
+      "type": "object"
+    },
     "LinkPositionRule": {
       "description": "Eine Regel der Link-Positions-Klassifikation (INTEG-080 … 082).",
       "properties": {
@@ -2988,9 +3106,31 @@
       },
       "type": "object"
     },
+    "LinkPositionScope": {
+      "description": "Geltungsbereich einer Regel „Nicht verfolgen“ (INTEG-085).",
+      "oneOf": [
+        {
+          "const": "internal",
+          "description": "Nur Links auf interne Ziele.",
+          "type": "string"
+        },
+        {
+          "const": "all",
+          "description": "Auch Links auf externe Ziele.",
+          "type": "string"
+        }
+      ]
+    },
     "LinkPositionsConfig": {
       "description": "Link-Positionen: geordnete Regelliste, die erste passende gewinnt (INTEG-081: Standardregeln).",
       "properties": {
+        "exclude": {
+          "description": "„Nicht verfolgen“ (INTEG-085): Links, die eine dieser Regeln trifft, werden gespeichert, dienen aber nicht zur\nEntdeckung. Die erste treffende Regel zählt. Ohne Regeln fehlt der Schlüssel in der Datei.",
+          "items": {
+            "$ref": "#/$defs/LinkPositionExclude"
+          },
+          "type": "array"
+        },
         "rules": {
           "default": [
             {
@@ -3121,6 +3261,22 @@
       },
       "type": "object"
     },
+    "MarkdownExportConfig": {
+      "description": "Seiten als Markdown (OUT-289).",
+      "properties": {
+        "content_area": {
+          "default": true,
+          "description": "Nur den Inhaltsbereich (ONPAGE-140) statt des ganzen `<body>` umwandeln.",
+          "type": "boolean"
+        },
+        "front_matter": {
+          "default": true,
+          "description": "Kopfdaten (Adresse, Titel, Status, Zeitpunkt, Quelle) als YAML-Block voranstellen.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "MicroUsd": {
       "description": "Integer micro-USD. No binary floating point enters accounting.",
       "format": "uint64",
@@ -3208,6 +3364,17 @@
       ],
       "type": "string"
     },
+    "PromptProvider": {
+      "description": "Einstellungen für alle Prompts eines Anbieters.",
+      "properties": {
+        "send_empty_input": {
+          "default": false,
+          "description": "„Prompts auch bei leerer Eingabe senden“ (04 INTEG-190).",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "PsiConfig": {
       "description": "PageSpeed Insights und Lighthouse (M2-I04).",
       "properties": {
@@ -3268,6 +3435,11 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "send_headers": {
+          "default": false,
+          "description": "Eigene Header an Lighthouse senden (INTEG-132, CRAWL-115), nur bei Quelle Lokal.\nLighthouse schickt sie an alle Hosts, von denen die Seite etwas lädt, auch an fremde.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -3390,6 +3562,13 @@
       },
       "type": "object"
     },
+    "RenderWaitStrategy": {
+      "enum": [
+        "fixed",
+        "network_idle"
+      ],
+      "type": "string"
+    },
     "RenderingConfig": {
       "description": "Rendering (CRAWL-077).",
       "properties": {
@@ -3409,6 +3588,30 @@
             "string",
             "null"
           ]
+        },
+        "idle_ignore_open_s": {
+          "default": 2,
+          "description": "Netzwerkruhe: Anfragen, die länger als so viele Sekunden offen sind, zählen nicht mehr als offen (CRAWL-150).",
+          "format": "uint32",
+          "maximum": 60,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "idle_max_s": {
+          "default": 10,
+          "description": "Netzwerkruhe: spätestens so viele Sekunden nach `load` wird das DOM übernommen (CRAWL-150).",
+          "format": "uint32",
+          "maximum": 60,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "idle_window_ms": {
+          "default": 500,
+          "description": "Netzwerkruhe: so lange muss die Seite ruhig sein, in Millisekunden (CRAWL-150).",
+          "format": "uint32",
+          "maximum": 5000,
+          "minimum": 100,
+          "type": "integer"
         },
         "js_error_reporting": {
           "default": true,
@@ -3479,6 +3682,11 @@
             "width": 411
           },
           "description": "Fenstergröße und Gerät (CRAWL-081, ab v2)."
+        },
+        "wait_strategy": {
+          "$ref": "#/$defs/RenderWaitStrategy",
+          "default": "fixed",
+          "description": "Warten nach `load`: feste Zeit (`fixed`, CRAWL-080) oder bis die Seite ruhig ist (`network_idle`, CRAWL-150)."
         }
       },
       "type": "object"
@@ -4326,6 +4534,18 @@
           "maximum": 200,
           "minimum": 1,
           "type": "integer"
+        },
+        "unresponsive": {
+          "$ref": "#/$defs/UnresponsiveConfig",
+          "default": {
+            "after_s": 60,
+            "auto_resume": true,
+            "enabled": true,
+            "max_pause_min": 30,
+            "min_failures": 5,
+            "probe_interval_s": 30
+          },
+          "description": "Umgang mit Hosts, die gar nicht mehr antworten (CRAWL-149)."
         }
       },
       "type": "object"
@@ -4903,6 +5123,54 @@
       ],
       "type": "string"
     },
+    "UnresponsiveConfig": {
+      "description": "Host-Pause bei Nichtantwort (CRAWL-149).",
+      "properties": {
+        "after_s": {
+          "default": 60,
+          "description": "Sekunden ohne jede Antwort, nach denen der Host als nicht antwortend gilt.",
+          "format": "uint32",
+          "maximum": 3600,
+          "minimum": 10,
+          "type": "integer"
+        },
+        "auto_resume": {
+          "default": true,
+          "description": "Den Host von selbst wieder prüfen und fortsetzen.",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "description": "Host pausieren, wenn er gar nicht mehr antwortet.",
+          "type": "boolean"
+        },
+        "max_pause_min": {
+          "default": 30,
+          "description": "Höchstdauer der Pause in Minuten, danach gibt der Crawl den Host auf; 0 = unbegrenzt.",
+          "format": "uint32",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "min_failures": {
+          "default": 5,
+          "description": "Mindestzahl aufeinanderfolgender Fehlschläge.",
+          "format": "uint32",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "probe_interval_s": {
+          "default": 30,
+          "description": "Abstand bis zum ersten Prüfabruf in Sekunden; verdoppelt sich bis höchstens 600 s.",
+          "format": "uint32",
+          "maximum": 600,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "UrlLimits": {
       "description": "Schwelle für URLs (ONPAGE-081).",
       "properties": {
@@ -5317,7 +5585,8 @@
             "window_s": 60
           },
           "local": false,
-          "metric_groups": []
+          "metric_groups": [],
+          "send_headers": false
         }
       },
       "description": "API-Quellen (ab v2)."
@@ -5568,6 +5837,10 @@
       "default": {
         "inlinks_for_all_filters": true,
         "line_ending": "crlf",
+        "markdown": {
+          "content_area": true,
+          "front_matter": true
+        },
         "show_credentials": false,
         "utf8_bom": true
       },
@@ -5850,6 +6123,9 @@
       "default": {
         "ajax_timeout_s": 5.0,
         "chromium_path": null,
+        "idle_ignore_open_s": 2,
+        "idle_max_s": 10,
+        "idle_window_ms": 500,
         "js_error_reporting": true,
         "mode": "text",
         "page_timeout_s": 60,
@@ -5872,7 +6148,8 @@
           "scale_factor": 1.0,
           "touch": true,
           "width": 411
-        }
+        },
+        "wait_strategy": "fixed"
       },
       "description": "Rendering."
     },
@@ -6039,7 +6316,15 @@
         "connections_per_host": "auto",
         "max_per_host": null,
         "max_urls_per_sec": null,
-        "threads": 5
+        "threads": 5,
+        "unresponsive": {
+          "after_s": 60,
+          "auto_resume": true,
+          "enabled": true,
+          "max_pause_min": 30,
+          "min_failures": 5,
+          "probe_interval_s": 30
+        }
       },
       "description": "Geschwindigkeit."
     },

@@ -224,7 +224,8 @@ async fn filter_registry_ids_are_unchanged() {
             "Alt Text Over {image.alt_max_chars} Characters",
             "Background Images",
             "Missing Size Attributes",
-            "Incorrectly Sized Images"
+            "Incorrectly Sized Images",
+            "Missing Title Attribute"
         ]
     );
 }

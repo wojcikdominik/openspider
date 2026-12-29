@@ -33,8 +33,10 @@ pub mod bulk_screenshots;
 pub mod bulk_sd;
 pub mod bulk_security;
 pub mod bulk_sitemaps;
+pub mod bulk_social;
 pub mod bulk_web;
 pub mod page_content;
+pub mod page_markdown;
 pub mod prepared;
 pub mod reports;
 pub mod reports_ai_plan;
@@ -335,7 +337,7 @@ pub fn stub_run(_job: &TableJob<'_>, _writer: &mut dyn TableWriter) -> Result<u6
 
 /// Alle Bulk-Tabelleneinträge der M2-Gruppen in Katalogreihenfolge.
 pub fn bulk_tables() -> Vec<&'static TableEntry> {
-    let groups: [&'static [TableEntry]; 23] = [
+    let groups: [&'static [TableEntry]; 24] = [
         bulk_ai_prompts::entries(),
         bulk_ai_decisions::entries(),
         // M4-N01 (AI-014, Auflage B10): Export „AI Request Log“.
@@ -360,6 +362,7 @@ pub fn bulk_tables() -> Vec<&'static TableEntry> {
         bulk_web::entries(),
         bulk_generic::entries(),
         crate::reports::queued_urls::entries(),
+        bulk_social::entries(),
     ];
     groups
         .iter()
@@ -436,7 +439,7 @@ pub fn export_table_with_options(
         Some(make) => make(job)?,
         None => entry.header.iter().map(|h| (*h).to_string()).collect(),
     };
-    writer.header(&header)?;
+    writer.header(&crate::links_export::header_for(job.file, header)?)?;
     (entry.run)(job, &mut *writer)?;
     let mut info = writer.finish()?;
     let mut warnings =

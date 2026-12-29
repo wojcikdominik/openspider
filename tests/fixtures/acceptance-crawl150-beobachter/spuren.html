@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Spuren</title>
+<script>
+  // Gegenprobe ?spur=: so sähe ein sichtbarer Beobachter aus.
+  const spur = new URLSearchParams(location.search).get("spur");
+  if (spur === "global") Object.defineProperty(window, "beobachter", { value: 1, enumerable: false });
+  if (spur === "symbol") window[Symbol("beobachter")] = 1;
+  if (spur === "ersetzt") { const echt = window.fetch; window.fetch = (...a) => echt(...a); }
+  if (spur === "attribut") document.documentElement.setAttribute("data-beobachter", "1");
+</script>
+<script>
+  // Schreibt auf, was ein Seitenskript sehen kann: Namen (auch nicht aufzählbare und Symbole) an window, document
+  // und navigator, ausgetauschte Browserfunktionen und Spuren in performance; am Anfang und nach load.
+  function sicht(w) {
+    const namen = (o) => Reflect.ownKeys(o).map(String).sort();
+    const fest = {
+      MutationObserver: w.MutationObserver, PerformanceObserver: w.PerformanceObserver,
+      observe: w.MutationObserver.prototype.observe, fetch: w.fetch, open: w.XMLHttpRequest.prototype.open,
+      send: w.XMLHttpRequest.prototype.send, setTimeout: w.setTimeout, setInterval: w.setInterval,
+      raf: w.requestAnimationFrame, idle: w.requestIdleCallback, add: w.EventTarget.prototype.addEventListener,
+      now: w.performance.now, append: w.Node.prototype.appendChild, reload: w.location.reload,
+      WebSocket: w.WebSocket, EventSource: w.EventSource,
+    };
+    return {
+      window: namen(w), document: namen(w.document), navigator: namen(w.navigator),
+      wurzel: w.document.documentElement.getAttributeNames(),
+      fremd: Object.keys(fest).filter((k) => !/\[native code\]/.test(Function.prototype.toString.call(fest[k]))),
+      marken: w.performance.getEntriesByType("mark").concat(w.performance.getEntriesByType("measure")).map((e) => e.name),
+    };
+  }
+  const zuBeginn = sicht(window);
+  addEventListener("load", () => setTimeout(() => {
+    const text = JSON.stringify({ zuBeginn, spaeter: sicht(window), rahmen: sicht(frames[0]) });
+    document.getElementById("sicht").textContent = text;
+  }, 300));
+</script></head>
+<body><pre id="sicht"></pre><iframe src="/still.html" title="still"></iframe></body></html>

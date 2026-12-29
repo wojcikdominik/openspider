@@ -26,6 +26,7 @@ pub mod ai_log;
 pub(crate) mod ai_models;
 pub mod ai_preview;
 /// Eigene KI-Prompts je URL (M4-P02, INTEG-162 ff.).
+pub mod ai_prompt_library;
 pub mod ai_prompts;
 /// Fragen-Oberfläche: Bibliotheksdialog und Fragen-Editor (M4-D06, AI-030/AI-031).
 pub mod ai_questions;
@@ -63,6 +64,7 @@ pub mod diag;
 pub mod events;
 pub mod evnxt;
 pub mod export;
+pub mod host_pause;
 pub mod mail;
 pub mod mcp;
 pub mod op;
@@ -96,6 +98,7 @@ pub fn register_all(r: &mut Registry) {
     analysis::register(r);
     crawl_add::register(r);
     crawl_errors::register(r);
+    host_pause::register(r);
     catalog::register(r);
     view::register(r);
     search::register(r);
@@ -137,6 +140,7 @@ pub fn register_all(r: &mut Registry) {
     // M4-D06 (additiv, E3): Fragen-Commands des Bibliotheksdialogs und des Fragen-Editors.
     ai_questions::register(r);
     ai_prompts::register(r);
+    ai_prompt_library::register(r);
     ai_ask::register(r);
     ai_links::register(r);
     // EV-04 (additiv): evnxt-Konto, „An die Cloud senden“, Cloud-Crawl.

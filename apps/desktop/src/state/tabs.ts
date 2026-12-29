@@ -11,6 +11,23 @@ import type { RuleNode } from "../ipc/gen/RuleNode";
 export interface RuleQuery { tree: RuleNode; caseSensitive: boolean; text: string }
 export interface TabQuery { filter: string; search: string; sort: SortKey[]; rules?: RuleQuery | null }
 export const defaultQuery = (): TabQuery => ({ filter: "All", search: "", sort: [] });
+/**
+ * UI-006/UI-062: the core lists issues with the template of a filter (`Over {meta_description.max_chars} Characters`), the
+ * catalog carries the resolved id (`Over 155 Characters`) next to it. The table compares ids, so every selection is stored
+ * under the catalog's id; a name the catalog does not know stays as it is.
+ */
+export function catalogFilterId(catalog: readonly TabInfo[], tab: string, filter: string): string {
+  const filters = catalog.find(t => t.id === tab)?.filters ?? [];
+  return (filters.find(f => f.id === filter) ?? filters.find(f => f.labelTemplate === filter))?.id ?? filter;
+}
+/** A new catalog may resolve other thresholds (new crawl, changed configuration): the chosen filters keep their meaning. */
+function carryFilters(queries: Record<string, TabQuery>, before: readonly TabInfo[], after: readonly TabInfo[]): Record<string, TabQuery> {
+  return Object.fromEntries(Object.entries(queries).map(([tab, query]) => {
+    const template = before.find(t => t.id === tab)?.filters.find(f => f.id === query.filter)?.labelTemplate;
+    const filter = catalogFilterId(after, tab, template ?? query.filter);
+    return [tab, filter === query.filter ? query : { ...query, filter }];
+  }));
+}
 /** Tabs that can never be closed (UI-004, UI-112). */
 export const MANDATORY_TAB = "Internal";
 export function cycleSort(sort: SortKey[], column: string, extend = false): SortKey[] {
@@ -35,7 +52,7 @@ export function saveTableState(patch: Record<string, JsonValue>): Promise<void> 
 export type TabGroupId = "urls" | "content" | "technical" | "links" | "performance" | "custom" | "changes";
 export const TAB_GROUPS: readonly { id: TabGroupId; tabs: readonly string[] }[] = [
   { id: "urls", tabs: ["Internal", "External", "Security", "Response Codes", "URL"] },
-  { id: "content", tabs: ["Page Titles", "Meta Description", "Meta Keywords", "H1", "H2", "Content", "Images", "Structured Data"] },
+  { id: "content", tabs: ["Page Titles", "Meta Description", "Meta Keywords", "H1", "H2", "Content", "Images", "Structured Data", "Social"] },
   { id: "technical", tabs: ["Canonicals", "Pagination", "Directives", "Hreflang", "JavaScript", "AMP", "Sitemaps", "Mobile", "Accessibility", "Validation"] },
   { id: "links", tabs: ["Links", "Link Metrics"] },
   { id: "performance", tabs: ["PageSpeed", "Analytics", "Search Console"] },
@@ -131,7 +148,7 @@ export const useTabs = create<TabsState>((set, get) => {
         const [tabs, dto] = await Promise.all([catalog.tabs(), uistate.load()]);
         if (superseded()) return latestLoad;
         const defaults = [...tabs].sort((a, b) => a.defaultOrder - b.defaultOrder).map(t => t.id);
-        if (edits !== layoutEdits) { set({ catalog: tabs, order: [...new Set([...get().order, ...defaults])], loaded: true, error: null }); keepUnsavedView(); return; }
+        if (edits !== layoutEdits) { set({ catalog: tabs, queries: carryFilters(get().queries, get().catalog, tabs), order: [...new Set([...get().order, ...defaults])], loaded: true, error: null }); keepUnsavedView(); return; }
         const saved = object(object(dto.state).topTabs);
         const order = Array.isArray(saved.order) ? saved.order.filter((v): v is string => typeof v === "string" && defaults.includes(v)) : [];
         const hidden = Array.isArray(saved.hidden) ? saved.hidden.filter((v): v is string => typeof v === "string" && !isMandatory(v, tabs) && defaults.includes(v)) : [];
@@ -140,7 +157,7 @@ export const useTabs = create<TabsState>((set, get) => {
         // A tab that left the catalog (Change Detection after closing a comparison) falls back to Internal.
         const fallback = defaults.includes(get().active) ? get().active : defaults.includes(MANDATORY_TAB) ? MANDATORY_TAB : defaults[0] ?? get().active;
         const active = typeof saved.active === "string" && defaults.includes(saved.active) && !hidden.includes(saved.active) ? saved.active : fallback;
-        set({ catalog: tabs, order: [...new Set([...order, ...defaults])], hidden, loaded: true, error: null, active, groupActive: { ...groupActive, [groupOf(active)]: active },
+        set({ catalog: tabs, queries: carryFilters(get().queries, get().catalog, tabs), order: [...new Set([...order, ...defaults])], hidden, loaded: true, error: null, active, groupActive: { ...groupActive, [groupOf(active)]: active },
           view: unsavedView ?? (saved.view === "overview" ? "overview" : "tabs") });
         keepUnsavedView();
       } catch (error) {
@@ -156,7 +173,7 @@ export const useTabs = create<TabsState>((set, get) => {
     const query = get().queries[id] ?? defaultQuery();
     const changed = get().active !== id || get().view !== "tabs";
     if (changed) layoutEdits++;
-    set({ active: id, view: "tabs", focusId: undefined, groupActive: { ...get().groupActive, [groupOf(id)]: id }, queries: { ...get().queries, [id]: { ...query, ...(filter ? { filter } : {}) } } });
+    set({ active: id, view: "tabs", focusId: undefined, groupActive: { ...get().groupActive, [groupOf(id)]: id }, queries: { ...get().queries, [id]: { ...query, ...(filter ? { filter: catalogFilterId(get().catalog, id, filter) } : {}) } } });
     if (changed && get().loaded) void save().catch(() => undefined);
     else if (changed) unsavedView = "tabs";
   },

@@ -99,6 +99,12 @@ fn sensitive(value: &str) -> Option<HeaderValue> {
     Some(value)
 }
 
+/// Text der Benutzernachricht; `None` = die Teile gehen einzeln hinaus. Ohne Bild als einfacher Text: Nicht jeder kompatible
+/// Server nimmt eine Liste von Teilen an. Auch der Prompt-Tester zeigt ihn (INTEG-170).
+pub(crate) fn user_text(texts: &[String], images: bool) -> Option<String> {
+    (!images).then(|| texts.join("\n\n"))
+}
+
 /// Anbietermeldung: `error.message`, `error` als Text, `message`, sonst der Grund des Status.
 fn message_of(body: &Value, status: reqwest::StatusCode) -> String {
     body.pointer("/error/message")
@@ -419,11 +425,9 @@ impl CustomAdapter {
             parts.push(json!({"type": "text", "text": text}));
             texts.push(text);
         }
-        // Ohne Bild als einfacher Text: Nicht jeder kompatible Server nimmt eine Liste von Teilen an.
-        let content = if images {
-            Value::Array(parts)
-        } else {
-            json!(texts.join("\n\n"))
+        let content = match user_text(&texts, images) {
+            Some(text) => json!(text),
+            None => Value::Array(parts),
         };
         let mut messages = Vec::new();
         if !system.is_empty() {
@@ -480,7 +484,8 @@ impl CustomAdapter {
         let url = e
             .path_url(&e.chat_path, &request.model.id)
             .ok_or_else(|| AttemptFailure::from(ProviderError::MissingApiKey))?;
-        let body = self.request_body(request, repair);
+        let mut body = self.request_body(request, repair);
+        crate::adapters::extra::top_level(&mut body);
         let reply = self
             .exchange(url, Some(&body), Some(&request.model.id))
             .await?;
@@ -529,7 +534,8 @@ impl CustomAdapter {
         let url = e
             .path_url(&e.embeddings_path, model)
             .ok_or_else(|| AttemptFailure::from(ProviderError::MissingApiKey))?;
-        let body = crate::embeddings::openai::request_body(model, texts, dimensions);
+        let mut body = crate::embeddings::openai::request_body(model, texts, dimensions);
+        crate::adapters::extra::top_level(&mut body);
         let reply = self.exchange(url, Some(&body), Some(model)).await?;
         if !reply.status.is_success() {
             if texts.len() > 1 && reply.status.as_u16() == 400 {

@@ -286,6 +286,7 @@ filters = [
   { id = "H1 Only In Rendered HTML", spec = "TECH-111", kind = "live", issue = true, requires = ["rendering.mode=javascript"] },
   { id = "H1 Updated By JavaScript", spec = "TECH-111", kind = "live", issue = true, requires = ["rendering.mode=javascript"] },
   { id = "Pages With JavaScript Errors", spec = "TECH-114", kind = "live", issue = true, requires = ["rendering.mode=javascript"] },
+  { id = "Render Wait Limit Reached", spec = "CRAWL-150", kind = "live", requires = ["rendering.mode=javascript"] },
 ]
 
 [[tab]]

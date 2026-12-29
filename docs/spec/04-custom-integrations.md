@@ -1091,6 +1091,12 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
   - Im Rendering-Modus gilt die Position im gerenderten DOM.
   - Änderungen während einer Pause wirken auf Seiten, die nach dem Fortsetzen geparst werden; bereits eingereihte URLs bleiben in der Warteschlange (ihre Herkunft ist dort nicht mehr zuzuordnen). Die nachträgliche Neuberechnung der Positionen ohne Neucrawl (INTEG-082) ändert keine Crawl-Entscheidung; der Dialog weist darauf hin.
 - **Ausgabe:** In Inlinks/Outlinks und den zugehörigen Bulk-Exporten Spalte `Position Rule` (leer, wenn keine Regel trifft); Filteroption „Durch Positionsregel nicht verfolgt“. Crawl-Übersicht/Report „Crawl Overview“: Zähler „Durch Positionsregel nicht verfolgt (Links)“. Im Konfigurationsdialog je Regel die Trefferzahl des geöffneten Crawls (sofern Link-Pfade gespeichert sind) als Vorschau.
+- **Klarstellung 29.12.2026 (Festlegung des Orchestrators):**
+  - Spalte `Position Rule` und der Zähler in der Übersicht erscheinen nur bei Crawls mit mindestens einer Regel; ohne Regeln bleibt jede Ausgabe byte-gleich.
+  - `path_contains` ist ein Teilstring-Vergleich mit dem gespeicherten Pfad; ein Geschwisterindex vor Attributen (`div[2][@id='x']`) wird dabei übergangen. Bei Elementen mit ID und Klasse stehen beide hintereinander; `[@class='x']` allein trifft auch sie.
+  - Wird ein Link schon aus einem anderen Grund nicht verfolgt (Include/Exclude, Schalter), behält dieser Vorrang. Bei `nofollow` nennt die Spalte trotzdem die Regel.
+  - Die Spalte steht in allen Bulk-Exporten im Standard-Linkformat, auch wenn dort weitere Spalten folgen, nicht in Vergleichsexporten.
+  - Treffen mehrere Regeln denselben Link, gilt die erste in der Reihenfolge der Liste; auch die Vorschau zählt ihn nur dort. Bereits gespeicherte Regelnamen bleiben stehen, wenn eine Regel später geändert oder entfernt wird.
 - **Akzeptanzkriterien:**
   - [ ] Regel `positions = ["Footer"]`: Ein Ziel, das nur im Footer verlinkt ist, wird nicht angefragt (Request-Log) und fehlt in Internal; ein Ziel, das im Footer und im Content verlinkt ist, wird gecrawlt.
   - [ ] Eigene Position `Facets` (INTEG-082, Teilstring `facets`) plus Regel `positions = ["Facets"]`: Keine der 40 Filter-URLs der Fixture wird angefragt; die Kategorieseiten mit denselben URL-Formen aus der Navigation werden gecrawlt.
@@ -1501,17 +1507,29 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
 
 ### INTEG-132 Lokaler Lighthouse-Lauf
 - **Priorität:** P1
-- **Beschreibung:** Lighthouse wird lokal gegen die URLs ausgeführt (eigene Chrome-Instanz, getrennt vom Render-Browser des Crawls). Authentifizierung (Cookies/Header der Crawl-Konfiguration) wird übernommen, sodass auch geschützte Staging-Seiten geprüft werden können. Läufe sind ressourcenintensiv; die Parallelität ist begrenzt (Standard 1, max. CPU-Kerne/2). Umsetzungshinweis: Lighthouse steht unter Apache-2.0 und kann mit einer Node-Laufzeit gebündelt werden; alternativ wird eine vorhandene Node-/Lighthouse-Installation genutzt.
+- **Beschreibung:** Lighthouse wird lokal gegen die URLs ausgeführt (eigene Chrome-Instanz, getrennt vom Render-Browser des Crawls). Eigene Header der Crawl-Konfiguration werden mit Erlaubnis übernommen (Nachtrag 28.12.2026), sodass auch geschützte Staging-Seiten geprüft werden können. Läufe sind ressourcenintensiv; die Parallelität ist begrenzt (Standard 1, max. CPU-Kerne/2). Umsetzungshinweis: Lighthouse steht unter Apache-2.0 und kann mit einer Node-Laufzeit gebündelt werden; alternativ wird eine vorhandene Node-/Lighthouse-Installation genutzt.
 - **Eingaben/Konfiguration:** Quelle = Lokal; „Parallele Lighthouse-Läufe" (1 … ⌊CPU-Kerne/2⌋, mindestens 1); „Timeout je URL" (Standard 90 s, Bereich 30–600 s); optional Pfad zu einer vorhandenen Node-/Lighthouse-Installation.
 - **Ausgabe:** wie Remote, ohne CrUX.
 - **Akzeptanzkriterien:**
-  - [ ] Eine hinter HTTP-Basic-Auth liegende Fixture-Seite liefert mit konfigurierten Zugangsdaten einen Performance Score; ohne Zugangsdaten `PSI Status = Error`, `PSI Error` beginnt mit `ERRORED_DOCUMENT_REQUEST`.
+  - [ ] Eine hinter HTTP-Basic-Auth liegende Fixture-Seite liefert mit eigenem Header `Authorization` und erlaubtem Senden (Nachtrag 28.12.2026, Regeln 1 und 6) einen Performance Score; ohne diesen Header `PSI Status = Error`, `PSI Error` beginnt mit `ERRORED_DOCUMENT_REQUEST`.
   - [ ] Bei Parallelität 1 läuft nie mehr als ein Lighthouse-Prozess gleichzeitig; bei Parallelität 3 nie mehr als 3 (Prozessliste wird während des Laufs alle 200 ms abgetastet).
   - [ ] Auf einem Rechner mit 4 Kernen lässt der Dialog maximal den Wert 2 zu.
   - [ ] Die verwendete Lighthouse-Version wird im Kontodialog und in der Spalte `Lighthouse Version` angezeigt (identisch mit `lighthouseResult.lighthouseVersion` des Laufs).
   - [ ] Eine Seite, die nie fertig lädt, wird nach dem Timeout je URL abgebrochen (`PSI Error = Timeout`); der Chrome-Prozess dieses Laufs ist danach beendet, und die nächste URL wird normal analysiert.
   - [ ] Stürzt der Lighthouse-Chrome ab (Prozess wird im Test per Signal beendet), erhält nur die betroffene URL einen Fehler; der Crawl und die übrigen Läufe gehen weiter.
   - [ ] Ohne gebündelte oder konfigurierte Lighthouse-Laufzeit ist „Lokal" mit dem Status `Fehler: Lighthouse-Laufzeit nicht gefunden` nicht verbindbar.
+- **Nachtrag 28.12.2026 (Ja des Nutzers) – eigene Header nur mit Erlaubnis:** Lighthouse gibt übergebene Header an Chrome für alle Anfragen der Seite weiter, also auch an fremde Hosts, von denen die Seite etwas lädt; eine Beschränkung auf einen Host kennt es nicht. Eigene Header der Crawl-Konfiguration (CRAWL-115) gehen deshalb nur an Lighthouse, wenn der Nutzer das ausdrücklich erlaubt.
+  1. Einstellung `api.psi.send_headers` (Beschriftung „Eigene Header an Lighthouse senden“), Standard aus. Sie wirkt nur bei Quelle Lokal. Eine Konfiguration ohne diese Angabe gilt als aus, auch eine ältere.
+  2. Neben der Einstellung steht der Warnhinweis: „Lighthouse schickt diese Header an alle Hosts, von denen die Seite etwas lädt, auch an fremde. Nicht mit Zugangsdaten nutzen, wenn die Seite fremde Inhalte einbindet.“
+  3. Ist sie an, bekommt Lighthouse die Header, die für den Host der geprüften Seite gelten (Host-Angabe nach CRAWL-115), und nur, wenn diese Seite im Crawl intern ist.
+  4. Ist sie aus und gelten für den Host der Seite eigene Header, läuft Lighthouse ohne sie. Der Crawl meldet das genau einmal je Lauf als Hinweis: „Lighthouse läuft ohne die eigenen Header. Freigeben unter PageSpeed Insights, Quelle Lokal.“ Header-Namen und -Werte stehen nie in der Meldung.
+  5. Das Umstellen löst die Frage „Löschen und neu laden“ (INTEG-010) nicht aus, wie beim Pfad zu Lighthouse. Über MCP lässt sich die Einstellung nicht überschreiben; ein Agent bekommt sie nur über ein Profil, in dem der Nutzer sie eingeschaltet hat.
+  6. An Lighthouse gehen nur eigene Header nach CRAWL-115. `Accept-Language`, Zugangsdaten aus Anmeldeprofilen (CRAWL-117 ff.) und Cookies des Crawls gehen nicht an Lighthouse, unabhängig von der Einstellung, und lösen keinen Hinweis aus. Gemeint ist die Spracheinstellung nach CRAWL-116; steht `Accept-Language` als Zeile in der Header-Tabelle, ist es ein eigener Header. Ebenso geht ein selbst eingetragener Header `Cookie` nur mit seinem eingetragenen Wert mit, nie zusammengeführt mit dem Cookie-Speicher. Eine Seite hinter Basic Auth braucht deshalb einen eigenen Header `Authorization`.
+  7. Der Hinweis erscheint nur bei Quelle Lokal: in der App als Meldung, auf der Kommandozeile als eine Zeile „Hinweis: …“, beim MCP-Server im Protokoll. Schreibt die Kommandozeile ihr Protokoll mit, steht er dort wie jede Meldung zusätzlich mit Zeitstempel; das zählt nicht als zweiter Hinweis. Ein fortgesetzter Crawl und ein erneuter Abruf der API-Daten zählen als eigener Lauf.
+  - [ ] Eigener Header gesetzt, Einstellung aus: Der Lighthouse-Aufruf enthält kein `--extra-headers`, es entsteht keine Header-Datei, der Hinweis erscheint einmal.
+  - [ ] Einstellung an: Der Aufruf enthält genau die für den Host der Seite geltenden Header; die Header-Datei ist nach dem Lauf gelöscht.
+  - [ ] Ohne eigene Header kein Hinweis, gleich wie die Einstellung steht. Quelle Remote schickt nie eigene Header an Google.
+  - [ ] Zugangsdaten aus einem Anmeldeprofil stehen auch bei eingeschalteter Einstellung nicht im Aufruf und nicht in der Header-Datei.
 - **Testfixture:** `fixtures/integ/psi/auth/` (Basic Auth), `fixtures/integ/psi/heavy.html` (große Bilder, render-blockierendes CSS, unbenutztes JS, Layout-Shift), `fixtures/integ/psi/never-loads.html` (hält eine Ressource-Anfrage endlos offen).
 
 ### INTEG-133 Metrikgruppen-Auswahl
@@ -1815,6 +1833,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
   - [ ] Schlüssel werden gemäß INTEG-002 gespeichert.
 - **Hinweis (übernommen aus 08):** OpenRouter ist ab M4 als fünfter, nativer Anbieter verfügbar (AI-005; Schlüssel gemeinsam mit 08 nach AI-009, Eintrag in INTEG-001). Für die Paritäts-Prompts dieses Abschnitts bleibt OpenRouter zusätzlich als OpenAI-kompatibler Endpunkt über INTEG-161 nutzbar; beide Wege teilen sich denselben Schlüssel.
 - **Testfixture:** Mock-Endpunkte für Modelllisten aller vier Anbieter; Profil mit einem Prompt auf Modell `retired-model-1`, das in der Mock-Liste fehlt.
+- **Nachtrag 28.12.2026:** „lokal“ gilt nicht für Modelle, die Ollama in seiner Cloud rechnen lässt. Erkennung, Einwilligung, Preis und Richtlinien stehen in 08 AI-006 (Nachtrag 28.12.2026) und gelten auch für Prompts und Embeddings.
 
 ### INTEG-161 OpenAI-kompatible und eigene Endpunkte
 - **Priorität:** P1
@@ -1960,7 +1979,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
   - [ ] Die Gemini-Embedding-Vorlage setzt den Aufgabentyp `SEMANTIC_SIMILARITY`.
   - [ ] Jede Vorlage läuft gegen den Mock fehlerfrei (Status `Success`); die Antwort der `search-intent`-Vorlagen wird gegen die erlaubte Wortliste geprüft.
   - [ ] Jede Vorlage enthält ein Modell; beim Hinzufügen wird es gegen die Live-Modellliste des verbundenen Anbieters geprüft (INTEG-160). Fehlt es dort, erscheint der Hinweis „Vorlagenmodell nicht verfügbar" mit Auswahl eines verfügbaren Modells; ohne Verbindung wird ohne Prüfung übernommen und beim Verbinden nachgeprüft.
-  - [ ] Ein CI-Test validiert `prompt-library.json` gegen ein JSON-Schema (Pflichtfelder, eindeutige IDs je Anbieter, gültige Kategorie-/Eingabe-Kombinationen gemäß INTEG-163/166).
+  - [ ] Ein CI-Test validiert `prompt-library.json` gegen ein JSON-Schema (Pflichtfelder, eindeutige IDs je Anbieter, gültige Kategorie-/Eingabe-Kombinationen gemäß INTEG-163/166). Klarstellung 28.12.2026: `minAppVersion` ist in der mitgelieferten Datei Pflicht; in Dateien von Benutzern (INTEG-169) fehlt es.
 - **Testfixture:** automatischer Test aller Systemvorlagen gegen Mock; Mock-Modellliste ohne das Modell der `alt-text`-Vorlage für den Hinweisfall.
 
 ### INTEG-169 Benutzer-Prompts speichern, Import/Export
@@ -1968,6 +1987,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
 - **Beschreibung:** Eigene Prompts können in der Benutzerbibliothek gespeichert, als JSON exportiert/importiert und als Teil eines Konfigurationsprofils (auch als Standardprofil) gespeichert werden. Schlüssel werden nie mitexportiert.
 - **Eingaben/Konfiguration:** Speichern-Symbol; Export/Import.
 - **Ausgabe:** JSON (name, provider, category, model, input, prompt, systemPrompt, ignoreProviderSystemPrompt, parameters, segment, version; auf oberster Ebene je Anbieter `providerSystemPrompt`, INTEG-177).
+- **Klarstellung (28.12.2026):** Prompts mit gleichem Namen und verschiedenem Inhalt bleiben nebeneinander bestehen. Stimmt ein Prompt bis auf die `id` mit einem gespeicherten desselben Anbieters überein, entsteht kein zweiter Eintrag, weder beim Speichern noch beim Import. Parameter, deren Name oder Wert (in jeder Tiefe) ein Feld für Zugangsdaten nennt, sind im Prompt gesperrt und fehlen im Export.
 - **Akzeptanzkriterien:**
   - [ ] Export → Import ergibt identische Prompts.
   - [ ] Die Exportdatei enthält keinen API-Schlüssel und keine geheimen Header.
@@ -1978,6 +1998,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
 - **Beschreibung:** Über ▶ öffnet sich ein Tester: URL eingeben, „Testen" zeigt die tatsächlich gesendete Eingabe (nach Platzhalterersetzung, Kürzung) und die Antwort des Modells sowie Tokenverbrauch und Laufzeit, sofern der Anbieter sie liefert.
 - **Eingaben/Konfiguration:** URL-Feld.
 - **Ausgabe:** Eingabe, Antwort, Tokens, ms.
+- **Klarstellung (28.12.2026):** Gezeigt werden die Textteile so aufgeteilt, wie der Anbieter sie bekommt: Nimmt er mehrere Teile an, erscheint jeder für sich; bekommt er einen zusammengesetzten Text (Ollama), erscheint genau dieser.
 - **Akzeptanzkriterien:**
   - [ ] Die angezeigte Eingabe entspricht byte-genau dem Inhalt, den der Mock empfängt.
   - [ ] Fehler des Anbieters (z. B. 400 „context length exceeded") werden im Tester im Klartext angezeigt.
@@ -2030,7 +2051,7 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
 
 ### INTEG-175 Modellparameter
 - **Priorität:** P2
-- **Beschreibung:** Über das Zahnrad eines Modells können beliebige zusätzliche Parameter (Name, Typ Text/Zahl/Boolean/JSON, Wert) in den Request aufgenommen werden, z. B. `temperature`, `max_tokens`, `dimensions` (OpenAI-Embeddings), `outputDimensionality` (Gemini), `reasoning_effort`.
+- **Beschreibung:** Über das Zahnrad eines Modells können beliebige zusätzliche Parameter (Name, Typ Text/Zahl/Boolean/JSON, Wert) in den Request aufgenommen werden, z. B. `temperature`, `max_tokens`, `dimensions` (OpenAI-Embeddings), `outputDimensionality` (Gemini), `reasoning_effort`. Die deutsche Oberfläche nennt den Typ Boolean „Ja/Nein“, wie beim Antworttyp eigener Fragen (Klarstellung 28.12.2026).
 - **Eingaben/Konfiguration:** Parameterliste je Modell.
 - **Ausgabe:** —
 - **Akzeptanzkriterien:**

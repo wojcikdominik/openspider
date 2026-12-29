@@ -272,10 +272,14 @@ enum Transport {
 }
 
 impl Transport {
-    fn fetch(&self, req: FetchRequest) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+    fn fetch(
+        &self,
+        req: FetchRequest,
+        foreign: bool,
+    ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
         match self {
-            Transport::Plain(f) => f.fetch(req),
-            Transport::Protected(f) => f.fetch(req),
+            Transport::Plain(f) => f.fetch_scoped(req, foreign),
+            Transport::Protected(f) => f.fetch_scoped(req, foreign),
         }
     }
 }
@@ -363,20 +367,88 @@ impl Fetch for ProfileFetcher {
             }),
         }
     }
-    fn fetch(
+    fn fetch(&self, req: FetchRequest) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+        self.send(req, false)
+    }
+    fn fetch_foreign(
+        &self,
+        req: FetchRequest,
+    ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+        self.send(req, true)
+    }
+}
+
+impl ProfileFetcher {
+    fn send(
         &self,
         mut req: FetchRequest,
+        foreign: bool,
     ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
         if !self.cookies.is_empty() {
             req.cookies = Some(self.cookies.clone());
         }
         match &self.transport {
-            Transport::Plain(_) => self.transport.fetch(req),
+            Transport::Plain(_) => self.transport.fetch(req, foreign),
             Transport::Protected(_) => Box::pin(async move {
-                let result = self.transport.fetch(req).await;
+                let result = self.transport.fetch(req, foreign).await;
                 self.note(&result);
                 result
             }),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use os_fetch::guard::PrivateTargets;
+    use os_fetch::FetchPurpose;
+    use os_testsite::TestSite;
+
+    // spec: CRAWL-115
+    #[tokio::test]
+    async fn both_transports_send_no_own_headers_to_foreign_hosts() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.html"), "x").unwrap();
+        let site = TestSite::start_dir(dir.path(), 0).await.unwrap();
+        let mut cfg = CrawlConfig::default();
+        cfg.http.headers = vec![os_model::HeaderEntry {
+            name: "X-Fixture".into(),
+            value: "intern".into(),
+            host: None,
+        }];
+        let network = TestNetwork::new();
+        network.answer("extern.test", [site.addr().ip()]);
+        network.treat_as_public(site.addr().ip());
+        let session = AuthSession::default();
+        let protected = session
+            .protected_fetcher(
+                &cfg,
+                Arc::new(SystemClock),
+                GuardRule::new(PrivateTargets::Block),
+                Some(network),
+                None,
+            )
+            .unwrap();
+        cfg.network.resolve = vec![format!("extern.test={}", site.addr())];
+        let plain = session.fetcher(&cfg, Arc::new(SystemClock)).unwrap();
+        for fetcher in [plain, protected] {
+            for foreign in [false, true] {
+                let request = FetchRequest {
+                    url: format!("http://extern.test:{}/", site.port())
+                        .parse()
+                        .unwrap(),
+                    purpose: FetchPurpose::RobotsTxt,
+                    cookies: None,
+                    max_body_bytes: 1024,
+                    attempt: 0,
+                    body_limit: Default::default(),
+                };
+                let result = fetcher.fetch_scoped(request, foreign).await;
+                assert!(matches!(result.outcome, FetchOutcome::Response(_)));
+                let seen = site.requests().pop().unwrap();
+                assert_eq!(seen.header("x-fixture").is_none(), foreign);
+            }
         }
     }
 }

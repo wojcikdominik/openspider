@@ -422,3 +422,163 @@ async fn a_draft_is_checked_against_the_configuration_in_the_draft() {
     );
     assert_eq!(view["extractors"], json!([]));
 }
+
+/// Sprachmodell mit Bild-Eingabe in einer Live-Liste.
+fn chat_model(id: &str) -> os_ai::catalog::AvailableModel {
+    let capabilities = os_ai::provider::Capabilities {
+        vision: true,
+        structured_output: true,
+        ..Default::default()
+    };
+    os_ai::catalog::AvailableModel {
+        model: os_ai::provider::Model {
+            provider: "openai".into(),
+            id: id.into(),
+            endpoint: "responses".into(),
+            capabilities,
+            capability_source: os_ai::provider::CapabilitySource::ModelCatalog,
+            reasoning_levels: Vec::new(),
+        },
+        max_output_tokens: None,
+    }
+}
+
+// spec: INTEG-168
+// Ohne Verbindung wird nicht geprüft; nach dem Verbinden nennt die Bibliothek ein fehlendes Vorlagenmodell mit Ersatz, und die Prüfung
+// des Entwurfs holt den Hinweis nach.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_template_is_checked_against_the_live_list() {
+    let b = Bench::new(NO_CONFIRMATION).await;
+    let list = b.call("ai.promptsLibrary", json!({"op": "list"})).await;
+    assert_eq!(list["system"].as_array().unwrap().len(), 20);
+    assert_eq!(list["user"], json!([]));
+    let take = json!({"op": "take", "source": "system", "provider": "openai", "id": "alt-text", "taken": ["alt-text"]});
+    let taken = b.call("ai.promptsLibrary", take.clone()).await;
+    assert_eq!(taken["prompt"]["id"], "alt-text-2");
+    assert_eq!(
+        (&taken["available"], &taken["models"]),
+        (&Value::Null, &json!([]))
+    );
+    let check = json!({"prompts": [taken["prompt"]]});
+    let view = b.call("ai.promptsCheck", check.clone()).await;
+    assert_eq!(view["prompts"][0]["issues"], json!([]));
+
+    let live = os_app::commands::ai_settings::live_models(&b.app);
+    live.set("openai", vec![chat_model("anderes-modell")]);
+    let taken = b.call("ai.promptsLibrary", take).await;
+    assert_eq!(
+        (&taken["available"], &taken["models"]),
+        (&json!(false), &json!(["anderes-modell"]))
+    );
+    let view = b.call("ai.promptsCheck", check).await;
+    let prompt = &view["prompts"][0];
+    assert_eq!(prompt["issues"][0]["code"], "modelUnavailable");
+    assert_eq!(prompt["issues"][0]["field"], "model");
+    assert_eq!(prompt["runnable"], true, "nur ein Hinweis");
+    // Die Moderation steht in keiner Liste.
+    let take = json!({"op": "take", "source": "system", "provider": "openai", "id": "moderation"});
+    let taken = b.call("ai.promptsLibrary", take).await;
+    assert_eq!(taken["available"], Value::Null);
+    assert_eq!(b.mock.log().len(), 0);
+}
+
+// spec: INTEG-169
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn own_prompts_are_saved_exported_and_imported() {
+    let b = Bench::new(NO_CONFIRMATION).await;
+    let prompt = cfg().ai.prompts[0].clone();
+    let save = json!({"op": "save", "prompt": prompt});
+    let saved = b.call("ai.promptsLibrary", save.clone()).await;
+    assert_eq!(saved, json!({"id": "preis", "added": true}));
+    let again = b.call("ai.promptsLibrary", save).await;
+    assert_eq!(again["added"], false);
+    let target = b._dir.path().join("prompts.json");
+    let export = json!({"op": "export", "path": target, "providers": {"gemini": {"providerSendEmptyInput": true}}});
+    let exported = b.call("ai.promptsLibrary", export).await;
+    assert_eq!(exported["prompts"], 1);
+    let text = std::fs::read_to_string(&target).unwrap();
+    assert_eq!(exported["text"], text.as_str());
+    assert!(!text.contains("sk-TEST") && !text.contains("gemini"));
+
+    let list = b.call("ai.promptsLibrary", json!({"op": "list"})).await;
+    let remove = json!({"op": "remove", "provider": "openai", "id": "preis"});
+    b.call("ai.promptsLibrary", remove).await;
+    let imported = b
+        .call("ai.promptsLibrary", json!({"op": "import", "path": target}))
+        .await;
+    assert_eq!(
+        (&imported["added"], &imported["known"]),
+        (&json!(1), &json!(0))
+    );
+    let read = b.call("ai.promptsLibrary", json!({"op": "list"})).await;
+    assert_eq!(read, list);
+    let error = call(
+        &b.app,
+        "ai.promptsLibrary",
+        json!({"op": "import", "text": "{}"}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.message_key, "err-ai-prompts-library");
+}
+
+// spec: INTEG-170
+// spec: AI-018
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_draft_is_tested_on_one_url_after_consent() {
+    let b = Bench::new(NO_CONFIRMATION).await;
+    let draft = json!({"id": "neu", "provider": "openai", "category": "chat", "model": "gpt-6-luna",
+        "prompt": "Titel: {{title}} {{h1}}", "systemPrompt": "Kurz.", "input": {"type": "none"}, "enabled": false});
+    let url: String = {
+        let file = os_store::CrawlFile::open(&b.path, os_store::OpenMode::ReadOnly).unwrap();
+        file.conn()
+            .query_row("SELECT url FROM urls ORDER BY id LIMIT 1", [], |r| r.get(0))
+            .unwrap()
+    };
+    let test = |args: Value| async {
+        let op = b.call("ai.promptsTest", args).await;
+        wait_op(&b.app, &op).await
+    };
+    // Die Felder des vorgemerkten Entwurfs stehen im Einwilligungsdialog; {{h1}} nutzt kein Prompt des Profils.
+    let args = json!({"prompt": draft, "url": url, "prepare": true});
+    test(args).await;
+    let view = b.call("ai.consentStatus", Value::Null).await;
+    let keys = view["requests"].as_array().unwrap();
+    let asks = |field: &str| {
+        let mut keys = keys.iter();
+        keys.any(|r| {
+            let fields = r["row"]["key"]["fields"].as_array().unwrap();
+            r["row"]["key"]["task"] == "prompt" && fields.contains(&json!(field))
+        })
+    };
+    assert!(asks("h1") && asks("title"), "{view}");
+    b.consent().await;
+    assert_eq!(b.mock.log().len(), 0);
+
+    let args = json!({"prompt": draft, "url": url});
+    let status = test(args.clone()).await;
+    assert_eq!(status.state, OpState::Done, "{status:?}");
+    let outcome = status.result.unwrap();
+    let result = &outcome["result"];
+    assert_eq!(result["status"], "Success");
+    let sent: Value = serde_json::from_str(&b.mock.log()[0].body).unwrap();
+    assert_eq!(sent["input"][0]["content"][0]["text"], result["input"][0]);
+    assert_eq!(result["system"], "Kurz.");
+    assert!(result["inputTokens"].is_u64() && result["durationMs"].is_u64());
+    assert!(outcome["budget"]["spentMicroUsd"].is_u64());
+    let list = b.call("ai.promptsList", Value::Null).await;
+    assert_eq!(list["prompts"].as_array().unwrap().len(), 3);
+
+    let args = json!({"prompt": draft, "url": "https://fremd.example/"});
+    let status = test(args).await;
+    assert_eq!(status.error.unwrap().message_key, "err-ai-tester-url");
+    let error = call(
+        &b.app,
+        "ai.promptsTest",
+        json!({"prompt": {"id": "x", "provider": "openai", "category": "chat", "model": ""}, "url": url}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.message_key, "err-ai-prompts-library");
+    assert_eq!(b.mock.log().len(), 1);
+}

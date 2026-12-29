@@ -334,6 +334,20 @@ fn export_kind_from(name: &str) -> Option<TaskExportKind> {
     }
 }
 
+/// Start-URL einer Aufgabe ohne Zugangsdaten, sonst wie eingegeben.
+fn without_credentials(url: &str) -> String {
+    os_url::start_text_without_credentials(url).unwrap_or_else(|| url.to_owned())
+}
+
+/// Quellen einer Listen-Aufgabe (eine je Zeile): Adressen ohne Zugangsdaten, Dateipfade unverändert.
+fn list_without_credentials(path: &str) -> String {
+    let clean = |line: &str| match line.contains("://") {
+        true => without_credentials(line),
+        false => line.to_owned(),
+    };
+    path.split('\n').map(clean).collect::<Vec<_>>().join("\n")
+}
+
 /// Aufgabe → Dialogmodell.
 fn to_def(task: &Task) -> TaskDef {
     TaskDef {
@@ -344,8 +358,13 @@ fn to_def(task: &Task) -> TaskDef {
         schedule: schedule_to_dto(&task.schedule),
         crawl: TaskCrawl {
             source: match &task.crawl.source {
-                m::Source::Spider { url } => TaskSource::Spider { url: url.clone() },
-                m::Source::List { path } => TaskSource::List { path: path.clone() },
+                // Eine Aufgabe von früher kann Zugangsdaten enthalten (CRAWL-001); sie erscheinen nicht im Dialog.
+                m::Source::Spider { url } => TaskSource::Spider {
+                    url: without_credentials(url),
+                },
+                m::Source::List { path } => TaskSource::List {
+                    path: list_without_credentials(path),
+                },
             },
             profile: task.crawl.config.clone(),
             auth_profile: task.crawl.auth_profile.clone(),
@@ -365,6 +384,7 @@ fn to_def(task: &Task) -> TaskDef {
             timeout_min: task.execution.timeout_min,
             run_if_missed: task.execution.run_if_missed,
             auto_compare: task.execution.auto_compare,
+            max_pause_h: task.execution.max_pause_h,
         },
         apis: task.apis.iter().filter_map(|a| api_from_name(a)).collect(),
         exports: task
@@ -490,8 +510,12 @@ fn from_def(def: &TaskDef, existing: Option<&Task>) -> Result<Task, CmdError> {
         schedule: schedule_from_dto(&def.schedule, existing.map(|t| &t.schedule)),
         crawl: m::CrawlSpec {
             source: match &def.crawl.source {
-                TaskSource::Spider { url } => m::Source::Spider { url: url.clone() },
-                TaskSource::List { path } => m::Source::List { path: path.clone() },
+                TaskSource::Spider { url } => m::Source::Spider {
+                    url: without_credentials(url),
+                },
+                TaskSource::List { path } => m::Source::List {
+                    path: list_without_credentials(path),
+                },
             },
             config: def.crawl.profile.clone().filter(|p| !p.trim().is_empty()),
             auth_profile: def
@@ -512,6 +536,7 @@ fn from_def(def: &TaskDef, existing: Option<&Task>) -> Result<Task, CmdError> {
             wake: old_exec.wake,
             timeout_min: def.execution.timeout_min,
             auto_compare: def.execution.auto_compare,
+            max_pause_h: def.execution.max_pause_h.or(old_exec.max_pause_h),
         },
         apis: def.apis.iter().map(|a| api_name(*a)).collect(),
         output: m::Output {
@@ -538,6 +563,7 @@ fn from_def(def: &TaskDef, existing: Option<&Task>) -> Result<Task, CmdError> {
 fn run_state(result: RunResult) -> TaskRunState {
     match result {
         RunResult::Running => TaskRunState::Running,
+        RunResult::Paused => TaskRunState::Paused,
         RunResult::Completed | RunResult::CompletedWithWarnings => TaskRunState::Succeeded,
         RunResult::Failed => TaskRunState::Failed,
         RunResult::Skipped => TaskRunState::Skipped,
@@ -810,7 +836,7 @@ fn info_of(app: &App, task: &Task, now: Timestamp) -> TaskInfo {
     let state = app.ext::<TasksState>();
     let zone = state.zone();
     let last = history(app).last(&task.id).map(|record| {
-        let operation = if record.result == RunResult::Running {
+        let operation = if record.result.is_open() {
             Some(watch_run(app, &record.task_id, &record.run_id, None))
         } else {
             None
@@ -903,7 +929,7 @@ async fn follow_run(
     let mut last_reconcile = tokio::time::Instant::now();
     loop {
         if let Some(record) = history.get(task_id, run_id) {
-            if record.result != RunResult::Running {
+            if !record.result.is_open() {
                 reap(child.as_mut()).await;
                 if cancel_sent.is_some() && record.result == RunResult::Aborted {
                     return Err(CmdError::new(ErrorCode::Cancelled, "err-cancelled"));
@@ -923,7 +949,7 @@ async fn follow_run(
                     let mut record = history
                         .get(task_id, run_id)
                         .unwrap_or_else(|| RunRecord::start(run_id, task_id, task_id, clock.now()));
-                    if record.result == RunResult::Running {
+                    if record.result.is_open() {
                         record.message = Some("unexpected termination".into());
                         record.finish(RunResult::Failed, None, clock.now());
                     }
@@ -946,7 +972,7 @@ async fn follow_run(
                     let _ = c.kill();
                 }
                 if let Some(mut record) = history.get(task_id, run_id) {
-                    if record.result == RunResult::Running {
+                    if record.result.is_open() {
                         record.message = Some("aborted".into());
                         record.finish(RunResult::Aborted, Some(130), clock.now());
                         let _ = history.write(&record);
@@ -957,6 +983,29 @@ async fn follow_run(
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
+}
+
+/// OUT-286: Gehörte der fortgesetzte Crawl zu einem geplanten Lauf, der schon zu Ende ist, entstehen dessen Exporte und
+/// Benachrichtigungen nicht mehr; darauf weist die App beim Fortsetzen hin.
+pub(crate) fn note_resumed(app: &App, key: crate::pool::CrawlKey) {
+    let app = app.clone();
+    app.handle().spawn_blocking(move || {
+        let runs = history(&app).list(None, 0, usize::MAX);
+        if let Some(run) = runs
+            .into_iter()
+            .find(|r| r.crawl_id.as_deref() == Some(key.0.as_str()))
+            .filter(|r| {
+                // Ein noch offener Eintrag gehört zu einem abgestürzten Prozess: Sonst hätte der Crawl einen Besitzer.
+                r.result.is_open() || matches!(r.result, RunResult::Aborted | RunResult::Failed)
+            })
+        {
+            app.push_notice(crate::dto::Notice {
+                level: crate::dto::NoticeLevel::Info,
+                code: "crawl-resumed-without-task".into(),
+                args: BTreeMap::from([("task".to_string(), Value::String(run.task_name))]),
+            });
+        }
+    });
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1040,6 +1089,13 @@ fn save<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult>
         })
         .await
         .map_err(io_error)??;
+        let removed = match &def.crawl.source {
+            TaskSource::Spider { url } => without_credentials(url) != *url,
+            TaskSource::List { path } => list_without_credentials(path) != *path,
+        };
+        if removed {
+            app.push_notice(crate::session::control::start_credentials_notice());
+        }
         // Eine bereits eingetragene Aufgabe zeigt nach dem Bearbeiten den neuen Zeitplan (OUT-160); neue
         // Aufgaben trägt der Aufrufer mit `tasks.register` ein.
         if registered_before {
@@ -1108,7 +1164,9 @@ fn history_cmd<'a>(app: &'a App, _ctx: CallCtx, args: Value) -> BoxFuture<'a, Cm
             )
             .iter()
             .map(|r| {
-                let operation = (r.result == RunResult::Running)
+                let operation = r
+                    .result
+                    .is_open()
                     .then(|| watch_run(&app2, &r.task_id, &r.run_id, None));
                 to_row(r, operation)
             })
@@ -1172,7 +1230,7 @@ fn config_files(app: &App, tasks: &[Task]) -> Vec<(String, PathBuf)> {
             continue;
         };
         let path = Path::new(reference);
-        if path.extension().is_some_and(|e| e == "osconfig") || path.components().count() > 1 {
+        if os_model::config::is_profile_file_name(path) || path.components().count() > 1 {
             continue;
         }
         let file = settings_dir(app)

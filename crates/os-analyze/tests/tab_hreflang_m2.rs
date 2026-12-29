@@ -453,8 +453,13 @@ fn indexability_columns_and_skip_mode_apply_to_every_filter() {
     let (_dir, file, mut cfg) = fixture();
     let data = query_view(&file, &cfg, &ViewQuery::new("Hreflang", "All")).unwrap();
     assert_eq!(
-        &data.columns[data.columns.len() - 2..],
-        ["Indexability", "Indexability Status"]
+        &data.columns[data.columns.len() - 4..],
+        [
+            "Indexability",
+            "Indexability Status",
+            "HTML Lang",
+            "Hreflang Self Code"
+        ]
     );
     cfg.hreflang.over_limit = HreflangOverLimit::Skip;
     assert!(!has(&file, &cfg, "All", 1));

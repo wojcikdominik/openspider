@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use super::cache::{self, CacheRow};
 use super::requests::{self, RequestDetails, RequestRecord};
 use crate::error::StoreError;
+use crate::owner::immediate;
 
 /// Tabellenname (stabil über Paketübergaben).
 pub const TABLE: &str = "ai_answers";
@@ -149,7 +150,7 @@ pub fn delete_superseded(
     question_id: &str,
     current: &[(i64, String)],
 ) -> Result<usize, StoreError> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = immediate(conn)?;
     let mut changed = Vec::new();
     let mut deleted = 0;
     {
@@ -176,7 +177,7 @@ pub fn upsert_all(conn: &Connection, rows: &[AnswerRow]) -> Result<(), StoreErro
     if rows.is_empty() {
         return Ok(());
     }
-    let tx = conn.unchecked_transaction()?;
+    let tx = immediate(conn)?;
     for row in rows {
         write_row(&tx, row)?;
     }
@@ -195,7 +196,7 @@ pub fn upsert_with_details(
     if rows.is_empty() {
         return Ok(());
     }
-    let tx = conn.unchecked_transaction()?;
+    let tx = immediate(conn)?;
     for row in rows {
         write_row(&tx, row)?;
         tx.prepare_cached(
@@ -320,7 +321,7 @@ pub fn commit_response(
     commit: &ResponseCommit<'_>,
     before_commit: &dyn Fn() -> Result<(), StoreError>,
 ) -> Result<Option<i64>, StoreError> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = immediate(conn)?;
     let mut request_id = None;
     for (record, details) in commit.requests {
         request_id = Some(requests::insert_with_details(&tx, record, details)?);

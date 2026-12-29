@@ -1,6 +1,7 @@
 import { LiveViewTotal } from "./LiveViewTotal";
 import { tabId } from "../../ui/primitives/TabBar";
 import { Dashboard } from "../dashboard/Dashboard";
+import { HostPauseBar } from "../host-pause";
 import { RecheckBar, useRecheck } from "../recheck";
 import { ComparisonOverviewUnavailable, ComparisonTable } from "../compare/ComparisonTable";
 import { useComparison } from "../compare/model";
@@ -396,7 +397,7 @@ function RegularUpperTable() {
               return <button key={f.id} type="button" className="os-btn u34-chip" title={`${filterLabel(t, f)}${count}`} aria-pressed={query.filter === f.id} onClick={() => tabs.query({ filter: f.id })}>{filterLabel(t, f)}{count}</button>;
             })}
           </div>
-          <div ref={filterRef}><ComboBox label={t("u10-filter")} selected={query.filter} onSelect={filter => tabs.query({ filter })}
+          <div ref={filterRef} className="u10-filter"><ComboBox label={t("u10-filter")} selected={query.filter} onSelect={filter => tabs.query({ filter })}
             formatCount={n => new Intl.NumberFormat(locale).format(n)} options={liveFilters.map(f => ({ id: f.id,
               label: filterLabel(t, f),
               count: f.state.kind === "needsCrawlAnalysis" ? null : f.count ?? null,
@@ -435,6 +436,7 @@ function RegularUpperTable() {
     {/* B3-UI: messages above the table use the Banner primitive inside the toolbar's inline padding (tokens). */}
     {controller.error != null && !noCrawl && <div className="u10-message"><Banner kind="error">{/^err-search/.test(toCmdError(controller.error).messageKey) || toCmdError(controller.error).code === "Timeout"
       ? searchErrorText(t, controller.error) : t(toCmdError(controller.error).messageKey, toCmdError(controller.error).args)}</Banner></div>}
+    <HostPauseBar />
     <RecheckBar />
     {(stale || recheckStale) && <p role="status" className="u10-message">{t("u10-stale")}</p>}
     {operation && <div role="status" className="u10-operation">

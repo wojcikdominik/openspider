@@ -637,10 +637,11 @@ mod zeitbudget {
     #[tokio::test]
     async fn throttling_wait_is_not_part_of_the_response_time() {
         let server = MiniServer::start(|_| ok_text("schnell")).await;
-        // 2 URLs/s: der zweite Abruf wartet rund 500 ms auf das Rate-Limit
+        // 2 URLs/s: der zweite Abruf beginnt frühestens rund 500 ms nach dem ersten. Gemessen wird ab dem Beginn des ersten;
+        // dessen eigene Dauer verkürzt die Wartezeit.
         let f = fetcher_with(Arc::new(SystemClock), |c| c.max_urls_per_sec = Some(2.0));
-        let a = expect_response(get(&f, server.url("/fast")).await);
         let t = std::time::Instant::now();
+        let a = expect_response(get(&f, server.url("/fast")).await);
         let b = expect_response(get(&f, server.url("/fast")).await);
         let total = t.elapsed();
         assert!(

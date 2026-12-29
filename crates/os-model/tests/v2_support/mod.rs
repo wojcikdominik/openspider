@@ -72,6 +72,10 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
     c.auth.profile_refs = vec!["shop".into()];
 
     c.rendering.ajax_timeout_s = 12.0;
+    c.rendering.wait_strategy = RenderWaitStrategy::NetworkIdle;
+    c.rendering.idle_window_ms = 750;
+    c.rendering.idle_max_s = 20;
+    c.rendering.idle_ignore_open_s = 3;
     c.rendering.js_error_reporting = false;
     c.rendering.viewport = ViewportConfig {
         preset: "custom".into(),
@@ -170,6 +174,13 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
             contains: vec![],
         },
     ];
+    c.link_positions.exclude = vec![LinkPositionExclude {
+        name: "Krümel".into(),
+        positions: vec!["Breadcrumb".into()],
+        path_contains: vec!["div[@id='mega-menu']".into()],
+        allow_url: ".*\\?farbe=[a-z]+".into(),
+        scope: LinkPositionScope::All,
+    }];
     c.rewrite = RewriteConfig {
         remove_parameters: vec!["sid".into(), "utm_source".into()],
         remove_all_parameters: true,
@@ -231,6 +242,7 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
             device: PsiDevice::Desktop,
             local: true,
             lighthouse_path: Some("/opt/lighthouse/cli/index.js".into()),
+            send_headers: true,
             metric_groups: vec!["crux".into(), "lab".into()],
             ..Default::default()
         },
@@ -456,6 +468,13 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
                 model: "fixture".into(),
                 endpoint: "messages".into(),
             }),
+        },
+    );
+    // M4-P03 (INTEG-190): Einstellungen für die Prompts eines Anbieters.
+    c.ai.prompt_providers.insert(
+        "openai".into(),
+        os_model::config::PromptProvider {
+            send_empty_input: true,
         },
     );
     // M4-B01 (AI-105): im Profil gespeicherte Abfragen.

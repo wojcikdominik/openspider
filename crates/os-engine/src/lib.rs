@@ -13,6 +13,7 @@ pub mod ai_input;
 pub mod ai_queue;
 pub(crate) mod budget;
 pub mod config_check;
+pub mod control;
 pub mod crawl;
 pub mod decide;
 pub mod diag;
@@ -20,10 +21,12 @@ pub mod disk_guard;
 pub mod error;
 pub(crate) mod external_checks;
 pub mod frontier;
+pub mod host_pause;
 pub mod lifecycle;
 pub mod list_input;
 pub mod memory;
 pub(crate) mod pattern_guard;
+pub mod position_rules;
 pub mod progress;
 pub mod prompt_input;
 pub mod queue;
@@ -52,6 +55,7 @@ pub use crawl::{
 };
 pub use error::EngineError;
 pub use lifecycle::resume_crawl;
+pub use os_url::parse_crawl_start;
 pub use render_glue::Renderer;
 pub use rescan::{recrawl_urls, recrawl_urls_until, remove_urls};
 pub use types::{CrawlRequest, CrawlSource, CrawlSummary, EngineDeps, FinishedHook, SinkFactory};
@@ -85,6 +89,7 @@ pub mod host_pace;
 pub mod retry;
 
 mod sitemap_ingest;
+pub(crate) mod social;
 
 /// Offline SERP file import.
 pub mod serp_input;

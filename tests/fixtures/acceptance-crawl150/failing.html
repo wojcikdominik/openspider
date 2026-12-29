@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>roh</title></head>
+<body><h1>failing</h1><p id="out"></p>
+<script>
+const seen = [];
+function mark(name) { seen.push(name); document.title = seen.join(" "); document.getElementById("out").textContent = seen.join(" "); }
+const get = (url) => fetch(url).then((r) => r.text());
+const settled = (name, promise) => promise.then(() => name + "-ok", () => name + "-fehler");
+addEventListener("load", async () => {
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 200);
+  const image = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = ok; i.onerror = no; i.src = src; });
+  const results = await Promise.all([
+    settled("404", get("/data/fehlt")),
+    settled("500", get("/data/kaputt")),
+    settled("abriss", get("/data/abriss")),
+    settled("kopf", get("/data/nur-kopf")),
+    settled("schleife", get("/schleife")),
+    settled("robots", get("/gesperrt/daten")),
+    settled("port", get("http://127.0.0.1:9/")),
+    settled("cors", get("http://fremd.test/data/eins")),
+    settled("abbruch", fetch("/data/haengt", { signal: stop.signal })),
+    settled("bild", image("/data/fehlt.png")),
+    settled("data", get("data:text/plain,x")),
+    settled("blob", get(URL.createObjectURL(new Blob(["x"])))),
+  ]);
+  results.forEach(mark);
+  mark("fertig");
+});
+</script></body></html>

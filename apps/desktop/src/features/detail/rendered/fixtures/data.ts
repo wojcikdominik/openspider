@@ -15,6 +15,8 @@ export const ORIGINAL_HTML = ["<!doctype html>", '<html lang="en">', "<head>", "
 export const RENDERED_HTML = ["<!doctype html>", '<html lang="en">', "<head>", "<title>Start - rendered</title>", "</head>", "<body>", "<h1>Welcome</h1>", "<p>Hello world &amp; friends</p>", '<p id="late">Added by script today</p>', "</body>", "</html>"];
 export const ORIGINAL_TEXT = ["Welcome Hello world & friends"];
 export const RENDERED_TEXT = ["Welcome Hello world & friends Added by script today"];
+export const ORIGINAL_MARKDOWN = ["# Welcome", "", "Hello world & friends", ""];
+export const RENDERED_MARKDOWN = ["# Welcome", "", "Hello world & friends", "", "Added by script today", ""];
 
 export const SD_NODES: SdNode[] = [
   { id: 1, format: "json-ld", typePath: "Product", props: [{ name: "name", value: "Shoe" }, { name: "brand", value: "Acme" }], propertyOrder: ["name", "offers", "brand"], path: "", sourceLine: 1, sourceCol: 1,

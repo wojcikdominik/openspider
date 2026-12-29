@@ -6,6 +6,7 @@ import type { CrawlStartArgs } from "./gen/CrawlStartArgs";
 import type { CrawlSummaryDto } from "./gen/CrawlSummaryDto";
 import type { ErrorRecheckArgs } from "./gen/ErrorRecheckArgs";
 import type { ErrorRecheckPreview } from "./gen/ErrorRecheckPreview";
+import type { HostActionArgs } from "./gen/HostActionArgs";
 import type { ListPreview } from "./gen/ListPreview";
 import type { ListSource } from "./gen/ListSource";
 import type { NormalizedUrl } from "./gen/NormalizedUrl";
@@ -46,6 +47,8 @@ export const crawl = {
   errorRecheckPreview: (args: ErrorRecheckArgs, signal?: AbortSignal) => client.invoke<ErrorRecheckPreview>("crawl.errorRecheckPreview", args, signal),
   /** `crawl.errorRecheck` – lang laufend: liefert sofort `OpHandle`, Ergebnis (ErrorRecheckResult) über `Tick.ops[].result`. */
   errorRecheck: (args: ErrorRecheckArgs, signal?: AbortSignal) => client.invoke<OpHandle>("crawl.errorRecheck", args, signal),
+  /** `crawl.hostAction` */
+  hostAction: (args: HostActionArgs, signal?: AbortSignal) => client.invoke<void>("crawl.hostAction", args, signal),
   /** `crawl.path` */
   path: (args: UrlIdArgs, signal?: AbortSignal) => client.invoke<CrawlPathDto[]>("crawl.path", args, signal),
 } as const;

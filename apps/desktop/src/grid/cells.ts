@@ -12,6 +12,8 @@ function number(value: number, locale: string, decimals = 0): string {
 export function formatCell(value: CellValue, column: ColumnMeta, locale: string): string {
   if (value === null) return "";
   if (typeof value === "number") {
+    // TECH-320 (wie ONPAGE-171): die Dateigröße in KB mit einer Nachkommastelle, im Export in Byte.
+    if (column.key === "Social Image Size") return `${number(value / 1024, locale, 1)} KB`;
     const decimals = column.kind.kind === "float" ? column.kind.decimals : column.kind.kind === "seconds3" ? 3 : 0;
     return number(value, locale, decimals) + (column.key === "Percent" || column.key.includes("%") ? " %" : "");
   }
