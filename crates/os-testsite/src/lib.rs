@@ -83,8 +83,8 @@
 //! path_and_query, headers, tls, sni, sent_bytes`), dazu [`TestSite::count`], [`TestSite::max_concurrency`] und
 //! [`TestSite::connections`]. Das detaillierte Log ist bei Dateiszenarien immer an, bei
 //! synthetischen Sites nur mit [`SiteOptions::log_requests`] (Last-Tests sollen nicht
-//! mitwachsen). Mit `log_requests` zählt der Server zusätzlich Requests je Pfad
-//! ([`TestSite::request_counts`], als JSON unter [`synthetic::REQUEST_LOG_PATH`]).
+//! mitwachsen). [`TestSite::total_requests`] zählt immer. Requests je Pfad ([`TestSite::request_counts`]) gibt es,
+//! wenn das detaillierte Log läuft; mit `log_requests` auch als JSON unter [`synthetic::REQUEST_LOG_PATH`].
 //!
 //! * `sni` ist der Servername aus dem TLS-ClientHello der Verbindung (`None` bei Klartext und bei
 //!   TLS ohne SNI, etwa per IP-Adresse).
@@ -663,24 +663,36 @@ impl TestSite {
         self.state.synthetic.as_ref()
     }
 
-    /// Requests je Pfad (leer, wenn das Logging nicht aktiviert wurde).
+    /// Requests je Pfad (ohne Query, über alle Hosts) seit Start bzw. Zurücksetzen.
+    ///
+    /// # Panics
+    /// Bei einer synthetischen Site ohne [`SiteOptions::log_requests`]: Dort gibt es keine Pfade, und eine leere Liste
+    /// sähe aus wie „nichts abgerufen“.
     pub fn request_counts(&self) -> BTreeMap<String, u64> {
-        self.state
-            .counts
-            .as_ref()
-            .map(|m| lock(m).iter().map(|(k, v)| (k.clone(), *v)).collect())
-            .unwrap_or_default()
+        if let Some(m) = &self.state.counts {
+            return lock(m).iter().map(|(k, v)| (k.clone(), *v)).collect();
+        }
+        assert!(
+            self.state.detailed_log,
+            "Requests je Pfad brauchen bei synthetischen Sites SiteOptions::log_requests"
+        );
+        let mut counts = BTreeMap::new();
+        for r in self.requests() {
+            *counts.entry(r.path().to_string()).or_insert(0) += 1;
+        }
+        counts
     }
 
-    /// Gesamtzahl geloggter Requests.
+    /// Gesamtzahl der Requests seit Start bzw. Zurücksetzen. Zählt auch ohne [`SiteOptions::log_requests`].
     pub fn total_requests(&self) -> u64 {
-        self.state
-            .counts
-            .as_ref()
-            .map_or(0, |m| lock(m).values().sum())
+        self.connection_stats().iter().map(|c| c.requests).sum()
     }
 
-    /// Pfade, die mehr als einmal abgerufen wurden (Duplikat-Abrufe), mit Anzahl.
+    /// Pfade, die mehr als einmal abgerufen wurden (Duplikat-Abrufe), mit Anzahl; gleiche Pfade verschiedener Hosts
+    /// zählen zusammen.
+    ///
+    /// # Panics
+    /// Wie [`TestSite::request_counts`].
     pub fn duplicate_requests(&self) -> Vec<(String, u64)> {
         self.request_counts()
             .into_iter()

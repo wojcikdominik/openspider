@@ -408,8 +408,10 @@ pub async fn open(
     app.read_pool().unregister(&temporary);
     let (summary, cfg, state) = result?;
     let key = CrawlKey(summary.crawl_id.clone());
-    let existing = app.sessions().all().into_iter().find(|s| s.key == key);
     super::close(app, &ctx.window, false);
+    // Look only after closing: a copied file has the same crawl ID. The session this window just closed has lost its readers
+    // and points to the other file, so it must not be put back (CRAWL-127).
+    let existing = app.sessions().all().into_iter().find(|s| s.key == key);
     if let Some(s) = existing {
         app.sessions().set_current(ctx.window, s);
     } else {
