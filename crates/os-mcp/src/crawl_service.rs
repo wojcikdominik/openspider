@@ -7,7 +7,7 @@ use os_analyze::analysis::{run_after_crawl, CancelToken};
 use os_engine::control::{Accepted, Listener};
 use os_engine::{CrawlHandle, CrawlRequest, CrawlSource, EngineDeps};
 use os_fetch::FetchConfig;
-use os_model::{Clock, CrawlConfig, CrawlId, IdSource, RandomIds, SystemClock};
+use os_model::{CrawlConfig, CrawlId, IdSource, RandomIds};
 use os_store::control::Request;
 use os_store::{registry, StorageProfile};
 use serde_json::{json, Value};
@@ -75,7 +75,7 @@ impl CrawlService {
         crate::render_guard::check_browser(cfg).map_err(invalid)
     }
 
-    fn deps(&self, id: Option<CrawlId>) -> EngineDeps {
+    fn deps(&self, ctx: &ToolContext, id: Option<CrawlId>) -> EngineDeps {
         struct Fixed(CrawlId);
         impl IdSource for Fixed {
             fn new_crawl_id(&self, _: os_model::Timestamp) -> CrawlId {
@@ -83,7 +83,7 @@ impl CrawlService {
             }
         }
         EngineDeps {
-            clock: Arc::new(SystemClock),
+            clock: ctx.clock.clone(),
             ids: id.map_or_else(
                 || Arc::new(RandomIds) as Arc<dyn IdSource>,
                 |id| Arc::new(Fixed(id)),
@@ -98,7 +98,7 @@ impl CrawlService {
             ai_queue: os_ai::run::standalone_queue(
                 &os_store::paths::app_paths().settings,
                 "mcp-stdio",
-                Arc::new(SystemClock),
+                ctx.clock.clone(),
             ),
             on_finished: Some(Arc::new(|summary| {
                 if summary.lighthouse_headers_withheld {
@@ -117,9 +117,9 @@ impl CrawlService {
         source: CrawlSource,
         cfg: CrawlConfig,
     ) -> Result<Value, ToolError> {
-        let id = RandomIds.new_crawl_id(SystemClock.now());
+        let id = RandomIds.new_crawl_id(ctx.clock.now());
         std::fs::create_dir_all(&ctx.crawl_dir).map_err(invalid)?;
-        let deps = self.deps(Some(id));
+        let deps = self.deps(ctx, Some(id));
         Self::check_browser(&cfg)?;
         let fetch_cfg = FetchConfig::from_crawl_config(&cfg, &*deps.secrets, deps.clock.clone())
             .map_err(invalid)?;
@@ -164,6 +164,7 @@ impl CrawlService {
             crawls: Arc::default(),
             ..ctx.clone()
         };
+        let clock = ctx.clock.clone();
         let runtime = tokio::runtime::Handle::current();
         let on_request = move |accepted: Accepted| {
             let (service, ctx, runtime) = (service.clone(), ctx.clone(), runtime.clone());
@@ -184,7 +185,7 @@ impl CrawlService {
                 })),
             }
         };
-        match Listener::start(path, id, Arc::new(SystemClock), on_request) {
+        match Listener::start(path, id, clock, on_request) {
             Ok(listener) => {
                 let mut listeners = self.listeners.lock().unwrap_or_else(|p| p.into_inner());
                 listeners.retain(|_, l| !l.is_finished());
@@ -314,13 +315,16 @@ impl CrawlService {
     /// Fehler für einen Crawl ohne laufende Engine dieses Prozesses, nach dem Zustand seiner Datei.
     fn not_live(ctx: &ToolContext, id: &str, verb: &str) -> Result<ToolError, ToolError> {
         let crawl = super::tools::common::open_crawl(ctx, &json!({"crawl_id":id}))?;
-        let state = crawl.file.effective_state(&SystemClock).map_err(invalid)?;
+        let state = crawl
+            .file
+            .effective_state(ctx.clock.as_ref())
+            .map_err(invalid)?;
         // 08 AI-020 [M4] (Wirkung b): ein anderer Prozess führt den Crawl als aktiver Besitzer (z. B. KI-Lauf auf einem
         // pausierten oder abgeschlossenen Crawl) – derselbe Fehler wie bei einem dort laufenden Crawl, ohne `busy`.
         let foreign = state == os_model::CrawlState::Running
             || crawl
                 .file
-                .occupancy(&SystemClock)
+                .occupancy(ctx.clock.as_ref())
                 .map_err(invalid)?
                 .foreign_active_owner(std::process::id());
         Ok(match state {
@@ -383,11 +387,14 @@ impl CrawlService {
         // Ein Stopp leert die Besitzerangaben, die der KI-Lauf dieses Prozesses gerade hält.
         self.unreserved(id)?;
         let crawl = super::tools::common::open_crawl(ctx, &json!({"crawl_id":id}))?;
-        let state = crawl.file.effective_state(&SystemClock).map_err(invalid)?;
+        let state = crawl
+            .file
+            .effective_state(ctx.clock.as_ref())
+            .map_err(invalid)?;
         // 08 AI-020 [M4] (Wirkung b): fremder aktiver Besitzer wie ein fremd laufender Crawl (Fehler ohne `busy`).
         let foreign = crawl
             .file
-            .occupancy(&SystemClock)
+            .occupancy(ctx.clock.as_ref())
             .map_err(invalid)?
             .foreign_active_owner(std::process::id());
         if foreign
@@ -401,7 +408,7 @@ impl CrawlService {
         let path = crawl.file.path().to_path_buf();
         drop(crawl);
         // Die Crawl-Analyse startet wie nach einem regulären Ende (UI-003, CRAWL-141), ohne die Antwort aufzuhalten.
-        let mut deps = self.deps(None);
+        let mut deps = self.deps(ctx, None);
         deps.on_finished = Some(Arc::new(|summary| {
             let file = summary.file.clone();
             std::thread::spawn(move || {
@@ -445,7 +452,7 @@ impl CrawlService {
             return Err(busy_text(id, "still saving its final state"));
         }
         let _resuming = self.reserve(id, "being resumed")?;
-        let deps = self.deps(None);
+        let deps = self.deps(ctx, None);
         Self::check_browser(&crawl.cfg)?;
         let fetch_cfg =
             FetchConfig::from_crawl_config(&crawl.cfg, &*deps.secrets, deps.clock.clone())

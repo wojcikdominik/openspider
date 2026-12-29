@@ -333,9 +333,7 @@ pub(crate) fn live_state(
         // einen Endzustand meldet er erst, wenn er dauerhaft ist (CRAWL-130).
         None => match ctx.crawls.state(id) {
             Some(live) => live,
-            None => file
-                .effective_state(&os_model::SystemClock)
-                .map_err(internal)?,
+            None => file.effective_state(ctx.clock.as_ref()).map_err(internal)?,
         },
     })
 }
