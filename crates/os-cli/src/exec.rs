@@ -156,7 +156,7 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
     let crawled = match (&plan.source, plan.resume) {
         (Source::Load { path }, false) => open_only(path, rep)?,
         _ => {
-            let result = crawl_phase(plan, rep, signals).await?;
+            let result = Box::pin(crawl_phase(plan, rep, signals)).await?;
             match result {
                 CrawlEnd::Done(c) => c,
                 CrawlEnd::Interrupted { id } => {
