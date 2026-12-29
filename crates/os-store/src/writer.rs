@@ -1652,6 +1652,11 @@ fn write_meta(tx: &rusqlite::Connection, batch: &WriteBatch, seq: i64) -> Result
         for (key, value) in &batch.meta {
             stmt.execute([key, value])?;
         }
+        // OUT-286: Mit dem Besitz endet auch die Annahme von Anforderungen; danach ändert niemand mehr die Datei.
+        let owner = batch.meta.iter().rev().find(|(key, _)| key == "owner_pid");
+        if owner.is_some_and(|(_, pid)| pid.is_empty()) {
+            crate::control::withdraw(tx)?;
+        }
         // CRAWL-154: Ende oder Pause bilden die Abweisungszähler aus dem Stand dieser Transaktion (Warteschlange, Seiten
         // und Flags des Batches sind schon geschrieben); der Beginn eines Laufs entfernt sie.
         if let Some((_, state)) = batch.meta.iter().rev().find(|(key, _)| key == "state") {

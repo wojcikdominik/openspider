@@ -727,7 +727,7 @@ async fn crawl_phase(
         {
             break summary;
         }
-        rep.paused(true);
+        rep.paused(clock.monotonic());
         rep.info(format!(
             "Pausiert (ID {id}) – der Prozess wartet auf „Fortsetzen“"
         ));
@@ -743,7 +743,7 @@ async fn crawl_phase(
             )
             .await
         };
-        rep.paused(false);
+        rep.unpaused(clock.monotonic());
         let message = match end {
             PauseEnd::Resume => {
                 rep.info(format!("Fortgesetzt (ID {id})"));

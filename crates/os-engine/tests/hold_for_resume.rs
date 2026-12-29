@@ -43,10 +43,13 @@ async fn a_held_crawl_keeps_its_owner_until_the_listener_ends() {
     let handle = resume(cfg, &path, deps()).await;
     assert_eq!(run_to_end(handle).await.state, CrawlState::Completed);
     assert!(!waits(&path, &id).unwrap());
-    drop(listener);
+    // Mit dem gemeldeten Ende steht die Datei fest; die Annahme schreibt danach nichts mehr.
     let owner = open_ro(&path).get_meta("owner_pid").unwrap();
     assert_eq!(owner.as_deref().unwrap_or(""), "");
     assert_eq!(reported(), None);
+    let ended = std::fs::read(&path).unwrap();
+    drop(listener);
+    assert_eq!(std::fs::read(&path).unwrap(), ended);
 }
 
 // spec: OUT-286

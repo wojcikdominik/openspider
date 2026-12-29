@@ -251,7 +251,7 @@ impl Inbox {
         }
         self.owned = true;
         let waiting = owner.waiting();
-        if !waiting && owner.state != CrawlState::Running.as_str() {
+        if !owner.accepts() {
             // Ein KI-Lauf nach dem Ende des Crawls hat keinen Steuerkanal.
             return Ok(Tick::Idle);
         }
@@ -295,10 +295,11 @@ impl Inbox {
         Ok(Tick::Request(order.request))
     }
 
-    /// Schreibt, solange dieser Prozess Besitzer ist.
+    /// Schreibt, solange dieser Prozess Besitzer ist und der Crawl läuft oder auf das Fortsetzen wartet.
     fn write(&self, conn: &Connection, values: &[(&str, &str)]) -> Result<bool, StoreError> {
         let tx = immediate(conn)?;
-        if !is_own_pid(Owner::read(&tx)?.pid.as_deref(), self.own_pid) {
+        let owner = Owner::read(&tx)?;
+        if !is_own_pid(owner.pid.as_deref(), self.own_pid) || !owner.accepts() {
             return Ok(false);
         }
         for (key, value) in values {
@@ -314,8 +315,9 @@ impl Inbox {
         Ok(owner.waiting() && is_own_pid(owner.pid.as_deref(), self.own_pid))
     }
 
-    /// Ende der Annahme: Ein wartender Crawl wird zu einem gewöhnlichen pausierten, `control` wird zurückgenommen und
-    /// eine liegen gebliebene Anforderung gelöscht. Einen fremden Besitzer lässt es unberührt.
+    /// Ende der Annahme: Ein wartender Crawl wird zu einem gewöhnlichen pausierten, und eine liegen gebliebene
+    /// Anforderung wird gelöscht. Hat die Engine den Besitz schon abgegeben, bleibt die Crawl-Datei unverändert
+    /// (`control` nimmt dann ihr letzter Batch zurück); einen fremden Besitzer lässt es unberührt.
     pub fn close(&mut self, conn: &Connection, now: Timestamp) -> Result<(), StoreError> {
         let tx = immediate(conn)?;
         let owner = Owner::read(&tx)?;
@@ -325,7 +327,9 @@ impl Inbox {
                 set_meta(&tx, "heartbeat_at", &now.to_db())?;
                 set_meta(&tx, "owner_pid", "")?;
             }
-            withdraw(&tx)?;
+            if own && owner.accepts() {
+                withdraw(&tx)?;
+            }
             let _ = std::fs::remove_file(&self.path);
         }
         tx.commit()?;
@@ -370,6 +374,11 @@ impl Owner {
             }
         }
         Ok(owner)
+    }
+
+    /// Läuft oder wartet auf das Fortsetzen.
+    fn accepts(&self) -> bool {
+        self.state == CrawlState::Running.as_str() || self.waiting()
     }
 
     fn waiting(&self) -> bool {
