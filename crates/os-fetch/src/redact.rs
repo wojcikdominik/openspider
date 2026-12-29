@@ -4,8 +4,7 @@
 //! Funktionen: Header-Werte ([`header_value`]), einzelne URLs ([`url`]) und Freitext mit
 //! eingebetteten URLs ([`text`]). Der Platzhalter ist überall `<redacted>`.
 
-/// Platzhalter für geschwärzte Werte.
-pub const REDACTED: &str = "<redacted>";
+pub use os_url::redact::{url, REDACTED};
 
 /// Header, deren Wert nie im Klartext gespeichert oder protokolliert wird (Namen klein).
 const SENSITIVE_HEADERS: &[&str] = &[
@@ -18,16 +17,6 @@ const SENSITIVE_HEADERS: &[&str] = &[
     "api-key",
     "x-auth-token",
     "x-access-token",
-];
-
-/// Query-Parameter, deren Wert geschwärzt wird (Namen klein).
-const SENSITIVE_PARAMS: &[&str] = &[
-    "key",
-    "api_key",
-    "token",
-    "access_token",
-    "password",
-    "secret",
 ];
 
 /// Ob der Header-Name einen geheimen Wert trägt.
@@ -46,114 +35,56 @@ pub fn header_value(name: &str, value: &str) -> String {
     }
 }
 
-/// URL ohne Zugangsdaten und geheime Query-Parameter: `https://user:pass@host/?token=x`
-/// wird zu `https://<redacted>@host/?token=<redacted>`.
-///
-/// Arbeitet rein textuell, damit auch nicht parsebare Adressen (Fehlerfälle) geschützt sind.
-pub fn url(u: &str) -> String {
-    let (before_fragment, fragment) = match u.find('#') {
-        Some(i) => (&u[..i], Some(&u[i..])),
-        None => (u, None),
-    };
-    let (before_query, query) = match before_fragment.find('?') {
-        Some(i) => (&before_fragment[..i], Some(&before_fragment[i + 1..])),
-        None => (before_fragment, None),
-    };
-    let mut out = redact_userinfo(before_query);
-    if let Some(q) = query {
-        out.push('?');
-        out.push_str(&redact_query(q));
-    }
-    if let Some(f) = fragment {
-        out.push_str(f);
-    }
-    out
-}
-
-/// Freitext (z. B. Fehlermeldung): jede eingebettete `http(s)://`-Adresse wird mit [`url`] bereinigt.
+/// Freitext (z. B. Fehlermeldung): jede eingebettete Adresse wird mit [`url`] bereinigt, auch mit anderem Schema
+/// (`ftp://…`), ohne Schema (`//…`) oder mit Backslashes.
 pub fn text(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
-    loop {
-        let next = find_scheme(rest);
-        let Some(start) = next else {
-            out.push_str(rest);
-            break;
-        };
+    while let Some(start) = find_address(rest) {
         out.push_str(&rest[..start]);
         let tail = &rest[start..];
-        let end = tail
-            .find(|c: char| c.is_whitespace() || matches!(c, ')' | '"' | '\'' | '<' | '>' | ','))
-            .unwrap_or(tail.len());
+        let end = tail.find(ends_address).unwrap_or(tail.len());
         out.push_str(&url(&tail[..end]));
         rest = &tail[end..];
     }
+    out.push_str(rest);
     out
 }
 
-fn find_scheme(s: &str) -> Option<usize> {
-    let lower = s.to_ascii_lowercase();
-    match (lower.find("http://"), lower.find("https://")) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    }
+fn ends_address(c: char) -> bool {
+    c.is_whitespace() || matches!(c, ')' | '"' | '\'' | '<' | '>' | ',')
 }
 
-/// Ersetzt `user:pass@` im Autoritätsteil durch `<redacted>@`.
-fn redact_userinfo(base: &str) -> String {
-    let Some(scheme_end) = base.find("://") else {
-        return base.to_string();
-    };
-    let auth_start = scheme_end + 3;
-    let auth_end = base[auth_start..]
-        .find('/')
-        .map_or(base.len(), |i| auth_start + i);
-    let authority = &base[auth_start..auth_end];
-    match authority.rfind('@') {
-        Some(at) => format!(
-            "{}{}{}{}",
-            &base[..auth_start],
-            REDACTED,
-            &authority[at..],
-            &base[auth_end..]
-        ),
-        None => base.to_string(),
-    }
-}
-
-fn redact_query(q: &str) -> String {
-    q.split('&')
-        .map(|pair| match pair.split_once('=') {
-            Some((name, _)) if is_sensitive_param(name) => format!("{name}={REDACTED}"),
-            _ => pair.to_string(),
-        })
-        .collect::<Vec<_>>()
-        .join("&")
-}
-
-fn is_sensitive_param(name: &str) -> bool {
-    let decoded = percent_decode_lossy(name).to_ascii_lowercase();
-    SENSITIVE_PARAMS.contains(&decoded.as_str())
-}
-
-/// Minimale Prozent-Dekodierung nur für den Vergleich von Parameternamen.
-fn percent_decode_lossy(s: &str) -> String {
+/// Anfang der nächsten Adresse: `schema://`, `http(s):` mit beliebig vielen Schrägstrichen oder zwei Schrägstriche am
+/// Wortanfang.
+fn find_address(s: &str) -> Option<usize> {
     let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok();
-            if let Some(v) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
-                out.push(v);
-                i += 3;
-                continue;
+    let slash = |i: usize| matches!(bytes.get(i), Some(b'/' | b'\\'));
+    let in_scheme = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.');
+    for (i, b) in bytes.iter().enumerate() {
+        if *b == b':' {
+            let len = bytes[..i]
+                .iter()
+                .rev()
+                .take_while(|b| in_scheme(**b))
+                .count();
+            let name = &s[i - len..i];
+            let http = name.eq_ignore_ascii_case("http") || name.eq_ignore_ascii_case("https");
+            let follows = s[i + 1..].chars().next().is_some_and(|c| !ends_address(c));
+            if len > 0 && (slash(i + 1) && slash(i + 2) || http && follows) {
+                return Some(i - len);
+            }
+        } else if slash(i) && slash(i + 1) {
+            let word_start = s[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| ends_address(c) || matches!(c, '(' | '=' | '`' | '„' | '['));
+            if word_start {
+                return Some(i);
             }
         }
-        out.push(bytes[i]);
-        i += 1;
     }
-    String::from_utf8_lossy(&out).into_owned()
+    None
 }
 
 #[cfg(test)]
@@ -213,6 +144,38 @@ mod tests {
         assert!(t.contains("https://<redacted>@h.test/x?token=<redacted>"));
         assert!(t.ends_with("): connection refused"));
         assert_eq!(text("nichts zu tun"), "nichts zu tun");
+    }
+
+    // spec: OUT-243
+    // spec: CRAWL-148
+    #[test]
+    fn text_finds_addresses_without_scheme_and_with_other_schemes() {
+        for (input, want) in [
+            (
+                "Eintrag: //u:p@h.test/k.xml, weiter",
+                "Eintrag: //<redacted>@h.test/k.xml, weiter",
+            ),
+            (
+                r"Eintrag: \\u:p@h.test\k.xml",
+                r"Eintrag: \\<redacted>@h.test\k.xml",
+            ),
+            ("(ftp://u:p@h.test/k)", "(ftp://<redacted>@h.test/k)"),
+            ("url=http:/u:p@h.test/k", "url=http:/<redacted>@h.test/k"),
+            (
+                "„//u:p@h.test“ und https://a:b@c.test/",
+                "„//<redacted>@h.test“ und https://<redacted>@c.test/",
+            ),
+        ] {
+            assert_eq!(text(input), want);
+        }
+        for same in [
+            "http: Fehler bei a@b.test",
+            "Verhältnis 3://, dann // Rest",
+            "https://h.test/a@b und ä//ö",
+            "2026-12-29T00:00:00Z WARN os_engine::crawl: fertig",
+        ] {
+            assert_eq!(text(same), same);
+        }
     }
 
     // spec: OUT-243

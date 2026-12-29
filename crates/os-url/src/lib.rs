@@ -6,6 +6,7 @@ pub mod compare;
 pub mod metrics;
 pub mod normalize;
 pub mod pattern;
+pub mod redact;
 pub mod rewrite;
 pub mod rules;
 pub mod scope;
