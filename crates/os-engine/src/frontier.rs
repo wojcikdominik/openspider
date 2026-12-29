@@ -493,6 +493,19 @@ impl Core {
         self.seen.get(encoded)
     }
 
+    /// Weist schon Include/Exclude, der Sitzungsschutz oder eine URL-Grenze das Ziel ab? Dann nennt ein Link dorthin keine
+    /// Positionsregel (INTEG-085). Nach [`discover`](Self::discover) fragen: Das Ergebnis der Include-/Exclude-Regeln steht
+    /// dann am Ziel und wird nicht noch einmal berechnet.
+    pub(crate) fn rejects_target(&self, norm: &NormUrl) -> bool {
+        self.lookup(&norm.encoded)
+            .is_some_and(|known| known.flags & F_RULE_BLOCKED != 0)
+            || self
+                .session_guard
+                .as_ref()
+                .is_some_and(|g| g.blocks(&norm.encoded))
+            || url_limit_counter(&self.limits, norm).is_some()
+    }
+
     /// Nimmt die nächste URL und reserviert den Abruf.
     pub fn try_pop(&mut self) -> Pop {
         if self.frontier.is_empty() {
@@ -1202,7 +1215,10 @@ pub(crate) fn restore_follow_chains(
 }
 
 /// Ein eindeutiger Überspringzähler je URL; Länge wird nach Umschreibung/Normalisierung geprüft.
-fn url_limit_counter(limits: &os_model::LimitsConfig, norm: &NormUrl) -> Option<&'static str> {
+pub(crate) fn url_limit_counter(
+    limits: &os_model::LimitsConfig,
+    norm: &NormUrl,
+) -> Option<&'static str> {
     let query_count = norm
         .url
         .query()

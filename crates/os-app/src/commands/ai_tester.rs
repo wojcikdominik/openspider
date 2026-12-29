@@ -243,7 +243,7 @@ fn url_items(
         let item = found
             .iter()
             .find(|i| i.data.url == *url)
-            .ok_or_else(|| invalid("err-ai-tester-url").with_detail(url.clone()))?;
+            .ok_or_else(|| invalid("err-ai-tester-url").with_detail(os_fetch::redact::url(url)))?;
         items.push(item.clone());
     }
     Ok((items, images))

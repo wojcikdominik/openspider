@@ -7,12 +7,13 @@
 mod common;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use common::*;
 use os_app::dto::OpState;
 use os_app::App;
-use os_engine::testing::crawl_fixture_from;
-use os_model::{CancelToken, CrawlConfig, LinkPositionExclude, LinkPositionScope};
+use os_engine::testing::{crawl_fixture_with, test_deps};
+use os_model::{CancelToken, CrawlConfig, LinkPositionExclude, LinkPositionScope, RandomIds};
 use os_testsite::TestSite;
 use serde_json::{json, Value};
 
@@ -37,9 +38,12 @@ fn config(rules: Vec<LinkPositionExclude>) -> CrawlConfig {
     c
 }
 
-/// Crawlt den Shop und legt die fertige Datei ab.
+/// Crawlt den Shop und legt die fertige Datei ab. Jede Datei bekommt wie im Betrieb ihre eigene Crawl-Kennung; mit `test_deps` allein
+/// hätten alle dieselbe.
 async fn stored(dir: &Path, name: &str, cfg: CrawlConfig) -> PathBuf {
-    let fx = crawl_fixture_from(SHOP, START, cfg).await;
+    let mut deps = test_deps();
+    deps.ids = Arc::new(RandomIds);
+    let fx = crawl_fixture_with(SHOP, START, cfg, deps).await;
     os_analyze::analysis::run_after_crawl(fx.file.path(), &CancelToken::new()).unwrap();
     let path = dir.join(name);
     fx.file.save_as(&path).unwrap();
@@ -161,7 +165,7 @@ async fn link_views_filter_and_name_the_rule() {
     let app = app(home.path());
     open(&app, &path).await;
     let start = url_id(&app, START).await;
-    let columns = ["Destination", RULE, "Follow"];
+    let columns = ["To", RULE, "Follow"];
     let (all, rows) = view(&app, "outlinks", start, "All", &columns).await;
     let (hits, filtered) = view(&app, "outlinks", start, "PositionRule", &columns).await;
     assert_eq!(hits, 4, "{filtered:?}");

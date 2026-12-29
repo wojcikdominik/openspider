@@ -83,16 +83,18 @@ fn owned(state: &'static str, heartbeat: &'static str) -> Vec<(&'static str, &'s
 
 fn fixture() -> Fixture {
     let env = Env::new();
+    std::fs::create_dir_all(env.crawls_dir()).unwrap();
+    // Projekte zuerst: Namen, die schon an einem Crawl stehen, nimmt die Verwaltung selbst als Projekt auf.
+    let mut m = manager(&env);
+    m.create_project("p-voll", "Voll").unwrap();
+    m.create_project("p-leer", "Leer").unwrap();
+    m.create_project("p-gesperrt", "Gesperrt").unwrap();
     let a = create(&env, 1, "Erster", "Voll", &[]);
     let b = create(&env, 2, "Zweiter", "Voll", &[]);
     let locked = create(&env, 3, "Archiv", "", &[]);
     let running = create(&env, 4, "Läuft", "", &owned("Running", FUTURE));
     let waiting = create(&env, 5, "Wartet", "", &owned("Paused", FUTURE));
     let guarded = create(&env, 6, "Behütet", "Gesperrt", &[]);
-    let mut m = manager(&env);
-    m.create_project("p-voll", "Voll").unwrap();
-    m.create_project("p-leer", "Leer").unwrap();
-    m.create_project("p-gesperrt", "Gesperrt").unwrap();
     m.lock_project("p-gesperrt", true).unwrap();
     m.lock(&locked.parse::<CrawlId>().unwrap(), true, SystemClock.now())
         .unwrap();
