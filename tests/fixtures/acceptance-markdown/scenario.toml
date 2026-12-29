@@ -1,0 +1,34 @@
+# Eigene Seiten der unabhängigen Abnahme von OUT-289 (Seiten als Markdown). Start: http://md-abnahme.test/
+# Intern, HTML, Status 200: /, /artikel.html, /titel.html, /noindex.html, /liste. Nicht in den Export gehören /fehlt (404),
+# /alt (301), /daten.txt, /bild.png, /erstellt (201) und http://extern.test/artikel.html (extern).
+
+[[route]]
+path = "/alt"
+status = 301
+location = "/artikel.html"
+
+[[route]]
+path = "/fehlt"
+status = 404
+content_type = "text/html; charset=utf-8"
+body = "<html><head><title>Fehlt</title></head><body><p>Nicht gefunden</p></body></html>"
+
+[[route]]
+path = "/erstellt"
+status = 201
+content_type = "text/html; charset=utf-8"
+body = "<html><head><title>Erstellt</title></head><body><p>Neu</p></body></html>"
+
+[[route]]
+path = "/daten.txt"
+content_type = "text/plain; charset=utf-8"
+body = "# kein HTML"
+
+[[route]]
+path = "/bild.png"
+png_size = 200
+
+[[route]]
+path = "/liste"
+content_type = "text/html; charset=iso-8859-1"
+body = "<html><head><title>Liste</title></head><body><nav>NAVI</nav><ul><li>eins</li><li>zwei</li></ul></body></html>"
