@@ -29,8 +29,29 @@ struct State {
     timer_anchor: Option<(Duration, tokio::time::Instant)>,
     /// Neustart nach einer Host-Pause (CRAWL-149): ein Abruf zur Zeit, bis der Mindestabstand wieder entfällt.
     restarting: bool,
-    /// Zeitpunkt und Eintrag der zuletzt beantworteten URL des Crawls (CRAWL-149); die robots.txt zählt nicht.
-    answered: Option<(Duration, Box<QueueItem>)>,
+    /// Bis zu [`ANSWERED_MAX`] verschiedene zuletzt beantwortete URLs des Crawls, die jüngste am Ende (CRAWL-149); die
+    /// robots.txt zählt nicht.
+    answered: Vec<Answered>,
+}
+/// Beantwortete URLs je Host, die für Prüfabrufe gemerkt werden (CRAWL-149).
+pub(crate) const ANSWERED_MAX: usize = 3;
+/// Das Nötige für einen erneuten Abruf; bei Tausenden externen Hosts zählt jedes Feld.
+struct Answered {
+    at: Duration,
+    id: os_model::UrlId,
+    url: Box<str>,
+    purpose: crate::frontier::Purpose,
+    session: u32,
+    priority: u8,
+}
+impl Answered {
+    fn item(&self) -> QueueItem {
+        QueueItem {
+            session: self.session,
+            priority: self.priority,
+            ..QueueItem::probe(self.id, self.url.clone(), self.purpose)
+        }
+    }
 }
 impl Default for State {
     fn default() -> Self {
@@ -51,11 +72,33 @@ impl Default for State {
             delay_cap_reported: false,
             timer_anchor: None,
             restarting: false,
-            answered: None,
+            answered: Vec::new(),
         }
     }
 }
 impl State {
+    /// Merkt die gerade beantwortete URL.
+    fn note_answer(&mut self, item: &QueueItem, now: Duration) {
+        if let Some(i) = self.answered.iter().position(|a| a.id == item.id) {
+            self.answered[i..].rotate_left(1);
+            if let Some(last) = self.answered.last_mut() {
+                last.at = now;
+            }
+            return;
+        }
+        if self.answered.len() == ANSWERED_MAX {
+            self.answered.remove(0);
+        }
+        self.answered.reserve_exact(1);
+        self.answered.push(Answered {
+            at: now,
+            id: item.id,
+            url: item.url.clone(),
+            purpose: item.purpose,
+            session: item.session,
+            priority: item.priority,
+        });
+    }
     // Review decision: an isolated 503 without Retry-After is handled by retry.
     // A burst needs two overload responses within BOTH 10 s and 20 responses.
     fn overload(&mut self, status: u16, retry: Option<Duration>, now: Duration) -> bool {
@@ -216,28 +259,30 @@ impl HostPacer {
         for (key, pace) in hosts.iter() {
             let s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
             if pace.name == host || key == host {
-                if s.answered.is_some() {
+                if !s.answered.is_empty() {
                     return false;
                 }
             } else {
-                others_answer |= s.answered.as_ref().is_some_and(|(at, _)| *at > since);
+                others_answer |= s.answered.last().is_some_and(|a| a.at > since);
             }
         }
         others_answer
     }
-    /// CRAWL-149: Eintrag der URL, die `host` in diesem Lauf zuletzt beantwortet hat.
-    pub(crate) fn last_answered(&self, host: &str) -> Option<QueueItem> {
+    /// CRAWL-149: Einträge der URLs, die `host` in diesem Lauf zuletzt beantwortet hat, die jüngste zuerst.
+    pub(crate) fn last_answered(&self, host: &str) -> Vec<QueueItem> {
         let hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
         let of_host = hosts
             .iter()
             .filter(|(key, pace)| pace.name == host || *key == host);
-        of_host
-            .filter_map(|(_, pace)| {
-                let s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
-                s.answered.clone()
-            })
-            .max_by_key(|(at, _)| *at)
-            .map(|(_, item)| *item)
+        // http und https führen getrennte Zustände.
+        let mut all = Vec::new();
+        for (_, pace) in of_host {
+            let s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
+            all.extend(s.answered.iter().map(|a| (a.at, a.item())));
+        }
+        all.sort_by_key(|(at, item)| std::cmp::Reverse((*at, item.id.0)));
+        all.truncate(ANSWERED_MAX);
+        all.into_iter().map(|(_, item)| item).collect()
     }
     pub fn new(cap: Option<u32>) -> Self {
         Self {
@@ -392,13 +437,8 @@ impl HostPacer {
         let mut s = host.state.lock().unwrap_or_else(|p| p.into_inner());
         let now = s.now(clock);
         if crate::host_pause::unanswered(result).is_none() {
-            match (&mut s.answered, item) {
-                (Some((at, last)), Some(item)) => {
-                    *at = now;
-                    **last = item.clone();
-                }
-                (none, Some(item)) => *none = Some((now, Box::new(item.clone()))),
-                (_, None) => {}
+            if let Some(item) = item {
+                s.note_answer(item, now);
             }
         }
         let (status, elapsed, timeout, retry) = match &result.outcome {

@@ -14,7 +14,7 @@ use std::time::Duration;
 use os_engine::control::{waits, Listener};
 use os_engine::host_pause::HostAction;
 use os_engine::testing::{pace_clock, SimFetcher, SimPage, SimSite, TokioClock};
-use os_engine::{start_crawl, CrawlHandle, CrawlRequest, CrawlSource, CrawlSummary};
+use os_engine::{resume_crawl, start_crawl, CrawlHandle, CrawlRequest, CrawlSource, CrawlSummary};
 use os_fetch::{Fetch, FetchOutcome, FetchPurpose, FetchRequest, FetchResult};
 use os_model::{CrawlConfig, CrawlState, EndReason, NoResponseReason, Progress, Timestamp};
 use support::*;
@@ -63,6 +63,8 @@ struct Net {
 struct NetState {
     answers: usize,
     began: Option<Instant>,
+    /// Adressen, die inzwischen tot sind.
+    dead: BTreeSet<String>,
     /// Seitenabrufe: Host, URL, Zeit, beantwortet.
     log: Vec<(String, String, Duration, bool)>,
 }
@@ -91,6 +93,9 @@ impl Net {
         let mut state = self.state.lock().unwrap();
         // Einzelne tote Adressen eines sonst gesunden Hosts.
         let mut mode = req.url.path().starts_with("/tot-").then_some(Mode::Refuse);
+        if state.dead.contains(req.url.path()) {
+            mode = Some(Mode::Refuse);
+        }
         if let Some(o) = self.outage.as_ref().filter(|o| o.hosts.contains(&&*host)) {
             if state.answers >= o.after {
                 let began = *state.began.get_or_insert_with(Instant::now);
@@ -872,4 +877,89 @@ async fn a_probe_finds_the_living_urls_behind_dead_ones() {
     assert_eq!(of("/seite-26"), 1, "die lebende URL hinter den toten");
     let found = requests.iter().find(|r| r.0.contains("/seite-")).unwrap().1;
     assert!(found - at < Duration::from_secs(100), "{found:?}");
+}
+
+/// Pfade der Abrufe an [`HOST`] nach `at`, mit Abstand zu `at` in Sekunden.
+fn asked_after(net: &Net, at: Duration) -> Vec<(String, u64)> {
+    let requests = net.requests(HOST).into_iter().filter(|r| r.1 > at);
+    requests
+        .map(|(u, t, _)| {
+            let path = u.trim_start_matches("http://site.test").to_string();
+            (path, (t - at + Duration::from_millis(500)).as_secs())
+        })
+        .collect()
+}
+
+// Punkt 4: Der zweite Prüfabruf trifft eine beantwortete URL; keine Pause dauert bis zur Höchstdauer.
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn thirty_dead_untried_urls_do_not_give_up_a_healthy_host() {
+    let run = launch_at(without_retries(), None, "/tote-viele.html").await;
+    run.paused().await;
+    let at = run.net.now();
+    let (net, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+    let codes = codes(&file);
+    assert!(!codes.contains(&"host_abandoned".to_string()), "{codes:?}");
+    assert_eq!(dead_rows(&file), 30);
+    assert_eq!(result(&file).len(), 32);
+    let asked = asked_after(&net, at);
+    assert!(asked[0].0.starts_with("/tot-"), "{asked:?}");
+    assert_eq!(asked[1].0, "/blatt.html", "{asked:?}");
+    assert!((89..=92).contains(&asked[1].1), "{asked:?}");
+    let last = net.requests(HOST).last().unwrap().1;
+    assert!(last < Duration::from_secs(12 * 60), "{last:?} {codes:?}");
+}
+
+// Punkt 5: Ist die zuletzt beantwortete URL inzwischen tot, ist beim nächsten Mal die davor an der Reihe.
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn a_dead_answered_url_gives_way_to_the_next_one() {
+    let run = launch_at(without_retries(), None, "/tote-viele.html").await;
+    run.paused().await;
+    let at = run.net.now();
+    let dead = "/blatt.html".to_string();
+    run.net.state.lock().unwrap().dead.insert(dead);
+    let (net, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+    assert!(!codes(&file).contains(&"host_abandoned".to_string()));
+    let asked = asked_after(&net, at);
+    assert!(asked[0].0.starts_with("/tot-") && asked[2].0.starts_with("/tot-"));
+    assert_eq!(asked[1].0, "/blatt.html", "{asked:?}");
+    assert_eq!(asked[3].0, "/tote-viele.html", "{asked:?}");
+    assert_eq!(dead_rows(&file), 30);
+    // Die gespeicherte Antwort der inzwischen toten Seite bleibt.
+    let kept = "SELECT status_code FROM urls WHERE url LIKE '%/blatt.html'";
+    assert_eq!(count(&file, kept), 200);
+}
+
+// Punkt 5: Nach dem Fortsetzen in einem neuen Prozess kennt nur die Crawl-Datei beantwortete URLs.
+// spec: CRAWL-149
+// spec: CRAWL-126
+#[tokio::test(start_paused = true)]
+async fn a_resumed_crawl_with_only_dead_urls_probes_an_answered_url_of_the_file() {
+    let run = launch_at(without_retries(), None, "/tote-am-ende.html").await;
+    run.paused().await;
+    run.handle.pause();
+    let (net, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.state, CrawlState::Paused);
+    let at = net.now();
+    let mut deps = deps();
+    deps.clock = TokioClock::new();
+    let handle = resume_crawl(Arc::clone(&net), file.clone(), None, deps)
+        .await
+        .unwrap();
+    pace_clock(&handle);
+    let summary = handle.wait().await.unwrap();
+    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+    assert_eq!(dead_rows(&file), 5);
+    let codes = codes(&file);
+    assert!(!codes.contains(&"host_abandoned".to_string()), "{codes:?}");
+    let asked = asked_after(&net, at);
+    let known: Vec<_> = asked.iter().filter(|a| !a.0.starts_with("/tot-")).collect();
+    assert_eq!(known.len(), 1, "{asked:?}");
+    assert_eq!(known[0].0, "/tote-am-ende.html");
+    // 60 s Erkennung, 30 s bis zum Prüfabruf, dann je 1 s Abstand.
+    assert!(asked.last().unwrap().1 < 115, "{asked:?}");
+    assert_eq!(result(&file).len(), 6);
 }

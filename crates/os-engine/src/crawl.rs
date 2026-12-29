@@ -1235,9 +1235,7 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
             .load(Ordering::SeqCst)
             .min(ctl.memory_threads.load(Ordering::SeqCst)) as usize;
         // CRAWL-149: Prüfabrufe und entschiedene Fehlschläge vor den regulären Abrufen, sonst fänden sie keinen Platz.
-        for item in crate::host_pause::step(&sh, target).start {
-            set.spawn(worker::process(Arc::clone(&sh), item));
-        }
+        start_host_step(&sh, &file, target, &mut set, &mut maint);
         loop {
             let popped = {
                 let mut core = sh.core.lock().unwrap_or_else(|p| p.into_inner());
@@ -1259,10 +1257,7 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
             }
         }
         // Erst jetzt sind die URLs pausierter Hosts zurückgestellt und offene Fehlschläge entscheidbar.
-        let hosts = crate::host_pause::step(&sh, target);
-        for item in hosts.start {
-            set.spawn(worker::process(Arc::clone(&sh), item));
-        }
+        let hosts_due = start_host_step(&sh, &file, target, &mut set, &mut maint);
         if !crate::heap(|| crate::host_pause::report(&sh, &writer)).await {
             sh.abort.store(true, Ordering::SeqCst);
             continue;
@@ -1292,7 +1287,7 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
             .lock_core()
             .next_due()
             .into_iter()
-            .chain(hosts.due)
+            .chain(hosts_due)
             .min()
             .map(|due| due.saturating_sub(clock.monotonic()));
         tokio::select! {
@@ -1768,6 +1763,26 @@ fn network_failure(reason: Option<&str>) -> Option<os_model::NoResponseReason> {
     is_network_failure(reason)
         .then(|| reason.and_then(|r| r.parse().ok()))
         .flatten()
+}
+
+/// Führt die fälligen Schritte der Host-Pause aus (CRAWL-149) und liefert die Zeit des nächsten. Eigene Funktion, damit ihre
+/// Zwischenwerte nicht in der Zukunft der Steuerschleife liegen.
+fn start_host_step<F: Fetch>(
+    sh: &Arc<Shared<F>>,
+    file: &Path,
+    target: usize,
+    set: &mut JoinSet<()>,
+    maint: &mut JoinSet<()>,
+) -> Option<Duration> {
+    let step = crate::host_pause::step(sh, target);
+    for item in step.start {
+        set.spawn(worker::process(Arc::clone(sh), item));
+    }
+    for lookup in step.lookups {
+        let (sh, file) = (Arc::clone(sh), file.to_path_buf());
+        maint.spawn(crate::host_pause::look_up(sh, file, lookup));
+    }
+    step.due
 }
 
 /// Ob die einzige abgerufene Seite die Start-URL ohne Antwort ist, weil sie oder ihre robots.txt am Netz scheiterte ([`start_failure`]).
