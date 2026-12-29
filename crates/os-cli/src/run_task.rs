@@ -717,6 +717,7 @@ pub async fn run_in(
         let began = clock.monotonic();
         tokio::spawn(async move {
             let mut last_beat = tokio::time::Instant::now();
+            let mut over_limit = false;
             loop {
                 tokio::time::sleep(poll).await;
                 if history.cancel_requested(&task_id, &run_id) {
@@ -726,7 +727,10 @@ pub async fn run_in(
                     // OUT-286: Zeit in der Pause zählt nicht mit; dafür gibt es die Pause-Höchstdauer.
                     let now = clock.monotonic();
                     let active = now.saturating_sub(began + rep.paused_time(now));
-                    if active >= limit && !timed_out.swap(true, Ordering::SeqCst) {
+                    // Erst der zweite Durchgang in Folge zählt: Springt die Uhr, während eine Pause angenommen wird, kennt der
+                    // erste ihren Beginn vielleicht noch nicht.
+                    let before = std::mem::replace(&mut over_limit, active >= limit);
+                    if before && over_limit && !timed_out.swap(true, Ordering::SeqCst) {
                         signals.request_stop();
                     }
                 }

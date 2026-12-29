@@ -7,10 +7,23 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
+use std::time::Duration;
 
-use os_model::{Clock, CrawlId};
+use os_model::{Clock, CrawlId, Timestamp};
 use os_store::control::{Inbox, Request, Tick, POLL_INTERVAL};
 use os_store::{CrawlFile, OpenMode, StoreError};
+
+/// Eine angenommene Anforderung. Die Zeitpunkte liegen vor der Quittung: Was die Uhr danach tut, etwa ein Sprung durch
+/// den Ruhezustand, gehört schon zur Pause.
+#[derive(Debug, Clone, Copy)]
+pub struct Accepted {
+    /// Was verlangt ist.
+    pub request: Request,
+    /// Zeitpunkt der Annahme.
+    pub at: Timestamp,
+    /// Derselbe Zeitpunkt auf der monotonen Uhr.
+    pub monotonic: Duration,
+}
 
 /// Nimmt Anforderungen an, bis der Prozess den Crawl abgibt oder der Wert fällt. Beim Fallen wird ein wartender Crawl zu
 /// einem gewöhnlichen pausierten.
@@ -27,7 +40,7 @@ impl Listener {
         path: &Path,
         id: CrawlId,
         clock: Arc<dyn Clock>,
-        on_request: impl Fn(Request) + Send + 'static,
+        on_request: impl Fn(Accepted) + Send + 'static,
     ) -> Result<Listener, StoreError> {
         let file = CrawlFile::open(path, OpenMode::ReadWrite)?;
         let mut inbox = Inbox::new(path, &id, std::process::id());
@@ -35,8 +48,13 @@ impl Listener {
         let stopped = Arc::clone(&stop);
         let run = move || {
             while !stopped.load(Ordering::SeqCst) {
-                match inbox.tick(file.conn(), clock.now()) {
-                    Ok(Tick::Request(request)) => on_request(request),
+                let (at, monotonic) = (clock.now(), clock.monotonic());
+                match inbox.tick(file.conn(), at) {
+                    Ok(Tick::Request(request)) => on_request(Accepted {
+                        request,
+                        at,
+                        monotonic,
+                    }),
                     Ok(Tick::Released) => break,
                     Ok(Tick::Idle) => {}
                     // Meist eine kurz belegte Datei; der nächste Durchgang versucht es wieder.

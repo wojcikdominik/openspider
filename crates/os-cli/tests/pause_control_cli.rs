@@ -696,6 +696,105 @@ async fn time_in_a_pause_does_not_count_towards_the_maximum_runtime() {
     }
 }
 
+/// Ein Rechner, der gleich nach der Quittung in den Ruhezustand geht: Die Uhr springt um Stunden, bevor der Crawl
+/// angehalten ist und der Lauf davon erfährt.
+// spec: OUT-286
+// spec: OUT-171
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_clock_jump_right_after_the_pause_neither_ends_the_run_nor_its_heartbeat() {
+    let site = site("out-basic-site").await;
+    let env = Env::new();
+    let out = env.work.path().join("task-out");
+    let mut t = task(&site.base_url(), &out);
+    t.execution.timeout_min = Some(60);
+    t.execution.max_pause_h = Some(5);
+    TaskStore::in_settings(env.home.path()).save(t).unwrap();
+    let clock = Arc::new(AheadClock::default());
+    let running = scheduled(
+        &env,
+        clock.clone(),
+        Arc::new(MemorySecretStore::new()),
+        "run-1",
+    );
+    until("Crawl nimmt Anforderungen an", || {
+        site.total_requests() >= 3
+            && env.crawl_files().len() == 1
+            && meta(&env.crawl_files()[0], "control").is_some()
+    })
+    .await;
+    let crawl = env.crawl_files().remove(0);
+    order_now(&crawl, "pause", "pause");
+    let asked = Instant::now();
+    while meta(&crawl, "control_ack").as_deref() != Some("pause") {
+        assert!(asked.elapsed() < PATIENCE, "nicht quittiert");
+        std::thread::yield_now();
+    }
+    clock.0.store(3 * 3_600_000, Ordering::SeqCst);
+    let jumped = clock.now().to_db();
+    until("Heartbeat nach dem Sprung", || {
+        meta(&crawl, "heartbeat_at").is_some_and(|at| at >= jumped)
+    })
+    .await;
+    // Mehrere Durchgänge der Laufzeitprüfung (alle 50 ms).
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!running.is_finished(), "der Zeitsprung beendet den Lauf");
+    assert_eq!(
+        meta(&crawl, "owner_pid"),
+        Some(std::process::id().to_string())
+    );
+    let valid = clock.now().plus(Duration::from_secs(10));
+    put_order(&crawl, "resume", "resume", valid);
+    until("Lauf beendet", || running.is_finished()).await;
+    let ended = running.join().unwrap();
+    assert_eq!(ended.exit.code(), 0, "{}", ended.summary);
+    assert_eq!(ended.record.unwrap().result, RunResult::Completed);
+    assert_eq!(state(&crawl), CrawlState::Completed);
+    assert_eq!(exports(&out).len(), 1);
+}
+
+/// Die Höchstdauer zählt ab der Annahme: Springt die Uhr gleich nach der Quittung darüber hinweg, endet der Lauf.
+// spec: OUT-286
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_maximum_pause_counts_from_the_acceptance_of_the_request() {
+    let site = site("out-basic-site").await;
+    let env = Env::new();
+    let out = env.work.path().join("task-out");
+    let mut t = task(&site.base_url(), &out);
+    t.execution.max_pause_h = Some(2);
+    TaskStore::in_settings(env.home.path()).save(t).unwrap();
+    let clock = Arc::new(AheadClock::default());
+    let running = scheduled(
+        &env,
+        clock.clone(),
+        Arc::new(MemorySecretStore::new()),
+        "run-1",
+    );
+    until("Crawl nimmt Anforderungen an", || {
+        site.total_requests() >= 3
+            && env.crawl_files().len() == 1
+            && meta(&env.crawl_files()[0], "control").is_some()
+    })
+    .await;
+    let crawl = env.crawl_files().remove(0);
+    order_now(&crawl, "pause", "pause");
+    let asked = Instant::now();
+    while meta(&crawl, "control_ack").as_deref() != Some("pause") {
+        assert!(asked.elapsed() < PATIENCE, "nicht quittiert");
+        std::thread::yield_now();
+    }
+    clock.0.store(2 * 3_600_000, Ordering::SeqCst);
+    until("Lauf endet", || running.is_finished()).await;
+    let ended = running.join().unwrap();
+    assert_eq!(ended.exit.code(), 130, "{}", ended.summary);
+    let record = ended.record.unwrap();
+    assert_eq!(
+        record.message.as_deref(),
+        Some("Pause-Höchstdauer erreicht")
+    );
+    assert_eq!(state(&crawl), CrawlState::Paused);
+    assert!(exports(&out).is_empty());
+}
+
 // spec: OUT-286
 #[test]
 fn the_maximum_pause_belongs_to_the_task_when_a_task_runs() {

@@ -37,7 +37,10 @@ pub struct Reporter {
 #[derive(Debug, Default)]
 struct RunState {
     crawl: Option<CrawlId>,
+    /// Beginn der laufenden Pause; ab da ruht die Laufzeit.
     paused_since: Option<Duration>,
+    /// Der Crawl ist angehalten und wartet auf das Fortsetzen.
+    waiting: bool,
     paused_total: Duration,
 }
 
@@ -203,23 +206,32 @@ impl Reporter {
         self.run_mut().crawl = Some(id);
     }
 
-    /// Der Crawl wartet ab `now` (monotone Uhr des Laufs) auf das Fortsetzen (OUT-286).
+    /// Eine Pause ist angefordert (OUT-286); ab `now` (monotone Uhr des Laufs) zählt die Laufzeit nicht weiter. Aufzurufen,
+    /// bevor die Engine anhält: „Paused“ steht in der Datei, bevor sie ihr Ende meldet, und ein Rechner, der dazwischen in
+    /// den Ruhezustand geht, stellt die Uhr um Stunden vor. `now` darf zurückliegen.
+    pub fn pausing(&self, now: Duration) {
+        self.run_mut().paused_since.get_or_insert(now);
+    }
+
+    /// Der Crawl ist angehalten und wartet auf das Fortsetzen.
     pub fn paused(&self, now: Duration) {
-        self.run_mut().paused_since = Some(now);
+        self.pausing(now);
+        self.run_mut().waiting = true;
         self.phase("paused");
     }
 
-    /// Das Warten endet zum Zeitpunkt `now`.
+    /// Die Pause endet zum Zeitpunkt `now`.
     pub fn unpaused(&self, now: Duration) {
         let mut run = self.run_mut();
         run.paused_total = run.paused_until(now);
         run.paused_since = None;
+        run.waiting = false;
     }
 
     /// Crawl dieses Laufs und ob er auf das Fortsetzen wartet.
     pub fn run_state(&self) -> (Option<CrawlId>, bool) {
         let run = self.run_mut();
-        (run.crawl, run.paused_since.is_some())
+        (run.crawl, run.waiting)
     }
 
     /// Zeit, die der Lauf bis `now` auf das Fortsetzen gewartet hat; sie zählt nicht zur Höchstlaufzeit (OUT-286).
@@ -304,6 +316,28 @@ fn progress_text(p: &Progress) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // spec: OUT-286
+    // spec: OUT-171
+    #[test]
+    fn a_clock_jump_while_the_crawl_is_being_halted_counts_as_pause() {
+        const HOUR: Duration = Duration::from_secs(3600);
+        let rep = Reporter::for_task(false);
+        rep.pausing(HOUR);
+        assert!(!rep.run_state().1, "noch hält die Engine an");
+        // Ruhezustand, bevor der Lauf vom Anhalten erfährt.
+        rep.paused(4 * HOUR);
+        assert!(rep.run_state().1);
+        assert_eq!(rep.paused_time(5 * HOUR), 4 * HOUR);
+        rep.unpaused(6 * HOUR);
+        assert_eq!(rep.paused_time(9 * HOUR), 5 * HOUR);
+        assert!(!rep.run_state().1);
+        // Eine zweite Pause kommt hinzu; ohne laufende Pause ändert `unpaused` nichts.
+        rep.unpaused(9 * HOUR);
+        rep.pausing(10 * HOUR);
+        rep.unpaused(11 * HOUR);
+        assert_eq!(rep.paused_time(20 * HOUR), 6 * HOUR);
+    }
 
     #[test]
     fn warnings_are_counted() {
