@@ -2234,10 +2234,16 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
     3. Antwortet ein Host vor Ablauf von `after_s`, werden seine Fehlschläge gespeichert, nicht wiederholt.
     4. Für „hat geantwortet“ zählen nur Abrufe von URLs des Crawls, nicht die robots.txt; ist sie nicht erreichbar, gilt CRAWL-100.
     5. „Letzter Fehlerstatus“ ist der der URL; hat sie keinen, gilt `Connection Error`.
-    6. „Zurückgestellte URLs“ sind alle wartenden URLs des Hosts.
+    6. „Zurückgestellte URLs“ im Ereignis und in der Anzeige sind die bis dahin zurückgestellten URLs des Hosts; die Zahl kann während der Pause wachsen. Beim Aufgeben betrifft es alle wartenden URLs des Hosts.
     7. Beim Aufgeben gespeicherte URLs zählen zum URL-Limit wie abgerufene.
     8. Der langsame Wiederanlauf gilt nach einem Prüfabruf und nach „Fortsetzen“.
     9. Bereiche: `probe_interval_s` 1–600; `max_pause_min` ab 0 ohne Obergrenze.
+    10. Solange ein Host unter Verdacht steht (`min_failures` erreicht, `after_s` noch nicht), fragt der Crawl in wachsenden Abständen (1, 2, 4 … s) mit je einer URL weiter nach. Diese Versuche zählen nicht zur Obergrenze „`min_failures` + Threads“, damit ein Ausfall unter `after_s` erkannt wird und keine Pause auslöst.
+    11. Ein Host, der `min_failures` erreicht hat, aber noch nicht pausiert ist, wird beim Ende der Pause eines anderen Hosts nicht verändert; für ihn gilt Punkt 3.
+  - **Klarstellung 29.12.2026 (Festlegung des Orchestrators) – einzelne tote URLs auf einem gesunden Host:** Einige dauerhaft tote URLs, etwa die letzten der Warteschlange, dürfen den Crawl nicht bis `max_pause_min` aufhalten.
+    1. Ein Prüfabruf nimmt eine wartende URL des Hosts, die in diesem Lauf noch nicht versucht wurde. Gibt es keine, ruft er die URL ab, die der Host in diesem Lauf zuletzt beantwortet hat; diese Antwort wird nicht gespeichert und nicht gezählt. Hat der Host nie geantwortet, nimmt er reihum eine der gescheiterten.
+    2. Endet die Pause durch eine Antwort, werden die zurückgestellten URLs je einmal erneut abgerufen. Scheitert eine dabei wieder ohne Antwort und hat der Host seit dem Ende der Pause geantwortet oder war die Antwort die eines Prüfabrufs nach Punkt 1 Satz 2, wird sie als `No Response` gespeichert und zählt nicht zur Erkennung.
+    3. Folge: Antwortet ein Host und bleiben nur fünf tote URLs übrig, endet der Crawl nach dem ersten Prüfabruf (Standard 30 s) und einem weiteren Versuch je URL.
   - **Klarstellung 29.12.2026 (Festlegung des Orchestrators) – Crawl-Pause von außen:** Wartet ein Crawl nur auf Hosts, zeigt die Crawl-Verwaltung „Pausiert – keine Antwort“ statt „wartet auf Fortsetzen“. „Pausieren“ aus einem anderen Prozess (OUT-286) wird angenommen und macht daraus eine gewöhnliche angeforderte Pause ohne Prüfabrufe; „Fortsetzen“ hebt alle Host-Pausen auf.
 - **Ausgabe:**
   - Statusleiste (UI-013): Hinweis „Host pausiert: <host> antwortet nicht (seit <mm:ss>, nächste Prüfung in <s> s)“, bei mehreren Hosts „<n> Hosts pausiert“ mit Liste im Tooltip; bei Crawl-Pause Zustand „Pausiert – keine Antwort“.
