@@ -123,21 +123,21 @@ fn finishing(p: &Progress) -> Option<bool> {
 /// Steuerkanal eines fremden Besitzers (OUT-286): erreichbar, wartend und nur auf Hosts wartend (CRAWL-149);
 /// `None` = nein.
 fn control_state(
-    f: &os_store::CrawlFile,
+    m: &os_store::CrawlMeta,
+    control: Option<String>,
+    pause_reason: Option<String>,
     live: bool,
     now: os_model::Timestamp,
-) -> Result<[Option<bool>; 3], os_store::StoreError> {
-    let m = f.meta()?;
+) -> [Option<bool>; 3] {
     let own = m.owner_pid.as_deref() == Some(std::process::id().to_string().as_str());
-    if !live || own || f.get_meta("control")?.as_deref() != Some("1") {
-        return Ok([None; 3]);
+    if !live || own || control.as_deref() != Some("1") {
+        return [None; 3];
     }
     let paused = m.state == CrawlState::Paused;
     let reachable = (paused || m.state == CrawlState::Running)
         && os_store::control::reachable_at(true, m.owner_pid.as_deref(), m.heartbeat_at, now);
-    let for_hosts =
-        paused && f.get_meta("pause_reason")?.as_deref() == Some(os_store::control::NO_RESPONSE);
-    Ok([reachable, paused && !for_hosts, for_hosts].map(|yes| yes.then_some(true)))
+    let for_hosts = paused && pause_reason.as_deref() == Some(os_store::control::NO_RESPONSE);
+    [reachable, paused && !for_hosts, for_hosts].map(|yes| yes.then_some(true))
 }
 
 /// Read metadata on a fixed lane, independent of aggregate readers; never opens a writing connection for foreign crawls.
@@ -159,7 +159,13 @@ pub async fn snapshot(
                 // mit fremder PID öffnet die App ihn nur lesend (AGENT-020). Der Zustand bleibt wie CRAWL-125.
                 let live =
                     state == CrawlState::Running || f.occupancy(clock.as_ref())?.active_owner;
-                let [reachable, waiting, waiting_for_hosts] = control_state(f, live, clock.now())?;
+                let [reachable, waiting, waiting_for_hosts] = control_state(
+                    &f.meta()?,
+                    f.get_meta("control")?,
+                    f.get_meta("pause_reason")?,
+                    live,
+                    clock.now(),
+                );
                 let owner = CrawlOwner {
                     kind: match f.get_meta("owner_kind")?.as_deref() {
                         Some("cli") => OwnerKind::Cli,
@@ -317,7 +323,13 @@ pub(super) async fn refresh_aligned(
                 // 08 AI-020 [M4]: wie `snapshot`; ein laufender eigener Lauf (`local`) ist nie fremd.
                 let live = state == CrawlState::Running
                     || (!local && f.occupancy(clock.as_ref())?.active_owner);
-                let [reachable, waiting, waiting_for_hosts] = control_state(f, live, clock.now())?;
+                let [reachable, waiting, waiting_for_hosts] = control_state(
+                    &f.meta()?,
+                    f.get_meta("control")?,
+                    f.get_meta("pause_reason")?,
+                    live,
+                    clock.now(),
+                );
                 let owner = CrawlOwner {
                     kind: match f.get_meta("owner_kind")?.as_deref() {
                         Some("cli") => OwnerKind::Cli,
