@@ -7,8 +7,10 @@ mod support;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use os_analyze::analysis::{run_after_crawl, CancelToken};
+use os_engine::host_pause::{HostEvent, HostEventKind};
 use os_engine::render_glue::WaitResult;
 use os_engine::testing::{crawl_fixture_with, test_deps};
 use os_engine::Renderer;
@@ -482,6 +484,52 @@ async fn a_running_crawl_is_marked_as_preliminary() {
         assert!(notes.contains(word), "{notes}");
         assert_eq!(reply.summary()["summary"]["end_reason"], Value::Null);
     }
+}
+
+// spec: AGENT-022
+// spec: CRAWL-149
+#[tokio::test]
+async fn a_host_pause_is_a_finding_of_the_whole_crawl_and_not_of_one_host() {
+    let world = World::new();
+    let s = world.add("out-basic-site", "/", base_config(), 2212).await;
+    let mut host = String::new();
+    edit(&world, &s.id, |file| {
+        let origin: String = file
+            .conn()
+            .query_row(
+                "SELECT origin FROM urls WHERE is_internal = 1 ORDER BY id LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        host = origin.split_once("://").unwrap().1.to_owned();
+        let event = HostEvent {
+            kind: HostEventKind::Paused,
+            host: host.clone(),
+            duration: Duration::from_secs(60),
+            urls: 7,
+        };
+        file.conn()
+            .execute(
+                "INSERT INTO crawl_events (at, kind, code, message) \
+                 VALUES ('2026-01-01T00:01:00.000Z', 'warn', ?1, ?2)",
+                [event.code(), &event.message()],
+            )
+            .unwrap();
+    });
+    let client = world.client().await;
+    let whole = client
+        .call("diagnose_crawl", json!({"crawl_id": s.id}))
+        .await;
+    // Keine Antwort mit 429 oder 503: Allein die Pause löst den Befund aus.
+    assert_eq!(codes(&whole), ["throttled"]);
+    let metrics = &finding(&whole, "throttled")["metrics"];
+    assert_eq!(metrics["host_pauses"], 1);
+    assert_eq!(metrics["urls"], 0);
+    let only = client
+        .call("diagnose_crawl", json!({"crawl_id": s.id, "host": host}))
+        .await;
+    assert!(codes(&only).is_empty(), "{:?}", codes(&only));
 }
 
 // spec: AGENT-022
