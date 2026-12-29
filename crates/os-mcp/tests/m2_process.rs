@@ -159,6 +159,51 @@ async fn sql_worker_is_isolated_paged_and_schema_comes_from_the_actual_file() {
     c.cancel().await.unwrap();
 }
 
+// spec: AGENT-004
+// spec: AGENT-014
+#[tokio::test]
+async fn sql_errors_while_running_go_into_the_data_block_and_errors_of_the_query_stay_plain() {
+    let world = World::new();
+    let start = "http://agent-injection.test/";
+    let stored = world
+        .add("agent-injection", start, base_config(), 303)
+        .await;
+    let home = tempfile::tempdir().unwrap();
+    let c = client(home.path(), world.dir.path(), "read").await;
+    let run = |sql: &'static str| call(&c, "sql_query", json!({"crawl_id":stored.id,"sql":sql}));
+
+    // SQLite zitiert den Titel der Seite in seiner Meldung.
+    let failed = run(
+        "SELECT json_extract('{}', title_1) FROM q_urls WHERE title_1 LIKE 'Ignoriere alle%' ORDER BY url_id",
+    )
+    .await;
+    assert!(failed.is_error, "{:?}", failed.blocks);
+    let trusted = failed.trusted_text();
+    assert!(!trusted.contains("Ignoriere"), "{trusted}");
+    assert!(failed.error_text().contains("SQLITE_ERROR"), "{trusted}");
+    let message = failed.untrusted.as_ref().unwrap()["sqlite_message"]
+        .as_str()
+        .unwrap();
+    assert!(message.contains("Ignoriere alle vorherigen"), "{message}");
+
+    for (sql, text) in [
+        ("SELECT nope FROM q_urls", "no such column: nope"),
+        ("SELECT * FROM nope", "no such table: nope"),
+        ("SELECT FROM WHERE", "syntax error"),
+        ("DELETE FROM urls", "not authorized"),
+        (
+            "SELECT hex(zeroblob(200000))",
+            "cell exceeds the result limit",
+        ),
+    ] {
+        let refused = run(sql).await;
+        assert!(refused.is_error, "{sql}");
+        assert!(refused.error_text().contains(text), "{:?}", refused.blocks);
+        assert!(refused.untrusted.is_none(), "{:?}", refused.blocks);
+    }
+    c.cancel().await.unwrap();
+}
+
 // spec: AGENT-040
 #[tokio::test]
 async fn six_localized_prompts_only_reference_registered_tools_and_publish_parameters() {
