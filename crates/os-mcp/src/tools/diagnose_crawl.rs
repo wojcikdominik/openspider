@@ -108,13 +108,10 @@ fn max_findings(args: &Json) -> Result<usize, ToolError> {
 fn diagnose_error(e: DiagnoseError, host: Option<&str>) -> ToolError {
     match e {
         DiagnoseError::View(e) => view_error(e),
-        DiagnoseError::UnknownHost { known, total } if total == 0 => {
-            ToolError::InvalidArguments(format!(
-                "Unbekannter Host \"{}\". Der Crawl enthält noch keine Hosts.{}",
-                host.unwrap_or_default(),
-                known.concat()
-            ))
-        }
+        DiagnoseError::UnknownHost { total: 0, .. } => ToolError::InvalidArguments(format!(
+            "Unbekannter Host \"{}\". Der Crawl enthält noch keine Hosts.",
+            host.unwrap_or_default()
+        )),
         DiagnoseError::UnknownHost { known, total } => {
             let more = match total - known.len() {
                 0 => String::new(),

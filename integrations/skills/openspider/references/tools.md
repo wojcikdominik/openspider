@@ -56,7 +56,7 @@ analysis is a reason to report uncertainty. `list_issues` supports `lang: de|en`
 `diagnose_crawl` answers why a crawl is incomplete or has errors; it is available from OpenSpider 1.2.
 `metrics.urls` is the number of affected URLs. If `query.exact` is `false`, the named filter also
 contains other URLs (`total` rows); `sql` then lists exactly the affected ones through `sql_query`.
-With `host`, pass `query_search` from the data block as `search` to `query_urls`. On a running
+With `host`, pass the search text from the data block as `search` to `query_urls`. On a running
 crawl the numbers are preliminary. Never advise ignoring robots.txt or working around access
 blocks of a website without the permission of its operator.
 
