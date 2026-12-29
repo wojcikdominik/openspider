@@ -14,6 +14,8 @@
 //!    zurückgehaltene Abrufe. Eine Antwort beendet den Verdacht, die Fehlschläge werden dann gespeichert.
 //! 2. **Pause.** Sind Fenster und Mindestzahl erreicht, gehen die Fehlschläge zurück in die Warteschlange des Hosts. Es
 //!    gibt nur noch Prüfabrufe.
+//!    Ist der Host nachweislich da und hat nur tote URLs, entscheidet beim nächsten Verdacht sofort eine Gegenprobe an einer
+//!    schon beantworteten URL; nur wenn sie scheitert, folgt die gewöhnliche Erkennung.
 //! 3. **Ende.** Eine Antwort oder „Fortsetzen“ reiht alles wieder ein; der Host beginnt langsam. Nach der Höchstdauer
 //!    oder mit „Host aufgeben“ werden die wartenden URLs ohne Abruf als nicht beantwortet gespeichert.
 //!
@@ -221,7 +223,18 @@ struct Watch {
     probe: Option<i64>,
     next_trial: Duration,
     trial_step: Duration,
+    recheck: Recheck,
     pause: Option<Pause>,
+}
+
+/// Gegenprobe eines Hosts, der nachweislich da ist und tote URLs hat: einmal je Verdacht statt der vollen Erkennungszeit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Recheck {
+    /// Keine vorgesehen oder schon gescheitert: Es gilt die gewöhnliche Erkennung.
+    None,
+    Due,
+    /// Bis zu ihrem Ergebnis ruht die Erkennung.
+    Running,
 }
 
 impl Watch {
@@ -233,6 +246,7 @@ impl Watch {
             probe: None,
             next_trial: Duration::ZERO,
             trial_step: TRIAL_FIRST,
+            recheck: Recheck::None,
             pause: None,
         }
     }
@@ -261,6 +275,9 @@ pub(crate) struct HostPauses {
     /// hielte jede später gefundene URL den Crawl erneut auf.
     given_up: BTreeMap<String, Failures>,
     resumed: HashMap<String, Resumed>,
+    /// Hosts, deren Pause eine schon beantwortete URL beendet hat: Sie antworten, haben aber tote URLs. Dazu die Zahl der
+    /// seit der letzten Antwort gescheiterten Gegenproben.
+    alive: HashMap<String, usize>,
     /// Zahl der Fehlschläge, für die Reihenfolge in [`Failures`].
     tries: u64,
     /// Prüfabrufe schon beantworteter URLs: Ihr Ergebnis wird weder gespeichert noch gezählt.
@@ -310,6 +327,7 @@ impl HostPauses {
             held: 0,
             given_up: BTreeMap::new(),
             resumed: HashMap::new(),
+            alive: HashMap::new(),
             tries: 0,
             repeated: HashSet::new(),
             settled: VecDeque::new(),
@@ -335,6 +353,8 @@ impl HostPauses {
                     .chain(pause.next_probe.filter(|_| idle))
                     .min()
             }
+            None if watch.recheck == Recheck::Due && idle => Some(Duration::ZERO),
+            None if watch.recheck == Recheck::Running => None,
             None => {
                 let detected = watch.since + self.settings.after;
                 Some(if idle {
@@ -560,6 +580,9 @@ impl Core {
             watch.failures += 1;
             if watch.failures == pauses.settings.min_failures {
                 watch.next_trial = now + watch.trial_step;
+                if pauses.alive.contains_key(host) {
+                    watch.recheck = Recheck::Due;
+                }
             }
         }
         pauses.attach(host.to_string(), watch);
@@ -584,6 +607,9 @@ impl Core {
         now: Duration,
     ) {
         if let Some(pause) = pause {
+            if end == End::Repeated {
+                pauses.alive.insert(host.to_string(), 0);
+            }
             if end != End::User && !pause.last.is_empty() {
                 let resumed = Resumed {
                     last: pause.last,
@@ -658,6 +684,7 @@ impl Core {
         };
         if let Some(mut watch) = pauses.detach(&host) {
             watch.probe = None;
+            watch.recheck = Recheck::None;
             if let Some(pause) = &mut watch.pause {
                 pause.next_probe = Some(Duration::ZERO);
             }
@@ -743,6 +770,22 @@ impl Core {
         let Some(mut watch) = pauses.detach(&host) else {
             return false;
         };
+        if watch.pause.is_none() && watch.recheck == Recheck::Due {
+            if step.start.len() >= free {
+                pauses.attach(host, watch);
+                return false;
+            }
+            let turn = pauses.alive.get(&host).copied().unwrap_or(0);
+            let started =
+                self.start_repeat(pauses, &mut watch, hosts.last_answered(&host), turn, step);
+            watch.recheck = if started {
+                Recheck::Running
+            } else {
+                Recheck::None
+            };
+            pauses.attach(host, watch);
+            return true;
+        }
         let s = &pauses.settings;
         if watch.pause.is_none() && watch.since + s.after <= now {
             let given_up = watch
@@ -848,12 +891,8 @@ impl Core {
             if known.is_empty() {
                 known.clone_from(&pause.stored);
             }
-            if !known.is_empty() {
-                let item = known.swap_remove(pause.turn % known.len());
-                watch.probe = Some(item.id.0);
-                pauses.repeated.insert(item.id.0);
-                self.start_worker(item.priority == 0);
-                step.start.push(item);
+            let turn = pause.turn;
+            if self.start_repeat(pauses, watch, known, turn, step) {
                 return true;
             }
         }
@@ -870,11 +909,33 @@ impl Core {
         true
     }
 
-    /// Ergebnis des Prüfabrufs einer schon beantworteten URL.
-    fn judge_repeated(&mut self, id: i64, host: &str, answered: bool, now: Duration) {
+    /// Ruft eine der schon beantworteten URLs `known` erneut ab, die `turn`-te reihum; `false`, wenn es keine gibt.
+    fn start_repeat(
+        &mut self,
+        pauses: &mut HostPauses,
+        watch: &mut Watch,
+        mut known: Vec<QueueItem>,
+        turn: usize,
+        step: &mut Step,
+    ) -> bool {
+        if known.is_empty() {
+            return false;
+        }
+        let item = known.swap_remove(turn % known.len());
+        watch.probe = Some(item.id.0);
+        pauses.repeated.insert(item.id.0);
+        self.start_worker(item.priority == 0);
+        step.start.push(item);
+        true
+    }
+
+    /// Ergebnis des Abrufs einer schon beantworteten URL: Prüfabruf einer Pause oder Gegenprobe. `true`, wenn der Host eine
+    /// Gegenprobe beantwortet hat.
+    fn judge_repeated(&mut self, id: i64, host: &str, answered: bool, now: Duration) -> bool {
         let Some(mut pauses) = self.host_pauses.take() else {
-            return;
+            return false;
         };
+        let mut rechecked = false;
         // Hat der Nutzer die Pause inzwischen beendet, hat das Ergebnis keine Bedeutung mehr.
         if pauses
             .watches
@@ -882,9 +943,20 @@ impl Core {
             .is_some_and(|w| w.probe == Some(id))
         {
             if answered {
+                rechecked = pauses.watches[host].recheck == Recheck::Running;
+                // Die beantwortete URL ist jetzt die jüngste, die Reihe beginnt bei ihr.
+                if let Some(turn) = pauses.alive.get_mut(host) {
+                    *turn = 0;
+                }
                 self.answered(&mut pauses, host, End::Repeated, now);
             } else if let Some(mut watch) = pauses.detach(host) {
                 watch.probe = None;
+                if std::mem::replace(&mut watch.recheck, Recheck::None) == Recheck::Running {
+                    watch.next_trial = now + watch.trial_step;
+                    if let Some(turn) = pauses.alive.get_mut(host) {
+                        *turn += 1;
+                    }
+                }
                 if let Some(pause) = &mut watch.pause {
                     pause.step = (pause.step * 2).min(PROBE_MAX);
                     pause.next_probe = pauses.settings.auto_resume.then(|| now + pause.step);
@@ -895,6 +967,7 @@ impl Core {
             }
         }
         self.host_pauses = Some(pauses);
+        rechecked
     }
 
     /// Beantwortete URLs aus der Crawl-Datei für die laufende Pause.
@@ -1071,9 +1144,13 @@ async fn repeat<F: Fetch>(sh: &Shared<F>, item: &QueueItem, url: &Url) {
     let answered = unanswered(&result).is_none();
     let now = sh.clock_mono();
     let mut core = sh.lock_core();
-    core.judge_repeated(item.id.0, host_of(&item.url), answered, now);
+    let host = host_of(&item.url);
+    let rechecked = core.judge_repeated(item.id.0, host, answered, now);
     let restarted = core.take_restarted();
     drop(core);
+    if rechecked {
+        sh.host_pacer.end_slow_restart(host);
+    }
     restart(sh, restarted);
 }
 
@@ -1719,5 +1796,122 @@ mod tests {
         assert_eq!(ids[0], 3, "die jüngste zuerst");
         ids.sort_unstable();
         assert_eq!(ids, [2, 3, 4]);
+    }
+
+    /// Fünf Fehlschläge von `host.test`, eine Pause, die eine schon beantwortete URL beendet; danach fünf neue Fehlschläge
+    /// zu Sekunde 200.
+    fn suspected_again(cfg: &CrawlConfig) -> Core {
+        let mut core = core_with_dead_hosts(0, cfg);
+        core.finish_worker(true);
+        five_failures(&mut core, "host.test", 1, 0, cfg);
+        let step = core.host_step(Duration::from_secs(60), 4, &Three);
+        assert!(step.start.is_empty());
+        let step = core.host_step(Duration::from_secs(90), 4, &Three);
+        assert!(matches!(
+            core.stored_failure(&step.start[0]),
+            Some(Stored::Repeat)
+        ));
+        core.judge_repeated(91, "host.test", true, Duration::from_secs(91));
+        core.finish_probe(91);
+        core.finish_worker(true);
+        while let Pop::Item(item) = core.try_pop() {
+            core.finish_worker(item.priority == 0);
+        }
+        for id in 1..=5 {
+            let url = format!("http://host.test/{id}");
+            let now = Duration::from_secs(92);
+            assert!(!core.judge(&item(id, &url), &refused(&url), cfg, now));
+        }
+        core.host_pauses.as_mut().unwrap().events.clear();
+        core.take_restarted();
+        five_failures(&mut core, "host.test", 11, 200, cfg);
+        core
+    }
+
+    // Klarstellung „einzelne tote URLs“, Punkt 7.
+    // spec: CRAWL-149
+    #[test]
+    fn an_answered_recheck_stores_the_failures_without_a_pause() {
+        let cfg = CrawlConfig::default();
+        let mut core = suspected_again(&cfg);
+        let started = core.started;
+        let step = core.host_step(Duration::from_secs(200), 4, &Three);
+        let ids: Vec<_> = step.start.iter().map(|i| i.id.0).collect();
+        assert_eq!(ids, [91], "sofort, die jüngste");
+        assert_eq!(core.started, started, "zählt nicht zum URL-Limit");
+        assert!(matches!(
+            core.stored_failure(&step.start[0]),
+            Some(Stored::Repeat)
+        ));
+        // Auch eine langsame Gegenprobe wird abgewartet.
+        let step = core.host_step(Duration::from_secs(270), 4, &Three);
+        assert!(step.start.is_empty() && step.due.is_none());
+        assert!(core.paused_hosts(Duration::from_secs(270)).is_empty());
+        core.judge_repeated(91, "host.test", true, Duration::from_secs(271));
+        core.finish_probe(91);
+        assert!(core.take_restarted().is_empty(), "kein langsamer Beginn");
+        let pauses = core.host_pauses.as_ref().unwrap();
+        let ids: Vec<_> = pauses.settled.iter().map(|(i, _)| i.id.0).collect();
+        assert_eq!(ids, [11, 12, 13, 14, 15]);
+        assert!(pauses.watches.is_empty() && pauses.quiet.is_empty());
+        assert!(pauses.events.is_empty(), "keine Pause");
+        // Die Zählung beginnt neu, danach folgt die nächste Gegenprobe.
+        core.host_step(Duration::from_secs(272), 4, &Three);
+        for id in 21..=24 {
+            let url = format!("http://host.test/{id}");
+            fail(&mut core, id, &url, 280_000, &cfg);
+        }
+        let step = core.host_step(Duration::from_secs(281), 0, &Three);
+        assert_eq!(step.examined, 0, "erst vier");
+        fail(&mut core, 25, "http://host.test/25", 282_000, &cfg);
+        let step = core.host_step(Duration::from_secs(282), 4, &Three);
+        assert!(step.start.iter().any(|i| i.id.0 == 91));
+    }
+
+    // Punkt 7: Scheitert die Gegenprobe, gilt die gewöhnliche Erkennung ab dem ersten Fehlschlag, ohne weitere Gegenprobe.
+    // spec: CRAWL-149
+    #[test]
+    fn a_failed_recheck_leads_to_the_ordinary_detection() {
+        let cfg = CrawlConfig::default();
+        let mut core = suspected_again(&cfg);
+        let step = core.host_step(Duration::from_secs(200), 4, &Three);
+        assert!(core.stored_failure(&step.start[0]).is_some());
+        core.judge_repeated(91, "host.test", false, Duration::from_secs(201));
+        core.finish_probe(91);
+        core.finish_worker(true);
+        assert_eq!(core.waiting(), 5, "weiter zurückgehalten");
+        for s in 201..260 {
+            let step = core.host_step(Duration::from_secs(s), 4, &Three);
+            assert!(step.start.is_empty(), "{s}: keine weitere Gegenprobe");
+            assert!(core.paused_hosts(Duration::from_secs(s)).is_empty());
+        }
+        core.host_step(Duration::from_secs(260), 4, &Three);
+        assert_eq!(core.paused_hosts(Duration::from_secs(260)).len(), 1);
+        // Reihum: Die nächste Gegenprobe nähme die nächste beantwortete URL.
+        assert_eq!(core.host_pauses.as_ref().unwrap().alive["host.test"], 1);
+    }
+
+    // Punkt 9: Nur der Mindestabstand aus dem Neustart entfällt, ein größerer durch 429 bleibt.
+    // spec: CRAWL-149
+    // spec: CRAWL-146
+    #[test]
+    fn ending_the_slow_restart_keeps_a_larger_throttle() {
+        for overloads in [0, 1, 2] {
+            let pacer = crate::host_pace::HostPacer::new(Some(4));
+            let url = Url::parse("http://host.test/").unwrap();
+            for _ in 0..overloads {
+                pacer.on_response(&url, 429, None);
+            }
+            let before = pacer.spacing_and_limit(&url);
+            pacer.restart_slowly("host.test");
+            let restarted = pacer.spacing_and_limit(&url);
+            assert_eq!(restarted.0, before.0.max(Duration::from_secs(1)));
+            assert_eq!(restarted.1, 1);
+            pacer.end_slow_restart("host.test");
+            assert_eq!(pacer.spacing_and_limit(&url), (before.0, 4));
+            // Ohne Neustart ändert sich nichts.
+            pacer.end_slow_restart("host.test");
+            assert_eq!(pacer.spacing_and_limit(&url), (before.0, 4));
+        }
     }
 }

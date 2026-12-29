@@ -259,6 +259,11 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<boo
     let t = std::time::Instant::now();
     let _host = sh.host_pacer.acquire(&url).await;
     diag::add(&diag::STATS.host_wait_ns, t);
+    // Steht der Host inzwischen unter Verdacht, gehen die Wartenden sofort zurück, statt nacheinander noch je einen
+    // Mindestabstand abzuwarten; so lange fände seine Gegenprobe keinen freien Worker (CRAWL-149).
+    if crate::host_pause::hold_back(sh, item) {
+        return Ok(false);
+    }
 
     // CRAWL-125: keine neue Arbeit, solange Abgerufenes zu lange ungeschrieben ist (langsame Platte). Hier für alle
     // Wege, die eine URL erledigen (auch Sperren ohne Abruf), und nach dem Warten auf robots.txt noch einmal.
@@ -303,14 +308,17 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<boo
         sh.lock_core().requeue(item.clone());
         return Ok(false);
     }
-    sh.host_pacer
-        .before_fetch(
-            &url,
-            sh.gate.crawl_delay(&url.origin().ascii_serialization()),
-            cfg,
-            &*sh.clock,
-        )
-        .await;
+    // Wer beim Warten auf den Abstand zurückgestellt wird, belegt keinen Startplatz (CRAWL-149).
+    let go = sh.host_pacer.before_fetch_unless(
+        &url,
+        sh.gate.crawl_delay(&url.origin().ascii_serialization()),
+        cfg,
+        &*sh.clock,
+        || crate::host_pause::hold_back(sh, item),
+    );
+    if !go.await {
+        return Ok(false);
+    }
     if sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE {
         sh.lock_core().requeue(item.clone());
         return Ok(false);

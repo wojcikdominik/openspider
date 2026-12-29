@@ -65,6 +65,8 @@ struct NetState {
     began: Option<Instant>,
     /// Adressen, die inzwischen tot sind.
     dead: BTreeSet<String>,
+    /// Alles ist ausgefallen.
+    down: bool,
     /// Seitenabrufe: Host, URL, Zeit, beantwortet.
     log: Vec<(String, String, Duration, bool)>,
 }
@@ -93,7 +95,7 @@ impl Net {
         let mut state = self.state.lock().unwrap();
         // Einzelne tote Adressen eines sonst gesunden Hosts.
         let mut mode = req.url.path().starts_with("/tot-").then_some(Mode::Refuse);
-        if state.dead.contains(req.url.path()) {
+        if state.down || state.dead.contains(req.url.path()) {
             mode = Some(Mode::Refuse);
         }
         if let Some(o) = self.outage.as_ref().filter(|o| o.hosts.contains(&&*host)) {
@@ -150,6 +152,9 @@ impl Fetch for Net {
     }
 }
 
+/// Tote Adressen auf `/tote-hunderte.html`.
+const HUNDREDS: i64 = 300;
+
 /// Die Fixture als simulierte Website: `site.test` antwortet nach 5 s, `down.site.test` nach 50 ms.
 fn site() -> SimSite {
     let root = os_testsite::fixtures_root().join("crawl-retries");
@@ -177,6 +182,18 @@ fn site() -> SimSite {
             );
         }
     }
+    // Eine Seite mit Hunderten toter Adressen.
+    let links = (100..100 + HUNDREDS).map(|n| format!("<a href=\"/tot-{n}\">{n}</a>"));
+    site = site.with(
+        &format!("http://{HOST}/tote-hunderte.html"),
+        SimPage {
+            status: 200,
+            headers: vec![("content-type".into(), "text/html".into())],
+            body: format!("<html><body>{}</body></html>", links.collect::<String>()),
+            delay: Some(Duration::from_secs(1)),
+            ..SimPage::default()
+        },
+    );
     site
 }
 
@@ -962,4 +979,119 @@ async fn a_resumed_crawl_with_only_dead_urls_probes_an_answered_url_of_the_file(
     // 60 s Erkennung, 30 s bis zum Prüfabruf, dann je 1 s Abstand.
     assert!(asked.last().unwrap().1 < 115, "{asked:?}");
     assert_eq!(result(&file).len(), 6);
+}
+
+// Punkt 7: Nach der ersten Pause entscheidet je Verdacht eine Gegenprobe; Hunderte tote URLs kosten genau eine Pause.
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn hundreds_of_dead_urls_cost_a_single_pause() {
+    let run = launch_at(without_retries(), None, "/tote-hunderte.html").await;
+    let (net, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+    assert_eq!(codes(&file), ["host_paused", "host_resumed"]);
+    assert_eq!(dead_rows(&file), HUNDREDS);
+    // Die Gegenproben hinterlassen keine Zeile und zählen nicht.
+    assert_eq!(result(&file).len() as i64, HUNDREDS + 1);
+    assert_eq!(summary.crawled as i64, HUNDREDS + 1);
+    let requests = net.requests(HOST);
+    let known = requests.iter().filter(|r| r.0.contains("/tote-")).count();
+    assert!((20..=62).contains(&known), "{known} Gegenproben");
+    // Punkt 9: Nach der ersten beantworteten Gegenprobe (Startseite, Prüfabruf, Gegenprobe) kein Abstand von 1 s mehr.
+    let page = |r: &(String, Duration, bool)| r.0.contains("/tote-");
+    let (first, _) = requests
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| page(r))
+        .nth(2)
+        .unwrap();
+    let after = &requests[first + 1..];
+    let slow = after
+        .windows(2)
+        .filter(|p| !page(&p[0]) && !page(&p[1]) && p[1].1 - p[0].1 >= Duration::from_millis(900));
+    assert_eq!(slow.count(), 0);
+    // Die erste Gegenprobe folgt dem fünften neuen Fehlschlag sofort; davor gilt höchstens zweimal der Abstand von 1 s.
+    let wait = requests[first].1 - requests[first - 1].1;
+    assert!(wait <= Duration::from_millis(2_100), "{wait:?}");
+    assert!(after.len() > 250, "{}", after.len());
+    // Erkennung und Prüfabrufe 150 s, Neustart mit 1 s Abstand unter 30 s, dann rund 60 Gegenproben zu 1 s.
+    let last = requests.last().unwrap().1;
+    assert!(last < Duration::from_secs(5 * 60), "{last:?}");
+}
+
+// Punkt 7: Bleibt die Gegenprobe ohne Antwort, folgen Erkennung über das Fenster und Pause.
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn a_real_outage_after_dead_urls_is_still_detected() {
+    let run = launch_at(without_retries(), None, "/tote-hunderte.html").await;
+    run.paused().await;
+    run.until("Pause vorbei", |p| p.paused_hosts.is_empty())
+        .await;
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    run.net.state.lock().unwrap().down = true;
+    let at = run.net.now();
+    let p = run.paused().await;
+    let waited = run.net.now() - at;
+    assert!(p.paused_hosts[0].since_s >= 60);
+    assert!((50..=75).contains(&waited.as_secs()), "{waited:?}");
+    let known = asked_after(&run.net, at);
+    let known = known.iter().filter(|r| r.0.contains("/tote-")).count();
+    assert_eq!(known, 1, "eine Gegenprobe bis zur Pause");
+    run.net.state.lock().unwrap().down = false;
+    let (_, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+    let twice = ["host_paused", "host_resumed", "host_paused", "host_resumed"];
+    assert_eq!(codes(&file), twice);
+    assert_eq!(dead_rows(&file), HUNDREDS);
+}
+
+// Punkte 6 und 7: Ohne automatische Wiederaufnahme gilt die Gegenprobe, sobald „Jetzt prüfen“ eine Pause so beendet hat.
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn check_now_by_hand_also_leaves_only_one_pause() {
+    let mut cfg = without_retries();
+    cfg.speed.unresponsive.auto_resume = false;
+    let run = launch_at(cfg, None, "/tote-hunderte.html").await;
+    run.paused().await;
+    let at = run.net.now();
+    tokio::time::sleep(Duration::from_secs(300)).await;
+    assert!(asked_after(&run.net, at).is_empty(), "keine Prüfabrufe");
+    run.handle.host_action(HOST, HostAction::Check);
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let asked = asked_after(&run.net, at);
+    assert!(
+        asked.len() == 1 && asked[0].0.starts_with("/tot-"),
+        "{asked:?}"
+    );
+    assert!(!run.handle.progress().paused_hosts.is_empty());
+    run.handle.host_action(HOST, HostAction::Check);
+    let (_, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+    assert_eq!(codes(&file), ["host_paused", "host_resumed"]);
+    assert_eq!(dead_rows(&file), HUNDREDS);
+}
+
+// Punkte 7 und 9: Wer auf den Abstand wartet und zurückgestellt wird, belegt keinen Startplatz; es bremst nur die URL-Rate.
+// spec: CRAWL-149
+// spec: CRAWL-113
+#[tokio::test(start_paused = true)]
+async fn urls_held_back_for_a_counter_probe_take_no_start_slot() {
+    let mut cfg = without_retries();
+    cfg.speed.threads = 8;
+    cfg.speed.max_urls_per_sec = Some(0.5);
+    let run = launch_at(cfg, None, "/tote-hunderte.html").await;
+    let (net, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+    assert_eq!(codes(&file), ["host_paused", "host_resumed"]);
+    assert_eq!(dead_rows(&file), HUNDREDS);
+    let requests = net.requests(HOST);
+    let known = requests.iter().enumerate();
+    let mut known = known.filter(|(_, r)| r.0.contains("/tote-"));
+    // Startseite, Prüfabruf, erste Gegenprobe.
+    let (first, _) = known.nth(2).unwrap();
+    let after = &requests[first..];
+    assert!(after.len() > 250, "{}", after.len());
+    for pair in after.windows(2) {
+        let gap = (pair[1].1 - pair[0].1).as_millis();
+        assert!((1_990..=2_200).contains(&gap), "{gap} ms: {pair:?}");
+    }
 }
