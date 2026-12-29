@@ -12,8 +12,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use common::{call, cfg, completed, ctx, open, window};
+use os_app::commands::tasks::TasksState;
 use os_app::App;
 use os_model::CrawlState;
+use os_sched::planner::{self, Backend};
+use os_sched::tasks::TaskStore;
 use os_testsite::{fixtures_root, TestSite};
 use serde_json::{json, Value};
 use support::{
@@ -275,4 +278,112 @@ async fn an_older_crawl_with_a_login_in_the_start_url_opens_and_resumes() {
     for page in ["/a.html", "/b.html", "/c.html"] {
         assert!(pages.contains(&w.site.url(page)), "{page}: {pages:?}");
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Aufgaben
+
+/// Aufgabe aus dem Dialog; `source` ist die Crawl-Quelle.
+fn task(name: &str, source: Value, out: &Path) -> Value {
+    json!({
+        "id": null, "name": name, "project": null, "enabled": true,
+        "schedule": {"kind": "daily", "time": "03:00"},
+        "crawl": {"source": source, "profile": null, "authProfile": null, "overrides": {}},
+        "execution": {"headless": true, "runIfMissed": true, "autoCompare": false},
+        "apis": [], "exports": [],
+        "notify": {"onSuccess": false, "onFailure": false, "account": null, "to": []},
+        "exportOptions": {
+            "items": [{"kind": "tab", "name": "Internal:All"}],
+            "format": "csv", "dir": out, "singleWorkbook": false, "skipEmpty": true
+        },
+        "exportPreset": null, "customSummary": null
+    })
+}
+
+fn task_app(home: &Path) -> App {
+    let app = common::app(home);
+    // Nie den Planer des Betriebssystems ansprechen.
+    app.ext::<TasksState>()
+        .set_planner(planner::dry_run(Backend::Launchd, &home.join("planner")));
+    app
+}
+
+// spec: CRAWL-001
+// spec: OUT-225
+#[tokio::test]
+async fn new_and_changed_tasks_store_the_address_without_the_login() {
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let app = task_app(home.path());
+    let clean_url = "http://site.test/a";
+    let clean_map = "http://site.test/karte.xml";
+    let mut ids = Vec::new();
+    for (name, source, key, clean) in [
+        (
+            "Seite",
+            json!({"kind": "spider", "url": with_credentials(clean_url)}),
+            "url",
+            clean_url,
+        ),
+        (
+            "Karte",
+            json!({"kind": "list", "path": with_credentials(clean_map)}),
+            "path",
+            clean_map,
+        ),
+    ] {
+        let def = task(name, source, out.path());
+        let info = call(&app, "tasks.save", json!({ "task": def })).await;
+        let id = info["id"].as_str().unwrap().to_string();
+        let stored = call(&app, "tasks.get", json!({ "id": id })).await;
+        assert_eq!(stored["crawl"]["source"][key], clean, "{name}: {stored}");
+        ids.push(id);
+    }
+    assert_eq!(files_with(home.path(), &NEEDLES), Vec::<String>::new());
+
+    // Ändern: Die Adresse einer bereinigten Aufgabe wird durch eine mit Zugangsdaten ersetzt.
+    let mut def = call(&app, "tasks.get", json!({ "id": ids[0] })).await;
+    def["crawl"]["source"]["url"] = json!(with_credentials("http://site.test/b"));
+    call(&app, "tasks.save", json!({ "task": def })).await;
+    let stored = call(&app, "tasks.get", json!({ "id": ids[0] })).await;
+    assert_eq!(stored["crawl"]["source"]["url"], "http://site.test/b");
+    assert_eq!(files_with(home.path(), &NEEDLES), Vec::<String>::new());
+}
+
+// spec: CRAWL-001
+#[tokio::test]
+async fn an_existing_task_is_not_rewritten_until_it_is_changed() {
+    let home = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let app = task_app(home.path());
+    let clean = "http://site.test/a";
+    let def = task("Alt", json!({"kind": "spider", "url": clean}), out.path());
+    let info = call(&app, "tasks.save", json!({ "task": def })).await;
+    let id = info["id"].as_str().unwrap().to_string();
+    let path = TaskStore::in_settings(&app.config().paths.settings)
+        .path(&id)
+        .unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let old = text.replace(clean, &with_credentials(clean));
+    assert_ne!(old, text, "Voraussetzung: Adresse in der Aufgabe");
+    std::fs::write(&path, &old).unwrap();
+
+    drop(app);
+    let app = task_app(home.path());
+    let list = call(&app, "tasks.list", Value::Null).await;
+    assert_eq!(
+        list.as_array().unwrap().len(),
+        1,
+        "Aufgabe unlesbar: {list}"
+    );
+    let mut def = call(&app, "tasks.get", json!({ "id": id })).await;
+    let issues = call(&app, "tasks.validate", json!({ "task": def })).await;
+    assert!(!issues.to_string().contains(SECRET), "{issues}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), old);
+
+    def["name"] = json!("Alt, umbenannt");
+    call(&app, "tasks.save", json!({ "task": def })).await;
+    let stored = call(&app, "tasks.get", json!({ "id": id })).await;
+    assert_eq!(stored["crawl"]["source"]["url"], clean);
+    assert_eq!(files_with(home.path(), &NEEDLES), Vec::<String>::new());
 }

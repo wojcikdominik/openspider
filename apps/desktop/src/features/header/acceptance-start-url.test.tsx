@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Header } from "./Header";
 import { setupHeader } from "./fixtures/setup";
+import { Notifications } from "../notifications/Notifications";
+import { useHeader } from "./model";
 import { useSession } from "../../state/session";
 import { setClient } from "../../ipc/client";
 import { setLanguage } from "../../i18n";
@@ -58,6 +60,52 @@ it.each([
   expect(JSON.stringify(core.uiState.state)).not.toContain(SECRET);
   expect(document.body.innerHTML).not.toContain(SECRET);
   expect(JSON.stringify(useSession.getState().notices)).not.toContain(SECRET);
+});
+
+/** Sichtbare Hinweise: innerste Elemente, deren Text sagt, dass Zugangsdaten entfernt wurden. */
+const hints = (pattern: RegExp) =>
+  [...document.body.querySelectorAll<HTMLElement>("*")].filter((e) => pattern.test(e.textContent ?? "") && ![...e.children].some((c) => pattern.test(c.textContent ?? "")));
+
+// Der Weg vom Kern zur Anzeige steht nicht in der Spec; verlangt ist, dass der Nutzer den Hinweis einmal sieht.
+// spec: CRAWL-001
+it.each([
+  ["de", "Start-URL", /Zugangsdaten[^]*entfernt/i, /Authentifizierung/i],
+  ["en", "Start URL", /(credentials|login|user ?name)[^]*removed|removed[^]*(credentials|login|user ?name)/i, /Authentication/i],
+] as const)("zeigt den Hinweis genau einmal und danach die bereinigte Adresse (%s)", async (lang, label, removed, where) => {
+  await setLanguage(lang);
+  render(<><Notifications /><Header /></>);
+  const input = screen.getByLabelText<HTMLInputElement>(label);
+  fireEvent.change(input, { target: { value: `https://nutzer:${SECRET}@site.test/a` } });
+  fireEvent.submit(input.closest("form")!);
+  await waitFor(() => expect(calls("crawl.start")).toHaveLength(1));
+  await waitFor(() => expect(hints(removed)).toHaveLength(1));
+  expect(hints(removed)[0]).toBeVisible();
+  expect(document.body.textContent).toMatch(where);
+  expect(input.value).toBe("https://site.test/a");
+  expect(document.body.innerHTML).not.toContain(SECRET);
+});
+
+// spec: CRAWL-001
+it("zeigt ohne Zugangsdaten keinen Hinweis", async () => {
+  await setLanguage("de");
+  render(<><Notifications /><Header /></>);
+  const input = screen.getByLabelText<HTMLInputElement>("Start-URL");
+  fireEvent.change(input, { target: { value: "https://site.test/@profil/a@b" } });
+  fireEvent.submit(input.closest("form")!);
+  await waitFor(() => expect(calls("crawl.start")).toHaveLength(1));
+  await settle();
+  expect(hints(/Zugangsdaten/i)).toHaveLength(0);
+});
+
+// spec: CRAWL-001
+it("bereinigt auch die Sitemap als Listenquelle", async () => {
+  useHeader.setState({ mode: "list" });
+  render(<Header />);
+  fireEvent.change(screen.getByLabelText("Source"), { target: { value: "sitemap" } });
+  fireEvent.change(screen.getByLabelText("Sitemap URL"), { target: { value: `https://nutzer:${SECRET}@site.test/karte.xml` } });
+  fireEvent.click(screen.getByRole("button", { name: "Start" }));
+  await waitFor(() => expect(calls("crawl.start")).toHaveLength(1));
+  expect(calls("crawl.start")[0]?.args).toMatchObject({ source: { kind: "list", items: ["https://site.test/karte.xml"] } });
 });
 
 // spec: CRAWL-001

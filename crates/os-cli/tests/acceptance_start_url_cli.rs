@@ -213,8 +213,7 @@ async fn an_at_sign_in_path_or_query_is_no_login() {
     }
 }
 
-// Ohne Schema kann `name:kennwort@host` als Schema gelesen werden. Ob die Eingabe angenommen wird, sagt CRAWL-001 nicht;
-// das Kennwort darf in keinem Fall liegen bleiben. Abgewiesene Eingaben legen keinen Crawl an.
+// Ohne Schema darf `name:kennwort@host` abgewiesen werden; das Kennwort bleibt in keinem Fall liegen. Abgewiesene Eingaben legen keinen Crawl an.
 // spec: CRAWL-001
 // spec: OUT-225
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -254,6 +253,25 @@ async fn a_start_url_that_is_a_sitemap_loses_the_login_too() {
     c.assert_never_signed_in();
     assert_one_hint(&c.run);
     assert!(c.site.requests().iter().any(|r| r.path() == "/karte.xml"));
+}
+
+// `--crawl-sitemap` ist die Kurzform für `--crawl-list <Sitemap-URL>` (OUT-183), beide nennen dieselbe Listenquelle.
+// spec: CRAWL-001
+// spec: OUT-183
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sitemap_as_list_source_loses_the_login_too() {
+    let source = with_credentials("http://site.test/karte.xml");
+    for option in ["--crawl-sitemap", "--crawl-list"] {
+        let c = crawl(&[option, source.as_str()]).await;
+        c.assert_clean(&NEEDLES);
+        c.assert_never_signed_in();
+        assert_one_hint(&c.run);
+        assert!(
+            crawled(&c.file).contains(&"http://site.test/nur-karte.html".to_string()),
+            "{option}: {:?}",
+            crawled(&c.file)
+        );
+    }
 }
 
 // spec: CRAWL-001
@@ -421,15 +439,21 @@ fn task(url: String) -> Task {
     }
 }
 
-// Was mit der Adresse in der gespeicherten Aufgabe selbst geschieht, sagt die Spec nicht; ihre Datei ist deshalb ausgenommen.
+// Eine Aufgabe von vor der Festlegung: Ihre Datei wird nicht umgeschrieben, läuft weiter und hinterlässt sonst nirgends
+// Zugangsdaten. Neu angelegte Aufgaben prüft `acceptance_start_url_app.rs`.
 // spec: CRAWL-001
 // spec: OUT-225
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_scheduled_task_leaves_no_credentials_in_crawl_history_or_log() {
+async fn an_existing_task_still_runs_and_leaves_no_credentials_in_crawl_history_or_log() {
     let env = Env::new();
     let site = site(FIXTURE).await;
     let store = TaskStore::in_settings(env.home.path());
-    store.save(task(with_credentials(&site.url("/")))).unwrap();
+    store.save(task(site.url("/"))).unwrap();
+    let definition = store.path("nachts").unwrap();
+    let text = std::fs::read_to_string(&definition).unwrap();
+    let old = text.replace(&site.url("/"), &with_credentials(&site.url("/")));
+    assert_ne!(old, text, "Voraussetzung: Adresse in der Aufgabe");
+    std::fs::write(&definition, &old).unwrap();
     let definitions: Vec<String> = files_with(env.home.path(), &NEEDLES);
     let run = env
         .run_async(vec!["--run-task".to_string(), "nachts".into()])
@@ -449,6 +473,7 @@ async fn a_scheduled_task_leaves_no_credentials_in_crawl_history_or_log() {
         .filter(|hit| !definitions.contains(hit))
         .collect();
     assert_eq!(new, Vec::<String>::new());
+    assert_eq!(std::fs::read_to_string(&definition).unwrap(), old);
     let files = env.crawl_files();
     assert_eq!(files.len(), 1, "{}", run.dump());
     assert_eq!(start_url(&files[0]), site.url("/"));
