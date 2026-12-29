@@ -89,12 +89,16 @@ async fn an_outside_resume_lifts_every_host_pause() {
     let run = start(&net, cfg, "app").await;
     run.until_waiting().await;
     network_is_back(&net);
+    let asked = net.now();
     assert!(run.handle.resume_request());
     run.until("weiter", secs(60), |p| {
         p.paused_hosts.is_empty() && !p.waiting_for_hosts
     })
     .await;
     let done = run.finish().await;
+    for host in [UP, DOWN] {
+        assert_slow_start(&net.since(host, asked - Duration::from_millis(1)));
+    }
     assert_eq!(done.summary.state, CrawlState::Completed);
     assert_eq!(facts(&done.path), expected);
 }
@@ -357,7 +361,14 @@ fn defaults_and_ranges_follow_the_spec() {
             ["speed.unresponsive.min_failures"]
         );
     }
-    let mut cfg = CrawlConfig::default();
-    cfg.speed.unresponsive.max_pause_min = 0;
-    assert!(cfg.validate().is_ok(), "0 = unbegrenzt");
+    for (probe_interval_s, ok) in [(0, false), (1, true), (600, true), (601, false)] {
+        let mut cfg = CrawlConfig::default();
+        cfg.speed.unresponsive.probe_interval_s = probe_interval_s;
+        assert_eq!(cfg.validate().is_ok(), ok, "{probe_interval_s} s");
+    }
+    for max_pause_min in [0, 1, 1_000_000] {
+        let mut cfg = CrawlConfig::default();
+        cfg.speed.unresponsive.max_pause_min = max_pause_min;
+        assert!(cfg.validate().is_ok(), "{max_pause_min} min");
+    }
 }

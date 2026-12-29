@@ -51,7 +51,7 @@ describe("Nicht antwortende Hosts (CRAWL-149)", () => {
 
   // spec: CRAWL-149
   // acceptance: independent
-  it.each([["after_s", "9", "10"], ["after_s", "3601", "3600"], ["min_failures", "0", "1"], ["min_failures", "101", "100"]])("%s weist %s ab und nimmt %s an", async (key, bad, good) => {
+  it.each([["after_s", "9", "10"], ["after_s", "3601", "3600"], ["min_failures", "0", "1"], ["min_failures", "101", "100"], ["probe_interval_s", "0", "1"], ["probe_interval_s", "601", "600"]])("%s weist %s ab und nimmt %s an", async (key, bad, good) => {
     const d = await open();
     fireEvent.change(number(d, key), { target: { value: bad } });
     await waitFor(() => expect(number(d, key)).toBeInvalid(), { timeout: 3000 });
