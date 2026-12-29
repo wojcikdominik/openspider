@@ -132,6 +132,15 @@ pub enum ToolError {
     /// Ungültige Argumente (die Meldung nennt die gültigen Werte).
     #[error("ungültige Argumente: {0}")]
     InvalidArguments(String),
+    /// Wie [`ToolError::InvalidArguments`], dazu Werte aus dem Crawl, die beim Korrigieren helfen (z. B. Hosts). Die
+    /// Meldung enthält keine davon; `untrusted` kommt im markierten Datenblock an (AGENT-004).
+    #[error("ungültige Argumente: {message}")]
+    InvalidArgumentsWithData {
+        /// Meldung ohne Inhalte aus dem Crawl.
+        message: String,
+        /// Inhalte aus dem Crawl.
+        untrusted: serde_json::Value,
+    },
     /// Gesuchtes Objekt (Crawl, URL) nicht gefunden.
     #[error("nicht gefunden: {0}")]
     NotFound(String),
@@ -151,7 +160,9 @@ impl ToolError {
     /// Maschinenlesbarer Fehlercode (`structuredContent.error.code` der Werkzeugantwort).
     pub fn code(&self) -> &'static str {
         match self {
-            ToolError::InvalidArguments(_) => "invalid_arguments",
+            ToolError::InvalidArguments(_) | ToolError::InvalidArgumentsWithData { .. } => {
+                "invalid_arguments"
+            }
             ToolError::NotFound(_) => "not_found",
             ToolError::Internal(_) => "internal",
             ToolError::ConsentRequired(_) => "consent_required",

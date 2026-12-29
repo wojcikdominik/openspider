@@ -88,15 +88,16 @@ fn only_file(env: &Env) -> PathBuf {
     files[0].clone()
 }
 
-/// Wartet, bis der Crawl des Prozesses läuft, `n` Seiten abgerufen hat und Steuerung anbietet.
+/// Wartet, bis der Crawl des Prozesses läuft, `n` Seiten abgerufen und die robots.txt gespeichert hat und Steuerung anbietet.
 fn await_crawl(env: &Env, site: &TestSite, n: usize) -> PathBuf {
     wait_until("Crawl läuft und meldet control = 1", || {
         page_requests(site).len() >= n
             && env.crawl_files().first().is_some_and(|f| {
-                try_meta(f).is_some_and(|m| {
-                    m.get("control").map(String::as_str) == Some("1")
-                        && m.get("state").map(String::as_str) == Some("Running")
-                })
+                robots_stored(f, site)
+                    && try_meta(f).is_some_and(|m| {
+                        m.get("control").map(String::as_str) == Some("1")
+                            && m.get("state").map(String::as_str) == Some("Running")
+                    })
             })
     });
     only_file(env)
@@ -196,11 +197,7 @@ async fn a_paused_cli_crawl_keeps_its_process_and_ends_like_an_uninterrupted_one
     let run = process.finish().await;
     assert_eq!(run.code, 0, "{}", run.dump());
     assert_eq!(crawled_set(&crawl), reference);
-    assert_eq!(
-        duplicated(&site),
-        std::collections::BTreeSet::new(),
-        "keine URL doppelt"
-    );
+    assert_nothing_twice(&site);
     assert_released(&crawl, "Completed");
     assert_eq!(only_file(&env), crawl, "gleiche Crawl-Datei");
 
@@ -265,7 +262,7 @@ async fn several_pauses_in_one_run_are_reported_on_stderr_and_change_nothing_in_
     let run = process.finish().await;
     assert_eq!(run.code, 0, "{}", run.dump());
     assert_eq!(crawled_set(&crawl), reference);
-    assert!(duplicated(&site).is_empty());
+    assert_nothing_twice(&site);
     let lines: Vec<String> = run.stderr.lines().map(str::to_lowercase).collect();
     let paused = lines
         .iter()
@@ -411,7 +408,7 @@ async fn duplicate_and_contradicting_requests_end_in_the_last_requested_state() 
     let run = process.finish().await;
     assert_eq!(run.code, 0, "{}", run.dump());
     assert_eq!(crawled_set(&crawl), reference);
-    assert!(duplicated(&site).is_empty(), "{:?}", duplicated(&site));
+    assert_nothing_twice(&site);
     assert_eq!(file_names(&env.out()), ["internal_all.csv"]);
     assert_released(&crawl, "Completed");
 }
@@ -514,7 +511,7 @@ async fn a_signal_during_the_pause_ends_the_owner_and_leaves_an_ordinary_paused_
     let run = process.finish().await;
     assert_eq!(run.code, 0, "{}", run.dump());
     assert_eq!(crawled_set(&crawl), reference);
-    assert!(duplicated(&site).is_empty());
+    assert_nothing_twice(&site);
     assert_released(&crawl, "Completed");
 }
 
@@ -555,7 +552,7 @@ async fn a_killed_owner_leaves_a_paused_crawl_that_another_process_can_resume() 
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
     assert_eq!(crawled_set(&crawl), reference, "{}", run.dump());
-    assert!(duplicated(&site).is_empty());
+    assert_nothing_twice(&site);
     assert_released(&crawl, "Completed");
 }
 
@@ -767,7 +764,7 @@ async fn an_mcp_server_with_the_crawl_class_pauses_and_resumes_a_cli_crawl() {
     assert_eq!(run.code, 0, "{}", run.dump());
     assert_eq!(value(&crawl, "owner_kind"), "cli", "Besitzer war die CLI");
     assert_eq!(crawled_set(&crawl), reference);
-    assert!(duplicated(&site).is_empty());
+    assert_nothing_twice(&site);
     assert_released(&crawl, "Completed");
     mcp.close();
 }
@@ -848,7 +845,7 @@ async fn a_crawl_of_an_mcp_server_is_controllable_and_becomes_ordinary_when_the_
         .await;
     assert_eq!(run.code, 0, "{}", run.dump());
     assert_eq!(crawled_set(&crawl), reference);
-    assert!(duplicated(&site).is_empty());
+    assert_nothing_twice(&site);
 }
 
 /// Zeitbudget-Spur (CLAUDE.md): gemessene Wanduhr-Grenzen laufen getrennt und ohne parallele Last.

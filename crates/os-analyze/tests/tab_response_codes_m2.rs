@@ -188,7 +188,13 @@ async fn mixed_refresh_cycles_count_each_hop_once_and_keep_external_views_empty(
         };
         assert_eq!(row[1], Value::Int(hops), "{address}");
     }
-    assert!(fx.site.duplicate_requests().is_empty());
+    // Je Host und Adresse genau ein Abruf (`mixed-tail` und robots.txt gibt es auf beiden Hosts).
+    let mut seen = std::collections::BTreeSet::new();
+    for r in fx.site.requests() {
+        let key = format!("{}{}", r.host, r.path_and_query);
+        assert!(seen.insert(key.clone()), "{key} doppelt abgerufen");
+    }
+    assert!(seen.contains("site.test/mixed-tail"), "{seen:?}");
 }
 
 // spec: ONPAGE-054 [M2]

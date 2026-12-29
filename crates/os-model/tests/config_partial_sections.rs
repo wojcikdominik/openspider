@@ -1,6 +1,6 @@
 //! Teilweise angegebene Abschnitte: fehlende Felder erhalten den Standard ihres Abschnitts (CRAWL-132, OUT-220).
 
-use os_model::config::{json_schema, CrawlConfig};
+use os_model::config::{json_schema, CrawlConfig, ProfileFormat};
 use serde_json::{json, Value};
 
 fn deref(mut node: &'static Value) -> &'static Value {
@@ -114,4 +114,40 @@ fn sections_sharing_a_type_keep_their_own_defaults() {
     assert_eq!(cfg.meta_description.max_chars, 155);
     assert!(!cfg.spider.hreflang.crawl && !cfg.spider.amp.crawl);
     assert_eq!(cfg.serp.mobile.description_max_px, Some(680));
+}
+
+// spec: ONPAGE-194
+// spec: OUT-221
+// spec: OUT-288
+#[test]
+fn a_coupled_device_limit_is_written_as_its_effective_value() {
+    let mut cfg = CrawlConfig::default();
+    cfg.title.max_px = 600;
+    cfg.meta_description.max_px = 900;
+    for device in ["mobile", "tablet"] {
+        for field in ["title_max_px", "description_max_px"] {
+            cfg.apply_set(&format!("serp.{device}.{field}=none"))
+                .unwrap();
+        }
+    }
+    let toml = cfg.to_profile_string(ProfileFormat::Toml).unwrap();
+    let json = cfg.to_profile_string(ProfileFormat::Json).unwrap();
+    // `to_toml_string` schreibt die eingebettete Konfiguration der Crawl-Datei.
+    for text in [toml.clone(), json, cfg.to_toml_string().unwrap()] {
+        let loaded = CrawlConfig::load_str(&text).unwrap().config;
+        for device in [&loaded.serp.mobile, &loaded.serp.tablet] {
+            assert_eq!(device.title_max_px, Some(600));
+            assert_eq!(device.description_max_px, Some(900));
+        }
+        // Der Desktop bleibt gekoppelt.
+        assert_eq!(loaded.serp.desktop, cfg.serp.desktop);
+        assert_eq!(loaded.serp.desktop.title_max_px, None);
+        assert_eq!(loaded.to_profile_string(ProfileFormat::Toml).unwrap(), toml);
+        assert!(loaded.validate().errors.is_empty());
+    }
+    // Eine allgemeine Grenze außerhalb des Bereichs von `serp.*` macht das Profil nicht ungültig.
+    cfg.title.max_px = 9_000;
+    let loaded = CrawlConfig::load_str(&cfg.to_toml_string().unwrap()).unwrap();
+    assert_eq!(loaded.config.serp.mobile.title_max_px, Some(4_000));
+    assert!(loaded.validate().errors.is_empty());
 }
