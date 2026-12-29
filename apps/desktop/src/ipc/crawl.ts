@@ -6,6 +6,7 @@ import type { CrawlStartArgs } from "./gen/CrawlStartArgs";
 import type { CrawlSummaryDto } from "./gen/CrawlSummaryDto";
 import type { ErrorRecheckArgs } from "./gen/ErrorRecheckArgs";
 import type { ErrorRecheckPreview } from "./gen/ErrorRecheckPreview";
+import type { HostActionArgs } from "./gen/HostActionArgs";
 import type { ListPreview } from "./gen/ListPreview";
 import type { ListSource } from "./gen/ListSource";
 import type { NormalizedUrl } from "./gen/NormalizedUrl";
@@ -24,6 +25,8 @@ export const crawl = {
   parseList: (args: ListSource, signal?: AbortSignal) => client.invoke<ListPreview>("crawl.parseList", args, signal),
   /** `crawl.start` */
   start: (args: CrawlStartArgs, signal?: AbortSignal) => client.invoke<CrawlRef>("crawl.start", args, signal),
+  /** `crawl.hostAction` */
+  hostAction: (args: HostActionArgs, signal?: AbortSignal) => client.invoke<void>("crawl.hostAction", args, signal),
   /** `crawl.pause` */
   pause: (signal?: AbortSignal) => client.invoke<void>("crawl.pause", undefined, signal),
   /** `crawl.resume` */

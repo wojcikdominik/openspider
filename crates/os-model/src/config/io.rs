@@ -23,7 +23,8 @@ use serde_json::Value;
 use toml::de::{DeTable, DeValue};
 
 use crate::config::json::{self, ProfileFormat};
-use crate::config::schema::{array_items, json_schema, object_properties};
+use crate::config::schema::{array_items, deref, json_schema, object_properties};
+use crate::config::set::{expectation, is_choice, is_unknown_choice};
 use crate::config::validate::{ConfigIssue, ConfigIssueKind, ValidationReport};
 use crate::config::{CrawlConfig, CONFIG_SCHEMA_VERSION};
 use crate::error::ModelError;
@@ -111,17 +112,11 @@ impl CrawlConfig {
     /// Lädt ein Profil aus Text: TOML (Kommentare erlaubt) oder JSON, erkannt am Inhalt. Siehe Moduldokumentation.
     pub fn load_str(src: &str) -> Result<LoadedConfig, ConfigLoadError> {
         let src = src.strip_prefix('\u{feff}').unwrap_or(src);
-
-        let doc = json::parse_document(src)?;
+        let (doc, mut config) = parse(src)?;
 
         let mut warnings = Vec::new();
-        let file_version = doc
-            .get_ref()
-            .get("schema_version")
-            .and_then(|v| v.get_ref().as_integer())
-            .and_then(|i| i.as_str().parse::<i64>().ok());
-        let newer = file_version.filter(|v| *v > i64::from(CONFIG_SCHEMA_VERSION));
-        if let Some(v) = newer {
+        let file_version = file_version(&doc);
+        if let Some(v) = newer(file_version) {
             warnings.push(ConfigIssue::new(
                 ConfigIssueKind::NewerSchemaVersion,
                 "schema_version",
@@ -131,17 +126,6 @@ impl CrawlConfig {
                 ),
             ));
         }
-
-        let mut config =
-            CrawlConfig::deserialize(toml::de::Deserializer::from(doc.clone())).map_err(|e| {
-                let mut err = load_error(src, Some(&doc), &e);
-                if let Some(v) = newer {
-                    err.message.push_str(&format!(
-                        " (die Datei hat schema_version {v}, unterstützt wird {CONFIG_SCHEMA_VERSION})"
-                    ));
-                }
-                err
-            })?;
 
         let mut walk = Walk {
             src,
@@ -254,6 +238,52 @@ impl CrawlConfig {
     }
 }
 
+type Document<'a> = toml::Spanned<DeTable<'a>>;
+
+/// Liest den Text (ohne BOM) in Baum und Konfiguration; Schlüssel ohne Entsprechung bleiben hier unbeachtet.
+pub(super) fn parse(src: &str) -> Result<(Document<'_>, CrawlConfig), ConfigLoadError> {
+    let doc = json::parse_document(src)?;
+    match CrawlConfig::deserialize(toml::de::Deserializer::from(doc.clone())) {
+        Ok(mut config) => {
+            let free = config.ai.questions.iter_mut();
+            free.chain(&mut config.ai.prompts).for_each(dates_to_text);
+            Ok((doc, config))
+        }
+        Err(e) => {
+            let mut err = type_error(src, &doc, &e);
+            if let Some(v) = newer(file_version(&doc)) {
+                err.message.push_str(&format!(
+                    " (die Datei hat schema_version {v}, unterstützt wird {CONFIG_SCHEMA_VERSION})"
+                ));
+            }
+            Err(err)
+        }
+    }
+}
+
+/// Datumswerte in freien Dokumenten sind Text (OUT-288). `toml` übergibt sie an `serde_json` sonst als Objekt mit einem
+/// internen Schlüssel, und der stünde danach in jeder geschriebenen Datei.
+fn dates_to_text(value: &mut Value) {
+    const DATE: &str = "$__toml_private_datetime";
+    match value {
+        Value::Array(items) => items.iter_mut().for_each(dates_to_text),
+        Value::Object(map) if map.len() == 1 && map.get(DATE).is_some_and(Value::is_string) => {
+            *value = map.remove(DATE).unwrap_or_default();
+        }
+        Value::Object(map) => map.values_mut().for_each(dates_to_text),
+        _ => {}
+    }
+}
+
+fn file_version(doc: &Document<'_>) -> Option<i64> {
+    let value = doc.get_ref().get("schema_version")?;
+    value.get_ref().as_integer()?.as_str().parse().ok()
+}
+
+fn newer(version: Option<i64>) -> Option<i64> {
+    version.filter(|v| *v > i64::from(CONFIG_SCHEMA_VERSION))
+}
+
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ModelError> {
     let fail = |what: &str, e: std::io::Error| {
         ModelError::Config(format!("{}: {what}: {e}", path.display()))
@@ -280,28 +310,120 @@ pub(super) fn line_col(src: &str, offset: usize) -> (u32, u32) {
     (line as u32, col as u32)
 }
 
-pub(super) fn load_error(
-    src: &str,
-    doc: Option<&toml::Spanned<DeTable<'_>>>,
-    e: &toml::de::Error,
-) -> ConfigLoadError {
-    let (line, column) = match e.span() {
-        Some(span) => {
-            let (l, c) = line_col(src, span.start);
-            (Some(l), Some(c))
-        }
-        None => (None, None),
-    };
-    let field = match (doc, e.span()) {
-        (Some(doc), Some(span)) => path_for_span(doc.get_ref(), &span, ""),
-        _ => None,
-    };
+/// Syntaxfehler; die Texte des TOML-Parsers geben nie Inhalte der Datei wieder.
+pub(super) fn syntax_error(src: &str, e: &toml::de::Error) -> ConfigLoadError {
+    let at = e.span().map(|span| line_col(src, span.start));
     ConfigLoadError {
         file: None,
-        line,
-        column,
-        field,
+        line: at.map(|a| a.0),
+        column: at.map(|a| a.1),
+        field: None,
         message: e.message().to_string(),
+    }
+}
+
+/// Typfehler. Die Meldung von `serde` zitiert den Wert, und der kann ein Geheimnis am falschen Ort sein (OUT-225).
+/// Deshalb entsteht sie neu aus Dokument und Schema: gefundener und erwarteter Typ; den Wert nennt nur
+/// [`Place::may_quote`].
+fn type_error(src: &str, doc: &Document<'_>, e: &toml::de::Error) -> ConfigLoadError {
+    let place = e
+        .span()
+        .and_then(|span| locate(doc.get_ref(), &span, Some(json_schema()), ""))
+        .map(Place::unknown_entry);
+    let message = match &place {
+        Some(place) => place.describe(),
+        None => "ungültiger Wert".to_string(),
+    };
+    ConfigLoadError {
+        field: place.map(|p| p.path),
+        message,
+        ..syntax_error(src, e)
+    }
+}
+
+/// Fundstelle eines Fehlers: Feldpfad, Wert und Schemaknoten (ohne Knoten: unbekanntes Feld).
+struct Place<'d, 'i> {
+    path: String,
+    value: &'d DeValue<'i>,
+    schema: Option<&'static Value>,
+}
+
+impl Place<'_, '_> {
+    /// Bei einem falschen Namen in einer Liste nennt der Parser nur die Liste; gemeint ist ihr erster unbekannter Eintrag.
+    fn unknown_entry(self) -> Self {
+        let DeValue::Array(entries) = self.value else {
+            return self;
+        };
+        let Some(node) = self
+            .schema
+            .and_then(|node| array_items(json_schema(), node))
+        else {
+            return self;
+        };
+        let unknown = entries.iter().enumerate().find_map(|(i, entry)| {
+            let path = format!("{}[{i}]", self.path);
+            let value = entry.get_ref();
+            let text = match value {
+                DeValue::String(s) => Some(s.as_ref()),
+                _ => None,
+            };
+            is_unknown_choice(&path, node, text).then_some((path, value))
+        });
+        match unknown {
+            Some((path, value)) => Place {
+                path,
+                value,
+                schema: Some(node),
+            },
+            None => self,
+        }
+    }
+
+    fn describe(&self) -> String {
+        let root = json_schema();
+        if let (DeValue::Table(table), Some(node)) = (self.value, self.schema) {
+            let required = deref(root, node)
+                .0
+                .get("required")
+                .and_then(Value::as_array);
+            let missing: Vec<&str> = required
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|key| table.get(*key).is_none())
+                .collect();
+            if !missing.is_empty() {
+                return format!("Pflichtfeld fehlt: {}", missing.join(", "));
+            }
+        }
+        let found = match self.value {
+            DeValue::String(s) if self.may_quote(s) => format!("\"{s}\""),
+            DeValue::String(_) => "Text".to_string(),
+            DeValue::Integer(_) => "Ganzzahl".to_string(),
+            DeValue::Float(_) => "Dezimalzahl".to_string(),
+            DeValue::Boolean(_) => "Wahrheitswert".to_string(),
+            DeValue::Datetime(_) => "Datum".to_string(),
+            DeValue::Array(_) => "Liste".to_string(),
+            DeValue::Table(_) => "Abschnitt".to_string(),
+        };
+        match self.schema.and_then(|node| expectation(&self.path, node)) {
+            Some(expected) => format!("{found} gefunden, erwartet: {expected}"),
+            None => format!("ungültiger Wert ({found})"),
+        }
+    }
+
+    /// Bei Auswahlfeldern hilft der getippte Name („turbo“). Genannt wird er nur, wenn er wie ein Name aussieht, und nie
+    /// dort, wo Zugangsdaten stehen; freie Dokumente haben keinen Schemaknoten.
+    fn may_quote(&self, text: &str) -> bool {
+        const LONGEST_NAME: usize = 24;
+        let private = ["auth", "http.headers"].iter().any(|section| {
+            let rest = self.path.strip_prefix(section);
+            rest.is_some_and(|r| r.is_empty() || r.starts_with(['.', '[']))
+        });
+        !private
+            && (1..=LONGEST_NAME).contains(&text.len())
+            && text.bytes().all(|b| b.is_ascii_alphabetic() || b == b'_')
+            && self.schema.is_some_and(|node| is_choice(&self.path, node))
     }
 }
 
@@ -309,37 +431,64 @@ fn contains(outer: &Range<usize>, inner: &Range<usize>) -> bool {
     outer.start <= inner.start && inner.end <= outer.end
 }
 
-/// Feldpfad des tiefsten Schlüssels/Wertes, dessen Textbereich `span` enthält. Der Bereich einer Tabelle
-/// umfasst nur ihre Kopfzeile; deshalb wird immer erst in die Inhalte abgestiegen.
-fn path_for_span(table: &DeTable<'_>, span: &Range<usize>, prefix: &str) -> Option<String> {
+/// Tiefster Schlüssel oder Wert, dessen Textbereich `span` enthält. Der Bereich einer Tabelle umfasst nur ihre
+/// Kopfzeile; deshalb wird immer erst in die Inhalte abgestiegen.
+fn locate<'d, 'i>(
+    table: &'d DeTable<'i>,
+    span: &Range<usize>,
+    schema: Option<&'static Value>,
+    prefix: &str,
+) -> Option<Place<'d, 'i>> {
+    let root = json_schema();
     for (k, v) in table.iter() {
         let path = join(prefix, k.get_ref());
+        let schema = schema.and_then(|node| child(root, node, k.get_ref()));
         match v.get_ref() {
             DeValue::Table(t) => {
-                if let Some(p) = path_for_span(t, span, &path) {
+                if let Some(p) = locate(t, span, schema, &path) {
                     return Some(p);
                 }
             }
             DeValue::Array(a) => {
+                let schema = schema.and_then(|node| array_items(root, node));
                 for (i, item) in a.iter().enumerate() {
-                    let item_path = format!("{path}[{i}]");
+                    let path = format!("{path}[{i}]");
                     if let DeValue::Table(t) = item.get_ref() {
-                        if let Some(p) = path_for_span(t, span, &item_path) {
+                        if let Some(p) = locate(t, span, schema, &path) {
                             return Some(p);
                         }
                     }
                     if contains(&item.span(), span) {
-                        return Some(item_path);
+                        return Some(Place {
+                            path,
+                            value: item.get_ref(),
+                            schema,
+                        });
                     }
                 }
             }
             _ => {}
         }
         if contains(&v.span(), span) || contains(&k.span(), span) {
-            return Some(path);
+            return Some(Place {
+                path,
+                value: v.get_ref(),
+                schema,
+            });
         }
     }
     None
+}
+
+/// Schemaknoten des Schlüssels `key`: benanntes Feld oder Eintrag einer Tabelle mit freien Schlüsseln.
+fn child(root: &'static Value, node: &'static Value, key: &str) -> Option<&'static Value> {
+    match object_properties(root, node) {
+        Some(props) => props.get(key),
+        None => deref(root, node)
+            .0
+            .get("additionalProperties")
+            .filter(|n| n.is_object()),
+    }
 }
 
 fn join(prefix: &str, key: &str) -> String {

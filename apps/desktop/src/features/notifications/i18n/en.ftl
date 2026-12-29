@@ -27,6 +27,7 @@ notice-start-dns = The start address could not be resolved (DNS).
 notice-start-connection = The connection to the start address failed.
 notice-start-tls = The TLS certificate of the start address could not be verified.
 notice-start-robots = robots.txt blocks the start address. The setting remains unchanged.
+notice-start-credentials-removed = The credentials were removed from the start address. Set up sign-ins under Authentication in the configuration.
 notice-start-redirect-host = The start address redirects to a different host.
 notice-disk-low = Low disk space. The crawl has been paused.
 notice-auth-required = The server requires Basic authentication.

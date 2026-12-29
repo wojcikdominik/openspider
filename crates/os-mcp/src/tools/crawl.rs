@@ -245,6 +245,7 @@ fn start(ctx: &ToolContext, args: &Value) -> Result<Value, ToolError> {
             "Supply exactly one of url, start_url, url_list or urls".into(),
         ));
     }
+    let mut credentials_removed = false;
     let source = if let Some(items) = args.get("url_list").or_else(|| args.get("urls")) {
         let items = items.as_array().filter(|a| !a.is_empty()).ok_or_else(|| {
             ToolError::InvalidArguments("url_list must be a nonempty list of URLs".into())
@@ -273,12 +274,19 @@ fn start(ctx: &ToolContext, args: &Value) -> Result<Value, ToolError> {
         ctx.target_policy
             .check_url(url)
             .map_err(ToolError::InvalidArguments)?;
+        // CRAWL-001: Die Engine entfernt sie ebenfalls; hier geht es um den Hinweis und um die Sitzung der App.
+        credentials_removed =
+            os_engine::parse_crawl_start(url).is_ok_and(|start| start.credentials_removed);
         CrawlSource::Spider {
-            start_url: url.to_owned(),
+            start_url: if credentials_removed {
+                os_fetch::redact::without_userinfo(url)
+            } else {
+                url.to_owned()
+            },
         }
     };
     let cfg = config(ctx, args)?;
-    if let Some(session) = &ctx.session {
+    let mut started = if let Some(session) = &ctx.session {
         let source = match source {
             CrawlSource::Spider { start_url } => crate::SessionSource::Spider { url: start_url },
             CrawlSource::List { items, label } => crate::SessionSource::List { items, label },
@@ -298,10 +306,38 @@ fn start(ctx: &ToolContext, args: &Value) -> Result<Value, ToolError> {
                 ctx.target_policy.clone(),
             )
             .map_err(session_error)?;
-        Ok(json!({"crawl_id":crawl.crawl_id,"state":crawl.state.as_str()}))
+        json!({"crawl_id":crawl.crawl_id,"state":crawl.state.as_str()})
     } else {
-        ctx.crawls.start(ctx, source, cfg)
+        ctx.crawls.start(ctx, source, cfg)?
+    };
+    if credentials_removed {
+        started["notice"] = json!(CREDENTIALS_REMOVED);
     }
+    Ok(started)
+}
+
+/// Hinweis zu einer Start-URL mit Zugangsdaten (CRAWL-001, Klarstellung 29.12.2026).
+const CREDENTIALS_REMOVED: &str =
+    "The credentials in the start URL were removed; addresses are never used to sign in. \
+     Set up sign-ins under Authentication in the app or in a configuration profile.";
+
+/// Der tatsächliche Zustand eines Crawls: erst der laufende Crawl der App oder dieses Prozesses, dann die Datei.
+pub(crate) fn live_state(
+    ctx: &ToolContext,
+    id: &str,
+    file: &os_store::CrawlFile,
+) -> Result<os_model::CrawlState, ToolError> {
+    Ok(match ctx.session.as_ref().and_then(|s| s.status(id)) {
+        Some(live) => live.state,
+        // Der Lauf dieses Prozesses kennt seinen Zustand: Nach `resume_crawl` steht in der Datei noch kurz „Pausiert“, und
+        // einen Endzustand meldet er erst, wenn er dauerhaft ist (CRAWL-130).
+        None => match ctx.crawls.state(id) {
+            Some(live) => live,
+            None => file
+                .effective_state(&os_model::SystemClock)
+                .map_err(internal)?,
+        },
+    })
 }
 
 fn status(ctx: &ToolContext, id: &str) -> Result<Value, ToolError> {
@@ -322,18 +358,7 @@ fn status(ctx: &ToolContext, id: &str) -> Result<Value, ToolError> {
         .map(|s| json!({"crawl_id":id,"progress":s.progress}))
         .or_else(|| ctx.crawls.status(id))
         .unwrap_or_else(|| json!({"crawl_id":id}));
-    let state = match ctx.session.as_ref().and_then(|s| s.status(id)) {
-        Some(live) => live.state,
-        // Der Lauf dieses Prozesses kennt seinen Zustand: Nach `resume_crawl` steht in der Datei noch kurz „Pausiert“, und
-        // einen Endzustand meldet er erst, wenn er dauerhaft ist (CRAWL-130).
-        None => match ctx.crawls.state(id) {
-            Some(live) => live,
-            None => crawl
-                .file
-                .effective_state(&os_model::SystemClock)
-                .map_err(internal)?,
-        },
-    };
+    let state = live_state(ctx, id, &crawl.file)?;
     status["state"] = json!(state.as_str());
     status["errors"] = json!(errors);
     // Der letzte Fortschritt eines beendeten Laufs gilt nicht mehr, wenn ein anderer Prozess den Crawl weitergeführt hat.

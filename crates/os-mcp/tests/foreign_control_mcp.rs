@@ -185,3 +185,37 @@ async fn a_crawl_of_the_stdio_server_is_paused_and_resumed_by_another_process() 
     assert_eq!(meta(&path, "owner_pid"), None);
     client.cancel().await.unwrap();
 }
+
+// spec: CRAWL-001
+// spec: AGENT-020
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn credentials_in_the_start_url_are_removed_with_a_notice() {
+    let home = tempfile::tempdir().unwrap();
+    let crawls: PathBuf = home.path().join("crawls");
+    let site = os_testsite::TestSite::start("out-basic-site")
+        .await
+        .unwrap();
+    let settings = McpSettings {
+        allow_private_targets: true,
+        ..McpSettings::default()
+    };
+    settings::save(&home.path().join("mcp.toml"), &settings).unwrap();
+    let command = tokio::process::Command::new(env!("CARGO_BIN_EXE_openspider-mcp"));
+    let transport = TokioChildProcess::new(command.configure(|cmd| {
+        cmd.env("OPENSPIDER_HOME", home.path())
+            .env("OPENSPIDER_SECRET_STORE", "memory")
+            .arg("--crawl-dir")
+            .arg(&crawls)
+            .args(["--allow", "crawl"]);
+    }))
+    .unwrap();
+    let client: Client = ().serve(transport).await.unwrap();
+    let url = site.url("/").replace("://", "://nutzer:geheim-001@");
+    let started = call(&client, "start_crawl", json!({ "url": url })).await;
+    let notice = started.summary()["notice"].as_str().unwrap().to_string();
+    assert!(notice.contains("removed") && !notice.contains("geheim"));
+    let id = started.summary()["crawl_id"].as_str().unwrap().to_string();
+    let path = registry::path_for(&crawls, &id.parse().unwrap());
+    assert_eq!(meta(&path, "start_url"), Some(site.url("/")));
+    client.cancel().await.unwrap();
+}

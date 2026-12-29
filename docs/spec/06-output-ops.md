@@ -3172,6 +3172,8 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
 - **Testfixture:** `tests/fixtures/config/` um JSON-Gegenstücke ergänzt; Datei mit Kommentaren; Datei mit `null`-Werten und `$schema`.
 - **Klarstellung 28.12.2026 (Festlegung des Orchestrators):**
   - `--convert-config` ersetzt eine vorhandene Ausgabedatei nur mit `--overwrite`; ohne die Angabe bleibt sie unverändert und der Aufruf endet mit Exit-Code 2. Lässt sich die Ausgabe nicht schreiben, endet er mit Exit-Code 3.
+  - Fehlt in einem Abschnitt ein Feld, gilt der Standardwert dieses Abschnitts, auch wenn der übrige Abschnitt angegeben ist (TOML und JSON).
+  - Meldungen zu falschen Typen nennen Feldpfad, gefundenen und erwarteten Typ, nie den Wert (OUT-225). Ausnahme: Bei Auswahlfeldern außerhalb von `auth` und `http.headers` darf ein Wert aus höchstens 24 ASCII-Buchstaben und Unterstrichen genannt werden (Tippfehler wie `turbo`).
   - Ein doppelter Schlüssel im selben Objekt ist ein Fehler mit Zeile und Spalte, die Datei wird nicht geladen. Datumswerte aus TOML stehen in JSON als Text.
   - `null` als Feldwert gilt als fehlendes Feld (Standardwert); `null` als Element einer Liste ist ein Fehler, die Datei wird nicht geladen.
 
@@ -3207,7 +3209,8 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - Hervorhebungen müssen nach CommonMark auch als solche lesbar sein, auch wenn direkt an der Grenze ein Satzzeichen steht (`<b>Preis:</b>10`). Lässt sich das mit Sternchen nicht ausdrücken, entfällt die Hervorhebung; sichtbare Sternchen im Fließtext sind ein Fehler.
   - Leerzeilen in Codeblöcken bleiben, wie sie im Original stehen; „höchstens eine Leerzeile“ gilt außerhalb davon. `data:`-Links werden wie `javascript:`-Links zu reinem Text.
   - Die Kommandozeile lehnt den Export vor dem Crawl nur ab, wenn das Profil weder Original- noch gerendertes HTML speichert (gerendertes zählt nur mit JavaScript-Rendering). Enthält ein geladener Crawl kein HTML, gilt das Verhalten der übrigen HTML-Exporte (OUT-045): Hinweis, keine Dateien.
-  - Obergrenzen: 64 Verschachtelungsebenen, rund 64 MiB Ausgabe je Seite. Bricht die Ausgabe an der Obergrenze ab, endet sie mit dem eigenen Absatz `[Ausgabe gekürzt]`.
+  - Als Text eines Bildes im Codeblock zählt sein Alt-Text. Geschützte Leerzeichen (`&nbsp;`) sind kein Leerraum im Sinn der HTML-Regeln und bleiben erhalten. Maskiert wird der zusammengesetzte Text, auch über Elementgrenzen hinweg (`&amp;<span>lt;</span>`).
+  - Obergrenzen: 64 Verschachtelungsebenen, rund 64 MiB Ausgabe je Seite. Bricht die Ausgabe an der Obergrenze ab, endet sie mit dem eigenen Absatz `[Ausgabe gekürzt]`, ohne Maskierung der Klammern.
 - **Akzeptanzkriterien:**
   - [ ] Golden-Test: Fixture-Seiten mit Überschriften, verschachtelten Listen, Links (relativ, absolut, `javascript:`, leer mit Bild-Alt), Bildern (mit/ohne Alt, `data:`), Tabellen (mit `th`, `colspan`, einspaltig, verschachtelt), Codeblock mit Sprache, Zitat, Definitionsliste und Sonderzeichen ergeben byte-gleich die erwarteten `.md`-Dateien (macOS, Windows, Linux).
   - [ ] Ein CommonMark/GFM-Parser liest jede erzeugte Datei ohne Fehler; Anzahl und Reihenfolge der Überschriften, Links und Bilder entsprechen dem HTML (Rundreise-Prüfung).

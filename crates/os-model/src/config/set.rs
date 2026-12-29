@@ -67,11 +67,9 @@ pub enum SetError {
 impl fmt::Display for SetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SetError::Format { input } => {
-                write!(
-                    f,
-                    "ungültige Zuweisung {input:?}: Form schlüssel=wert erwartet"
-                )
+            // Ohne `=` ist unklar, was Schlüssel und was Wert ist; die Eingabe erscheint deshalb nicht (OUT-225).
+            SetError::Format { .. } => {
+                f.write_str("ungültige Zuweisung: Form schlüssel=wert erwartet")
             }
             SetError::UnknownKey { key, suggestion } => {
                 write!(f, "unbekannter Schlüssel {key:?}")?;
@@ -201,6 +199,56 @@ fn word_or_int(root: &Value, node: &Value) -> Option<Kind> {
     }
     let (words, (min, max)) = (words?, int?);
     Some(Kind::WordOrInt { words, min, max })
+}
+
+/// Ob an der Stelle `path` feste Namen zur Auswahl stehen (auch als Listeneinträge oder neben einer Ganzzahl).
+pub(super) fn is_choice(path: &str, node: &'static Value) -> bool {
+    matches!(
+        classify(path, node),
+        Resolved::Leaf(Leaf {
+            kind: Kind::Enum(_) | Kind::EnumList(_) | Kind::WordOrInt { .. },
+            ..
+        })
+    )
+}
+
+/// Ob `value` (`None`: kein Text) an einer Stelle mit festen Namen fehl am Platz ist.
+pub(super) fn is_unknown_choice(path: &str, node: &'static Value, value: Option<&str>) -> bool {
+    match classify(path, node) {
+        Resolved::Leaf(Leaf {
+            kind: Kind::Enum(names),
+            ..
+        }) => value.is_none_or(|v| !names.iter().any(|name| name == v)),
+        _ => false,
+    }
+}
+
+/// Was an der Stelle `path` stehen darf, für Fehlermeldungen beim Laden; `None`, wenn das Schema es nicht benennt.
+pub(super) fn expectation(path: &str, node: &'static Value) -> Option<String> {
+    let kind = match classify(path, node) {
+        Resolved::Leaf(leaf) => leaf.kind,
+        Resolved::Section => return Some("Abschnitt".to_string()),
+        Resolved::NotSettable => {
+            let node = deref(json_schema(), node).0;
+            let known = [("array", "Liste"), ("object", "Abschnitt")];
+            let found = known.iter().find(|(name, _)| has_type(node, name));
+            return found.map(|(_, text)| (*text).to_string());
+        }
+    };
+    let range =
+        |min: i64, max: Option<i64>| range_text(min, max.filter(|m| *m < i64::from(u32::MAX)));
+    Some(match kind {
+        Kind::Bool => "true oder false".to_string(),
+        Kind::Int { min, max } => format!("Ganzzahl {}", range(min, max)),
+        Kind::Float { .. } => "Zahl".to_string(),
+        Kind::Str => "Text".to_string(),
+        Kind::Enum(values) => format!("einer von {}", values.join(", ")),
+        Kind::StrList => "Liste aus Texten".to_string(),
+        Kind::EnumList(values) => format!("Liste aus {}", values.join(", ")),
+        Kind::WordOrInt { words, min, max } => {
+            format!("{} oder Ganzzahl {}", words.join(", "), range(min, max))
+        }
+    })
 }
 
 /// Löst einen (vollen) Pfad im Schema auf; `None` = Schlüssel unbekannt.

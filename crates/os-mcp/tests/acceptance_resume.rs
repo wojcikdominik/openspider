@@ -1048,18 +1048,25 @@ async fn a_second_server_cannot_control_a_crawl_run_by_another_process() {
     assert_eq!(meta["owner_kind"], "mcp-stdio");
     assert_eq!(meta["owner_pid"], owner.pid().to_string());
 
-    // Ein zweiter Prozess sieht den Crawl lesend, steuern kann er ihn nicht (Steuerung nur im Besitzerprozess).
+    // Ein zweiter Prozess pausiert und setzt fort (OUT-286, Nutzerentscheidung vom 09.11.2026); stoppen kann nur der
+    // Besitzer. Angepasst mit der Freigabe des Nutzers vom 23.12.2026: Vorher fehlte die Funktion.
     let mut other = env.spawn(&["--allow", "crawl"]);
     assert_eq!(other.state(&id), "Running");
-    for tool in ["pause_crawl", "stop_crawl", "resume_crawl"] {
-        let r = other.call(tool, json!({"crawl_id": id}));
-        assert!(
-            r.is_error,
-            "{tool} im Fremdprozess ohne MCP-Fehler: {}",
-            r.text
-        );
-    }
-    // Der Crawl lief unbeeinflusst weiter und endet regulär mit dem vollständigen Ergebnis.
+    wait_until("Besitzer nimmt Anforderungen an", WAIT, || {
+        meta_dump(&file).get("control").is_some_and(|v| v == "1")
+    });
+    let r = other.call("stop_crawl", json!({"crawl_id": id}));
+    assert!(
+        r.is_error,
+        "stop_crawl im Fremdprozess ohne MCP-Fehler: {}",
+        r.text
+    );
+    let r = other.call("pause_crawl", json!({"crawl_id": id}));
+    assert!(!r.is_error, "pause_crawl im Fremdprozess: {}", r.text);
+    other.wait_state(&id, "Paused", WAIT);
+    let r = other.call("resume_crawl", json!({"crawl_id": id}));
+    assert!(!r.is_error, "resume_crawl im Fremdprozess: {}", r.text);
+    // Der Crawl läuft beim Besitzer weiter und endet regulär mit dem vollständigen Ergebnis.
     owner.wait_state(&id, "Completed", WAIT);
     assert_eq!(manifest(&file)["end_reason"], "queue_empty");
     assert_eq!(crawled_set(&file), reference);

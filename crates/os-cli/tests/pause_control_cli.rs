@@ -26,7 +26,7 @@ use os_sched::tasks::{
 use os_store::control::{self, ControlError, Request};
 use os_store::{registry, CrawlFile, OpenMode};
 use os_testsite::mocks::smtp::{Config, SmtpMock};
-use os_testsite::TestSite;
+use os_testsite::{SiteOptions, TestSite};
 
 const PATIENCE: Duration = Duration::from_secs(60);
 const EXPORT: &str = "internal_all.csv";
@@ -226,9 +226,15 @@ async fn a_signal_during_the_pause_ends_the_process_and_leaves_an_ordinary_pause
 // spec: OUT-286
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_killed_waiting_owner_leaves_a_crawl_that_can_be_resumed_elsewhere() {
-    let mut run = Paused::new(&[]).await;
-    run.child.kill().unwrap();
-    let (env, crawl, _) = run.end().await;
+    // Die Site bleibt bis zum Ende: Ein toter Host hielte den fortgesetzten Lauf an (CRAWL-149).
+    let Paused {
+        env,
+        site: _site,
+        mut child,
+        crawl,
+    } = Paused::new(&[]).await;
+    child.kill().unwrap();
+    child.wait().unwrap();
     // Nach Ablauf des Heartbeats steht `Paused` ohne wartenden Besitzer da.
     let later = SystemClock.now().plus(Duration::from_secs(11));
     let l = listing(&env);
@@ -249,6 +255,79 @@ async fn a_killed_waiting_owner_leaves_a_crawl_that_can_be_resumed_elsewhere() {
         .await;
     assert_eq!(resumed.code, 0, "{}", resumed.dump());
     assert_eq!(state(&crawl), CrawlState::Completed);
+}
+
+// Der einzige Host fällt aus, der Crawl wartet mit laufender Engine. Ohne automatisches Fortsetzen gibt es keine
+// Prüfabrufe: Nur „Fortsetzen“ aus dem anderen Prozess kann die Pause beenden.
+// spec: OUT-286
+// spec: CRAWL-149
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resume_from_another_process_lifts_the_host_pause_of_a_cli_run() {
+    let site = site("out-basic-site").await;
+    let (base, port) = (site.base_url(), site.port());
+    let env = Env::new();
+    let mut args = crawl_args(&base, &env.out(), true);
+    args.extend(["--progress", "json"].map(String::from));
+    for set in ["after_s=10", "min_failures=1", "auto_resume=false"] {
+        args.extend(["--set".to_string(), format!("speed.unresponsive.{set}")]);
+    }
+    let mut child = env
+        .command()
+        .args(&args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    until("Crawl läuft", || {
+        site.total_requests() >= 4 && env.crawl_files().len() == 1
+    })
+    .await;
+    let crawl = env.crawl_files().remove(0);
+    drop(site);
+    until("alle Hosts pausiert", || {
+        meta(&crawl, "pause_reason").as_deref() == Some("no_response")
+    })
+    .await;
+    assert_eq!(state(&crawl), CrawlState::Paused);
+
+    let options = SiteOptions {
+        port,
+        log_requests: true,
+    };
+    let dir = os_testsite::fixtures_root().join("out-basic-site");
+    let site = TestSite::start_dir_with(dir, options).await.unwrap();
+    // Länger als die Grenze der Erreichbarkeit: Der Heartbeat läuft weiter, Abrufe gibt es keine.
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert!(child.try_wait().unwrap().is_none());
+    assert_eq!(meta(&crawl, "owner_pid"), Some(child.id().to_string()));
+    let l = listing(&env);
+    let now = SystemClock.now();
+    assert!(l.controllable(now) && l.waits_for_resume(now));
+    assert_eq!(site.total_requests(), 0);
+
+    ask(&crawl, Request::Resume).await.unwrap();
+    let output = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
+        .await
+        .unwrap();
+    let ended = Run::from_output(output);
+    assert_eq!(ended.code, 0, "{}", ended.dump());
+    assert!(ended.stderr.contains(r#""phase":"paused""#));
+    // Die Engine lief durch: weder angehalten noch neu gestartet.
+    assert!(!ended.stderr.contains("Pausiert (ID"), "{}", ended.dump());
+    assert_eq!(state(&crawl), CrawlState::Completed);
+    for key in ["owner_pid", "control", "pause_reason"] {
+        assert_eq!(meta(&crawl, key), None, "{key}");
+    }
+
+    let reference = Env::new();
+    let whole = reference
+        .run_async(crawl_args(&base, &reference.out(), false))
+        .await;
+    assert_eq!(whole.code, 0, "{}", whole.dump());
+    assert_eq!(
+        pages(&env.out().join(EXPORT)),
+        pages(&reference.out().join(EXPORT))
+    );
 }
 
 /// Legt eine Anforderung so ab, wie die App sie schreibt.
@@ -488,7 +567,8 @@ impl Clock for AheadClock {
         Timestamp::from_unix_millis(SystemClock.now().unix_millis() + self.0.load(Ordering::SeqCst))
     }
     fn monotonic(&self) -> Duration {
-        SystemClock.monotonic()
+        let ahead = u64::try_from(self.0.load(Ordering::SeqCst)).unwrap();
+        SystemClock.monotonic() + Duration::from_millis(ahead)
     }
 }
 
@@ -546,6 +626,173 @@ async fn a_pause_longer_than_allowed_ends_the_run_as_aborted_without_exports() {
         assert_eq!(meta(&crawl, "owner_pid"), None);
         assert!(exports(&out).is_empty());
     }
+}
+
+// spec: OUT-286
+// spec: OUT-171
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn time_in_a_pause_does_not_count_towards_the_maximum_runtime() {
+    const MINUTE: i64 = 60_000;
+    // Laufzeit außerhalb der Pausen bei einer Grenze von 60 min: 50 min bzw. 80 min.
+    for (last, result) in [
+        (0, RunResult::Completed),
+        (30 * MINUTE, RunResult::CompletedWithWarnings),
+    ] {
+        let site = site("out-basic-site").await;
+        let env = Env::new();
+        let out = env.work.path().join("task-out");
+        let mut t = task(&site.base_url(), &out);
+        t.execution.timeout_min = Some(60);
+        // Mit einer Anfrage je Sekunde bleibt genug Crawl für beide Pausen und das Erreichen der Grenze.
+        t.crawl
+            .overrides
+            .insert("speed.max_urls_per_sec".into(), "1".into());
+        TaskStore::in_settings(env.home.path()).save(t).unwrap();
+        let history = HistoryStore::in_settings(env.home.path());
+        let shows = |result| {
+            history
+                .get("nightly", "run-1")
+                .is_some_and(|r| r.result == result)
+        };
+        let clock = Arc::new(AheadClock::default());
+        let advance = |ms: i64| clock.0.fetch_add(ms, Ordering::SeqCst);
+        let running = scheduled(
+            &env,
+            clock.clone(),
+            Arc::new(MemorySecretStore::new()),
+            "run-1",
+        );
+        until("Crawl nimmt Anforderungen an", || {
+            site.total_requests() >= 3
+                && env.crawl_files().len() == 1
+                && meta(&env.crawl_files()[0], "control").is_some()
+        })
+        .await;
+        let crawl = env.crawl_files().remove(0);
+        for round in ["1", "2"] {
+            advance(25 * MINUTE);
+            let valid = clock.now().plus(Duration::from_secs(10));
+            put_order(&crawl, "pause", &format!("pause-{round}"), valid);
+            until("Historie zeigt Paused", || shows(RunResult::Paused)).await;
+            // Jede Pause reicht für sich über die Höchstlaufzeit hinaus.
+            advance(5 * 60 * MINUTE);
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            assert!(!running.is_finished(), "Pause {round} beendet den Lauf");
+            let valid = clock.now().plus(Duration::from_secs(10));
+            put_order(&crawl, "resume", &format!("resume-{round}"), valid);
+            until("Lauf crawlt wieder", || {
+                shows(RunResult::Running) && state(&crawl) == CrawlState::Running
+            })
+            .await;
+        }
+        advance(last);
+        until("Lauf beendet", || running.is_finished()).await;
+        let ended = running.join().unwrap();
+        assert_eq!(ended.exit.code(), 0, "{}", ended.summary);
+        assert_eq!(ended.record.unwrap().result, result, "{}", ended.summary);
+        assert_eq!(exports(&out).len(), 1);
+        let complete = state(&crawl) == CrawlState::Completed;
+        assert_eq!(complete, result == RunResult::Completed);
+    }
+}
+
+/// Ein Rechner, der gleich nach der Quittung in den Ruhezustand geht: Die Uhr springt um Stunden, bevor der Crawl
+/// angehalten ist und der Lauf davon erfährt.
+// spec: OUT-286
+// spec: OUT-171
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_clock_jump_right_after_the_pause_neither_ends_the_run_nor_its_heartbeat() {
+    let site = site("out-basic-site").await;
+    let env = Env::new();
+    let out = env.work.path().join("task-out");
+    let mut t = task(&site.base_url(), &out);
+    t.execution.timeout_min = Some(60);
+    t.execution.max_pause_h = Some(5);
+    TaskStore::in_settings(env.home.path()).save(t).unwrap();
+    let clock = Arc::new(AheadClock::default());
+    let running = scheduled(
+        &env,
+        clock.clone(),
+        Arc::new(MemorySecretStore::new()),
+        "run-1",
+    );
+    until("Crawl nimmt Anforderungen an", || {
+        site.total_requests() >= 3
+            && env.crawl_files().len() == 1
+            && meta(&env.crawl_files()[0], "control").is_some()
+    })
+    .await;
+    let crawl = env.crawl_files().remove(0);
+    order_now(&crawl, "pause", "pause");
+    let asked = Instant::now();
+    while meta(&crawl, "control_ack").as_deref() != Some("pause") {
+        assert!(asked.elapsed() < PATIENCE, "nicht quittiert");
+        std::thread::yield_now();
+    }
+    clock.0.store(3 * 3_600_000, Ordering::SeqCst);
+    let jumped = clock.now().to_db();
+    until("Heartbeat nach dem Sprung", || {
+        meta(&crawl, "heartbeat_at").is_some_and(|at| at >= jumped)
+    })
+    .await;
+    // Mehrere Durchgänge der Laufzeitprüfung (alle 50 ms).
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!running.is_finished(), "der Zeitsprung beendet den Lauf");
+    assert_eq!(
+        meta(&crawl, "owner_pid"),
+        Some(std::process::id().to_string())
+    );
+    let valid = clock.now().plus(Duration::from_secs(10));
+    put_order(&crawl, "resume", "resume", valid);
+    until("Lauf beendet", || running.is_finished()).await;
+    let ended = running.join().unwrap();
+    assert_eq!(ended.exit.code(), 0, "{}", ended.summary);
+    assert_eq!(ended.record.unwrap().result, RunResult::Completed);
+    assert_eq!(state(&crawl), CrawlState::Completed);
+    assert_eq!(exports(&out).len(), 1);
+}
+
+/// Die Höchstdauer zählt ab der Annahme: Springt die Uhr gleich nach der Quittung darüber hinweg, endet der Lauf.
+// spec: OUT-286
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_maximum_pause_counts_from_the_acceptance_of_the_request() {
+    let site = site("out-basic-site").await;
+    let env = Env::new();
+    let out = env.work.path().join("task-out");
+    let mut t = task(&site.base_url(), &out);
+    t.execution.max_pause_h = Some(2);
+    TaskStore::in_settings(env.home.path()).save(t).unwrap();
+    let clock = Arc::new(AheadClock::default());
+    let running = scheduled(
+        &env,
+        clock.clone(),
+        Arc::new(MemorySecretStore::new()),
+        "run-1",
+    );
+    until("Crawl nimmt Anforderungen an", || {
+        site.total_requests() >= 3
+            && env.crawl_files().len() == 1
+            && meta(&env.crawl_files()[0], "control").is_some()
+    })
+    .await;
+    let crawl = env.crawl_files().remove(0);
+    order_now(&crawl, "pause", "pause");
+    let asked = Instant::now();
+    while meta(&crawl, "control_ack").as_deref() != Some("pause") {
+        assert!(asked.elapsed() < PATIENCE, "nicht quittiert");
+        std::thread::yield_now();
+    }
+    clock.0.store(2 * 3_600_000, Ordering::SeqCst);
+    until("Lauf endet", || running.is_finished()).await;
+    let ended = running.join().unwrap();
+    assert_eq!(ended.exit.code(), 130, "{}", ended.summary);
+    let record = ended.record.unwrap();
+    assert_eq!(
+        record.message.as_deref(),
+        Some("Pause-Höchstdauer erreicht")
+    );
+    assert_eq!(state(&crawl), CrawlState::Paused);
+    assert!(exports(&out).is_empty());
 }
 
 // spec: OUT-286

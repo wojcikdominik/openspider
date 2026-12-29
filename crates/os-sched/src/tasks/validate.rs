@@ -172,7 +172,7 @@ pub fn validate(task: &Task, env: &dyn Env) -> Vec<Issue> {
             if !start_url_valid(url) {
                 out.push(
                     Issue::error("crawl.source.url", "tasks-issue-start-url-invalid")
-                        .with("url", url.trim()),
+                        .with("url", os_fetch::redact::url(url.trim())),
                 );
             }
         }
@@ -196,7 +196,7 @@ pub fn validate(task: &Task, env: &dyn Env) -> Vec<Issue> {
                     if !start_url_valid(&source) {
                         out.push(
                             Issue::error("crawl.source.path", "tasks-issue-start-url-invalid")
-                                .with("url", source),
+                                .with("url", os_fetch::redact::url(&source)),
                         );
                     }
                 } else if !env.file_exists(&source) {

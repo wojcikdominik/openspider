@@ -8,6 +8,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use os_model::budget::MicroUsd;
 use os_model::{CrawlId, Progress};
@@ -29,7 +30,25 @@ pub struct Reporter {
     /// Kosten bezahlter Dienste und Budget für die JSON-Zeilen (05 UI-013).
     cost: Mutex<Option<(MicroUsd, Option<MicroUsd>)>>,
     /// Crawl dieses Laufs und ob er auf das Fortsetzen wartet (für die Laufhistorie, OUT-286).
-    run: Mutex<(Option<CrawlId>, bool)>,
+    run: Mutex<RunState>,
+}
+
+/// Crawl des Laufs und seine Pausen; Zeitpunkte nach der monotonen Uhr des Laufs.
+#[derive(Debug, Default)]
+struct RunState {
+    crawl: Option<CrawlId>,
+    /// Beginn der laufenden Pause; ab da ruht die Laufzeit.
+    paused_since: Option<Duration>,
+    /// Der Crawl ist angehalten und wartet auf das Fortsetzen.
+    waiting: bool,
+    paused_total: Duration,
+}
+
+impl RunState {
+    fn paused_until(&self, now: Duration) -> Duration {
+        let current = self.paused_since.map(|since| now.saturating_sub(since));
+        self.paused_total + current.unwrap_or_default()
+    }
 }
 
 /// Höchstzahl gemerkter Warnungen.
@@ -59,7 +78,7 @@ impl Reporter {
             kept_warnings: Mutex::new(Vec::new()),
             exported: Mutex::new(Vec::new()),
             cost: Mutex::new(None),
-            run: Mutex::new((None, false)),
+            run: Mutex::default(),
         })
     }
 
@@ -184,20 +203,44 @@ impl Reporter {
 
     /// Der Crawl dieses Laufs hat begonnen.
     pub fn run_started(&self, id: CrawlId) {
-        self.run.lock().unwrap_or_else(|p| p.into_inner()).0 = Some(id);
+        self.run_mut().crawl = Some(id);
     }
 
-    /// Der Crawl wartet auf das Fortsetzen bzw. läuft wieder (OUT-286).
-    pub fn paused(&self, paused: bool) {
-        self.run.lock().unwrap_or_else(|p| p.into_inner()).1 = paused;
-        if paused {
-            self.phase("paused");
-        }
+    /// Eine Pause ist angefordert (OUT-286); ab `now` (monotone Uhr des Laufs) zählt die Laufzeit nicht weiter. Aufzurufen,
+    /// bevor die Engine anhält: „Paused“ steht in der Datei, bevor sie ihr Ende meldet, und ein Rechner, der dazwischen in
+    /// den Ruhezustand geht, stellt die Uhr um Stunden vor. `now` darf zurückliegen.
+    pub fn pausing(&self, now: Duration) {
+        self.run_mut().paused_since.get_or_insert(now);
+    }
+
+    /// Der Crawl ist angehalten und wartet auf das Fortsetzen.
+    pub fn paused(&self, now: Duration) {
+        self.pausing(now);
+        self.run_mut().waiting = true;
+        self.phase("paused");
+    }
+
+    /// Die Pause endet zum Zeitpunkt `now`.
+    pub fn unpaused(&self, now: Duration) {
+        let mut run = self.run_mut();
+        run.paused_total = run.paused_until(now);
+        run.paused_since = None;
+        run.waiting = false;
     }
 
     /// Crawl dieses Laufs und ob er auf das Fortsetzen wartet.
     pub fn run_state(&self) -> (Option<CrawlId>, bool) {
-        *self.run.lock().unwrap_or_else(|p| p.into_inner())
+        let run = self.run_mut();
+        (run.crawl, run.waiting)
+    }
+
+    /// Zeit, die der Lauf bis `now` auf das Fortsetzen gewartet hat; sie zählt nicht zur Höchstlaufzeit (OUT-286).
+    pub fn paused_time(&self, now: Duration) -> Duration {
+        self.run_mut().paused_until(now)
+    }
+
+    fn run_mut(&self) -> std::sync::MutexGuard<'_, RunState> {
+        self.run.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Beginn einer Phase (`validate`, `crawl`, `paused`, `analysis`, `ai`, `export`, `send`, `notify`, `done`), nur mit
@@ -227,6 +270,8 @@ impl Reporter {
             return;
         }
         if self.json {
+            // CRAWL-149: Wartet der ganze Crawl auf nicht antwortende Hosts, heißt die Phase `paused`.
+            let phase = if p.waiting_for_hosts { "paused" } else { phase };
             let line = json!({
                 "phase": phase,
                 "crawled": p.crawled,
@@ -238,6 +283,7 @@ impl Reporter {
                 "rate": (p.rate * 10.0).round() / 10.0,
                 "state": p.state.as_str(),
                 "finishing": p.finishing,
+                "paused_hosts": p.paused_hosts.len(),
             });
             *self.snapshot.lock().unwrap_or_else(|p| p.into_inner()) = line.clone();
             write_stderr(&self.with_cost(line));
@@ -255,6 +301,12 @@ fn progress_text(p: &Progress) -> String {
             p.crawled, p.queued, p.elapsed_s
         );
     }
+    if p.waiting_for_hosts {
+        return format!(
+            "Pausiert – keine Antwort: {} gecrawlt, {} in der Warteschlange ({} s)",
+            p.crawled, p.queued, p.elapsed_s
+        );
+    }
     format!(
         "Crawl: {} gecrawlt, {} in der Warteschlange ({:.1} URLs/s, {} s)",
         p.crawled, p.queued, p.rate, p.elapsed_s
@@ -264,6 +316,28 @@ fn progress_text(p: &Progress) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // spec: OUT-286
+    // spec: OUT-171
+    #[test]
+    fn a_clock_jump_while_the_crawl_is_being_halted_counts_as_pause() {
+        const HOUR: Duration = Duration::from_secs(3600);
+        let rep = Reporter::for_task(false);
+        rep.pausing(HOUR);
+        assert!(!rep.run_state().1, "noch hält die Engine an");
+        // Ruhezustand, bevor der Lauf vom Anhalten erfährt.
+        rep.paused(4 * HOUR);
+        assert!(rep.run_state().1);
+        assert_eq!(rep.paused_time(5 * HOUR), 4 * HOUR);
+        rep.unpaused(6 * HOUR);
+        assert_eq!(rep.paused_time(9 * HOUR), 5 * HOUR);
+        assert!(!rep.run_state().1);
+        // Eine zweite Pause kommt hinzu; ohne laufende Pause ändert `unpaused` nichts.
+        rep.unpaused(9 * HOUR);
+        rep.pausing(10 * HOUR);
+        rep.unpaused(11 * HOUR);
+        assert_eq!(rep.paused_time(20 * HOUR), 6 * HOUR);
+    }
 
     #[test]
     fn warnings_are_counted() {
@@ -314,6 +388,34 @@ mod tests {
         assert_eq!(
             progress_text(&running(true)),
             "Crawl wird abgeschlossen: 1000 gecrawlt, 20 in der Warteschlange (80 s)"
+        );
+    }
+
+    // spec: CRAWL-149
+    // spec: OUT-205
+    #[test]
+    fn json_progress_counts_paused_hosts_and_names_the_crawl_pause() {
+        let rep = Reporter::new(true);
+        let mut p = running(false);
+        let line = |p: &Progress| {
+            rep.progress("crawl", p, Some(0));
+            rep.snapshot.lock().unwrap().clone()
+        };
+        assert_eq!(line(&p)["paused_hosts"], 0);
+        p.paused_hosts.push(os_model::PausedHost {
+            host: "down.site.test".into(),
+            since_s: 60,
+            next_check_s: Some(30),
+            checking: false,
+            waiting: 9,
+        });
+        assert_eq!(line(&p)["paused_hosts"], 1);
+        assert_eq!(line(&p)["phase"], "crawl", "andere Hosts laufen weiter");
+        p.waiting_for_hosts = true;
+        assert_eq!(line(&p)["phase"], "paused");
+        assert_eq!(
+            progress_text(&p),
+            "Pausiert – keine Antwort: 1000 gecrawlt, 20 in der Warteschlange (80 s)"
         );
     }
 

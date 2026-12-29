@@ -93,6 +93,24 @@ fn converting_there_and_back_keeps_every_byte() {
     );
 }
 
+// Klarstellung vom 28.12.2026: Datumswerte aus TOML stehen in JSON als Text.
+// spec: OUT-288
+#[test]
+fn converting_writes_toml_dates_as_text() {
+    let w = Work::new();
+    let input = w.put(
+        "datum.osconfig",
+        "[[ai.questions]]\ntag = 2026-12-28\nzeitpunkt = 2026-12-28T10:15:00Z\n",
+    );
+    let out = w.path("datum.osconfig.json");
+    w.convert_ok(&input, &out, &[]);
+    let value: serde_json::Value = serde_json::from_str(&read(&out)).unwrap();
+    assert_eq!(
+        value["ai"]["questions"],
+        serde_json::json!([{"tag": "2026-12-28", "zeitpunkt": "2026-12-28T10:15:00Z"}])
+    );
+}
+
 // spec: OUT-288
 #[test]
 fn lost_comments_are_mentioned_only_when_there_are_any() {
@@ -154,6 +172,11 @@ fn invalid_input_ends_with_code_2_line_and_column_and_writes_nothing() {
         (
             "null.osconfig.json",
             "{\n  \"scope\": {\n    \"include\": [null]\n  }\n}",
+            3,
+        ),
+        (
+            "doppelt.osconfig.json",
+            "{\n  \"speed\": {\"threads\": 5,\n  \"threads\": 5}\n}",
             3,
         ),
         (
@@ -361,6 +384,7 @@ async fn crawl(profile: &Path) -> (Env, Run, Vec<(String, String)>) {
     assert_eq!(run.code, 0, "{}", run.dump());
     let exports = file_names(&env.out())
         .into_iter()
+        .filter(|name| name.ends_with(".csv"))
         .map(|name| {
             let rows = read_csv(&env.out().join(&name));
             (name, golden_text(&rows, &[&base]))

@@ -22,6 +22,7 @@ mod json;
 mod migrate;
 mod prepared;
 mod schema;
+mod section_defaults;
 mod set;
 mod trap_guard;
 mod v2;
@@ -97,6 +98,7 @@ pub struct CrawlConfig {
     /// Schwellen für Page Titles.
     pub title: TextLimits,
     /// Schwellen für Meta Descriptions.
+    #[serde(deserialize_with = "section_defaults::meta_description")]
     pub meta_description: TextLimits,
     /// Schwelle für URLs.
     pub url: UrlLimits,
@@ -242,8 +244,7 @@ impl CrawlConfig {
     /// im Speicher eine Konfiguration der aktuellen Version: die neuen Abschnitte tragen ihre Standardwerte
     /// (`LoadedConfig::migrated_from` meldet das beim Laden mit [`CrawlConfig::load_str`]).
     pub fn from_toml_str(s: &str) -> Result<Self, ModelError> {
-        let mut config: CrawlConfig =
-            toml::from_str(s).map_err(|e| ModelError::Config(e.to_string()))?;
+        let (_, mut config) = io::parse(s)?;
         if (1..CONFIG_SCHEMA_VERSION).contains(&config.schema_version) {
             config.schema_version = CONFIG_SCHEMA_VERSION;
         }
@@ -251,9 +252,19 @@ impl CrawlConfig {
     }
 
     /// Schreibt alle Werte (Reihenfolge = Felddeklaration, daher stabil). Nicht gesetzte optionale Werte
-    /// (`None`) erscheinen nicht; beim Laden ergeben sie wieder `None`.
+    /// (`None`) erscheinen nicht; beim Laden ergeben sie wieder `None`. Ausnahme: `serp.mobile` und `serp.tablet` haben
+    /// eigene Standardgrenzen, dort steht statt der Kopplung (`None`) die wirksame Grenze (ONPAGE-194).
     pub fn to_toml_string(&self) -> Result<String, ModelError> {
-        toml::to_string_pretty(self).map_err(|e| ModelError::Config(e.to_string()))
+        let mut written = self.clone();
+        // Der Wertebereich von `serp.*_max_px`; die allgemeinen Grenzen haben keinen.
+        let limit = |px: u32| Some(px.clamp(1, 4000));
+        for device in [&mut written.serp.mobile, &mut written.serp.tablet] {
+            device.title_max_px = device.title_max_px.or(limit(self.title.max_px));
+            device.description_max_px = device
+                .description_max_px
+                .or(limit(self.meta_description.max_px));
+        }
+        toml::to_string_pretty(&written).map_err(|e| ModelError::Config(e.to_string()))
     }
 }
 
@@ -330,16 +341,20 @@ pub struct SpiderConfig {
     /// Canonicals.
     pub canonicals: StoreCrawl,
     /// hreflang.
+    #[serde(deserialize_with = "section_defaults::hreflang")]
     pub hreflang: StoreCrawl,
     /// Paginierung.
+    #[serde(deserialize_with = "section_defaults::pagination")]
     pub pagination: StoreCrawl,
     /// Meta Refresh.
     pub meta_refresh: StoreCrawl,
     /// Iframes.
     pub iframes: StoreCrawl,
     /// AMP.
+    #[serde(deserialize_with = "section_defaults::amp")]
     pub amp: StoreCrawl,
     /// Mobile Alternate.
+    #[serde(deserialize_with = "section_defaults::mobile_alternate")]
     pub mobile_alternate: StoreCrawl,
     /// Interne nofollow-Links folgen.
     pub follow_internal_nofollow: bool,
@@ -475,6 +490,39 @@ pub struct SpeedConfig {
     pub auto: bool,
     /// TCP-Verbindungen je Host (Schema, Host, Port): `auto` oder 1–6 (CRAWL-151).
     pub connections_per_host: ConnectionsPerHost,
+    /// Umgang mit Hosts, die gar nicht mehr antworten (CRAWL-149).
+    pub unresponsive: UnresponsiveConfig,
+}
+
+/// Host-Pause bei Nichtantwort (CRAWL-149).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct UnresponsiveConfig {
+    /// Host pausieren, wenn er gar nicht mehr antwortet.
+    pub enabled: bool,
+    /// Sekunden ohne jede Antwort, nach denen der Host als nicht antwortend gilt.
+    pub after_s: u32,
+    /// Mindestzahl aufeinanderfolgender Fehlschläge.
+    pub min_failures: u32,
+    /// Den Host von selbst wieder prüfen und fortsetzen.
+    pub auto_resume: bool,
+    /// Abstand bis zum ersten Prüfabruf in Sekunden; verdoppelt sich bis höchstens 600 s.
+    pub probe_interval_s: u32,
+    /// Höchstdauer der Pause in Minuten, danach gibt der Crawl den Host auf; 0 = unbegrenzt.
+    pub max_pause_min: u32,
+}
+
+impl Default for UnresponsiveConfig {
+    fn default() -> Self {
+        UnresponsiveConfig {
+            enabled: true,
+            after_s: 60,
+            min_failures: 5,
+            auto_resume: true,
+            probe_interval_s: 30,
+            max_pause_min: 30,
+        }
+    }
 }
 
 impl Default for SpeedConfig {
@@ -487,6 +535,7 @@ impl Default for SpeedConfig {
             max_per_host: None,
             max_urls_per_sec: None,
             connections_per_host: ConnectionsPerHost::Auto,
+            unresponsive: UnresponsiveConfig::default(),
         }
     }
 }

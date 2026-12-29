@@ -243,14 +243,17 @@ pub async fn start_with_fetcher<F: os_fetch::Fetch>(
     let dir = crate::runtime::info::effective_crawls_dir(&app.settings_snapshot(), app.config());
     let id = app.config().ids.new_crawl_id(app.config().clock.now());
     let file = os_store::registry::path_for(&dir, &id);
+    let mut credentials_removed = false;
     let source = match req.source {
-        StartSource::Spider { url } => os_engine::CrawlSource::Spider {
-            start_url: os_url::parse_start_url(&url)
-                .map_err(|e| {
-                    CmdError::invalid_input("err-start-url", "url").with_detail(e.to_string())
-                })?
-                .encoded,
-        },
+        StartSource::Spider { url } => {
+            let start = os_url::parse_crawl_start(&url).map_err(|e| {
+                CmdError::invalid_input("err-start-url", "url").with_detail(e.to_string())
+            })?;
+            credentials_removed = start.credentials_removed;
+            os_engine::CrawlSource::Spider {
+                start_url: start.url.encoded,
+            }
+        }
         StartSource::List { items, label } => os_engine::CrawlSource::List { items, label },
         StartSource::Apis { items } => return start_apis(app, ctx, cfg, file, id, items).await,
     };
@@ -293,6 +296,9 @@ pub async fn start_with_fetcher<F: os_fetch::Fetch>(
         CrawlEvent::Started(key.clone()),
     );
     remember_crawl(app, file.to_string_lossy().into_owned(), &key.0).await;
+    if credentials_removed {
+        app.push_notice(start_credentials_notice());
+    }
     Ok(CrawlRef {
         crawl_id: key.0,
         file: file.to_string_lossy().into_owned(),
@@ -408,8 +414,10 @@ pub async fn open(
     app.read_pool().unregister(&temporary);
     let (summary, cfg, state) = result?;
     let key = CrawlKey(summary.crawl_id.clone());
-    let existing = app.sessions().all().into_iter().find(|s| s.key == key);
     super::close(app, &ctx.window, false);
+    // Look only after closing: a copied file has the same crawl ID. The session this window just closed has lost its readers
+    // and points to the other file, so it must not be put back (CRAWL-127).
+    let existing = app.sessions().all().into_iter().find(|s| s.key == key);
     if let Some(s) = existing {
         app.sessions().set_current(ctx.window, s);
     } else {
@@ -853,6 +861,20 @@ async fn notify_start_robots(app: &App, s: &SessionInfo) {
     }
 }
 
+/// Hinweis, dass Zugangsdaten aus der Start-URL entfernt wurden (CRAWL-001, Klarstellung 29.12.2026); nennt sie nicht.
+pub fn start_credentials_notice() -> Notice {
+    Notice {
+        level: NoticeLevel::Warning,
+        code: "start-credentials-removed".into(),
+        args: Default::default(),
+    }
+}
+
+/// Start-URL für Anzeige und Startfeld: Crawl-Dateien von vor dem 29.12.2026 können Zugangsdaten enthalten.
+fn shown(start_url: &str) -> String {
+    os_url::redact::without_userinfo(start_url)
+}
+
 /// Hinweis, dass Lighthouse in diesem Lauf ohne die eigenen Header lief (INTEG-132, Nachtrag 28.12.2026). Stufe Warnung, weil
 /// die Oberfläche Meldungen der Stufe Info nicht zeigt; Header-Namen und -Werte stehen nicht darin.
 pub fn lighthouse_headers_notice() -> Notice {
@@ -871,7 +893,7 @@ pub fn start_robots_notice(start_url: &str, block: &os_engine::StartRobotsBlock)
         level: NoticeLevel::Warning,
         code: "start-robots".into(),
         args: [
-            ("startUrl".into(), serde_json::json!(start_url)),
+            ("startUrl".into(), serde_json::json!(shown(start_url))),
             ("url".into(), serde_json::json!(block.robots_url)),
             ("lineNumber".into(), serde_json::json!(block.line_number)),
             ("line".into(), serde_json::json!(block.rule)),
@@ -894,8 +916,8 @@ pub fn start_unreachable_notice(start_url: &str, failure: &os_engine::StartFailu
         level: NoticeLevel::Error,
         code: code.into(),
         args: [
-            ("startUrl".into(), serde_json::json!(start_url)),
-            ("url".into(), serde_json::json!(failure.url)),
+            ("startUrl".into(), serde_json::json!(shown(start_url))),
+            ("url".into(), serde_json::json!(shown(&failure.url))),
             ("reason".into(), serde_json::json!(failure.reason.as_str())),
             ("robots".into(), serde_json::json!(failure.robots)),
         ]

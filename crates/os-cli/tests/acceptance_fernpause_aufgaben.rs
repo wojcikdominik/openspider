@@ -132,15 +132,16 @@ impl Planner {
         })
     }
 
-    /// Wartet auf den laufenden Crawl der Aufgabe mit mindestens `n` Abrufen.
+    /// Wartet auf den laufenden Crawl der Aufgabe mit mindestens `n` Abrufen und gespeicherter robots.txt.
     fn await_crawl(&self, site: &TestSite, n: usize) -> PathBuf {
         wait_until("Crawl der Aufgabe läuft", || {
             page_requests(site).len() >= n
                 && self.crawls().first().is_some_and(|f| {
-                    try_meta(f).is_some_and(|m| {
-                        m.get("control").map(String::as_str) == Some("1")
-                            && m.get("state").map(String::as_str) == Some("Running")
-                    })
+                    robots_stored(f, site)
+                        && try_meta(f).is_some_and(|m| {
+                            m.get("control").map(String::as_str) == Some("1")
+                                && m.get("state").map(String::as_str) == Some("Running")
+                        })
                 })
         });
         self.crawls().remove(0)
@@ -149,6 +150,50 @@ impl Planner {
     fn pause(&self, crawl: &Path) {
         let id = ask_at(crawl, "pause", self.clock.as_ref());
         await_ack(crawl, &id, "Paused");
+    }
+
+    /// Wie [`Planner::pause`], wartet zusätzlich auf `Paused` in der Historie: Die Quittung kommt etwas früher, als der Lauf
+    /// den Beginn der Pause festhält; ein Uhrsprung dazwischen zählte als Laufzeit.
+    fn pause_task(&self, crawl: &Path, run_id: &str) {
+        self.pause(crawl);
+        wait_until("Historie zeigt Paused", || {
+            self.history()
+                .get(TASK, run_id)
+                .is_some_and(|r| r.result == RunResult::Paused)
+        });
+    }
+
+    /// Stellt die Uhr in Achteln von `limit` über die Höchstdauer hinaus vor und wartet nach jedem Schritt auf neue
+    /// Heartbeats, solange der Lauf lebt. Beginnt die Messung erst nach dem ersten Schritt, fehlt höchstens dieses Achtel;
+    /// das Ende liegt deshalb ein Achtel hinter der Höchstdauer. Mit `holds` darf der Lauf vorher nicht enden.
+    fn exceed_the_pause_limit<T>(
+        &self,
+        crawl: &Path,
+        run: &JoinHandle<T>,
+        limit: Duration,
+        holds: bool,
+    ) {
+        let step = limit / 8;
+        for by in [step; 7].into_iter().chain([step * 3 / 4]) {
+            self.clock.jump(by);
+            for _ in 0..2 {
+                let before = value(crawl, "heartbeat_at");
+                wait_until("neuer Heartbeat oder Ende des Laufs", || {
+                    run.is_finished()
+                        || try_meta(crawl).is_some_and(|m| {
+                            m.get("heartbeat_at")
+                                .is_some_and(|h| !h.is_empty() && *h != before)
+                        })
+                });
+            }
+            if holds {
+                assert!(!run.is_finished(), "Ende vor der Höchstdauer");
+                let m = meta(crawl);
+                assert_eq!(m["state"], "Paused");
+                assert_eq!(m["owner_pid"], std::process::id().to_string());
+            }
+        }
+        self.clock.jump(step * 5 / 4);
     }
 
     fn resume(&self, crawl: &Path) {
@@ -305,10 +350,7 @@ async fn a_scheduled_run_is_paused_in_the_history_and_exports_and_mails_exactly_
     assert_eq!(planner.record("run-1").result, RunResult::Running);
 
     for _ in 0..2 {
-        planner.pause(&crawl);
-        wait_until("Historie zeigt Paused", || {
-            planner.record("run-1").result == RunResult::Paused
-        });
+        planner.pause_task(&crawl, "run-1");
         let paused = planner.record("run-1");
         assert_eq!(paused.result.label(), "Paused");
         assert!(paused.ended_at.is_none() && paused.exit_code.is_none());
@@ -334,7 +376,7 @@ async fn a_scheduled_run_is_paused_in_the_history_and_exports_and_mails_exactly_
     assert!(common::is_completed(&record), "{record:?}");
     assert_eq!(planner.history().list(Some(TASK), 0, 10).len(), 1);
     assert_released(&crawl, "Completed");
-    assert!(duplicated(&site).is_empty());
+    assert_nothing_twice(&site);
 
     let files = exported(&planner.out());
     assert_eq!(files.len(), 1, "genau ein Export: {files:?}");
@@ -365,7 +407,7 @@ async fn a_paused_run_keeps_the_next_run_of_the_same_task_from_starting() {
     planner.save(&t);
     let first = planner.start("run-1");
     let crawl = planner.await_crawl(&site, 3);
-    planner.pause(&crawl);
+    planner.pause_task(&crawl, "run-1");
     planner.clock.jump(3 * HOUR);
     planner.assert_still_waiting(&crawl, Some(&first));
     wait_until("Herzschlag der Historie nach dem Sprung", || {
@@ -434,10 +476,8 @@ async fn without_a_setting_a_paused_task_ends_after_twenty_four_hours() {
     planner.save(&task(&planner, &site));
     let run = planner.start("run-1");
     let crawl = planner.await_crawl(&site, 3);
-    planner.pause(&crawl);
-    planner.clock.jump(23 * HOUR + 45 * MINUTE);
-    planner.assert_still_waiting(&crawl, Some(&run));
-    planner.clock.jump(16 * MINUTE);
+    planner.pause_task(&crawl, "run-1");
+    planner.exceed_the_pause_limit(&crawl, &run, 24 * HOUR, true);
     let run = join(run);
     assert_ended_by_the_limit(&planner, &crawl, &run);
 }
@@ -456,10 +496,8 @@ async fn the_limit_of_the_task_counts_from_the_pause_on() {
     let run = planner.start("run-1");
     let crawl = planner.await_crawl(&site, 3);
     planner.clock.jump(2 * HOUR);
-    planner.pause(&crawl);
-    planner.clock.jump(45 * MINUTE);
-    planner.assert_still_waiting(&crawl, Some(&run));
-    planner.clock.jump(16 * MINUTE);
+    planner.pause_task(&crawl, "run-1");
+    planner.exceed_the_pause_limit(&crawl, &run, HOUR, true);
     let run = join(run);
     assert_ended_by_the_limit(&planner, &crawl, &run);
 }
@@ -477,7 +515,7 @@ async fn a_limit_of_zero_waits_for_weeks_and_still_completes() {
     planner.save(&t);
     let run = planner.start("run-1");
     let crawl = planner.await_crawl(&site, 3);
-    planner.pause(&crawl);
+    planner.pause_task(&crawl, "run-1");
     planner.clock.jump(24 * 30 * HOUR);
     planner.assert_still_waiting(&crawl, Some(&run));
     planner.resume(&crawl);
@@ -533,7 +571,8 @@ async fn the_command_line_limit_ends_the_process_with_130_and_no_exports() {
         page_requests(&site).len() >= requests + 2
     });
     planner.pause(&crawl);
-    planner.clock.jump(2 * HOUR + MINUTE);
+    // Ob die erste Pause mitzählt, lässt die Spec offen; geprüft wird nur das Ende.
+    planner.exceed_the_pause_limit(&crawl, &run, 2 * HOUR, false);
     let outcome = join(run);
     assert_eq!(outcome.exit.code(), 130, "{}", outcome.summary);
     assert_released(&crawl, "Paused");
@@ -555,7 +594,7 @@ async fn time_spent_paused_does_not_count_towards_the_maximum_run_time() {
     planner.save(&t);
     let run = planner.start("run-1");
     let crawl = planner.await_crawl(&site, 3);
-    planner.pause(&crawl);
+    planner.pause_task(&crawl, "run-1");
     planner.clock.jump(3 * HOUR);
     std::thread::sleep(Duration::from_secs(16));
     planner.assert_still_waiting(&crawl, Some(&run));

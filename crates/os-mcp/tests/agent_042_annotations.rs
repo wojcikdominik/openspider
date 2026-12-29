@@ -220,7 +220,7 @@ async fn tool_and_parameter_descriptions_in_tools_list_are_english() {
 /// - verändert Zustand: startet/steuert Crawls, schreibt Dateien oder löst Anbieteraufrufe aus;
 /// - kann zerstören: beendet, löscht oder überschreibt unwiderruflich (`stop_crawl`; `export` überschreibt nie);
 /// - wirkt nach außen: kann Anfragen an fremde Server senden (Crawl, Linkmetrik-/KI-Anbieter) → `openWorldHint`.
-const CLASSIFICATION: [(&str, bool, bool, bool, bool); 21] = [
+const CLASSIFICATION: [(&str, bool, bool, bool, bool); 22] = [
     ("list_crawls", true, false, false, false),
     ("crawl_overview", true, false, false, false),
     ("query_urls", true, false, false, false),
@@ -231,6 +231,7 @@ const CLASSIFICATION: [(&str, bool, bool, bool, bool); 21] = [
     ("list_catalog", true, false, false, false),
     ("url_content", true, false, false, false),
     ("url_screenshot", true, false, false, false),
+    ("diagnose_crawl", true, false, false, false),
     ("crawl_status", true, false, false, false),
     ("start_crawl", false, true, false, true),
     ("pause_crawl", false, true, false, false),
@@ -382,7 +383,7 @@ const OFFERED_AI: [&str; 4] = [
 ];
 
 /// Die 17 Werkzeuge ohne Schalter „KI“ (wie OpenSpider 1.0.4).
-const OFFERED: [&str; 17] = [
+const OFFERED: [&str; 18] = [
     "fetch_link_metrics",
     "compare_crawls",
     "list_crawls",
@@ -400,6 +401,7 @@ const OFFERED: [&str; 17] = [
     "list_catalog",
     "url_content",
     "url_screenshot",
+    "diagnose_crawl",
 ];
 
 /// Antwort auf einen Aufruf als Text, der Werkzeugname durch einen Platzhalter ersetzt.

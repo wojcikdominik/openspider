@@ -175,6 +175,16 @@ Meilensteine (OS-Festlegung, einzige Quelle der Zuordnung): **M1** (headless, ST
   - [ ] Laufender Crawl: Antwort mit `state = running` und Hinweis, dass Zahlen vorläufig sind.
   - [ ] Unbekannte `crawl_id` → MCP-Fehler mit Hinweis auf `list_crawls`.
 - **Testfixture:** `tests/fixtures/agent-diagnose/` (Szenario in `os-testsite`): Host `a.diag.test` mit robots.txt-Sperre für `/intern/` (30 verlinkte URLs), 12 Weiterleitungsketten und einer Schleife; Host `b.diag.test` mit 25 % 500er-Antworten und Zeitüberschreitungen; Host `c.diag.test` mit 429 ab 2 Anfragen/s; zwei Seiten, deren Rendering abbricht; dazu `out-basic-site` (06) als Negativfall und `agent-injection` für AGENT-004.
+- **Klarstellung 29.12.2026 (Festlegung des Orchestrators):**
+  - Enthält der genannte Filter mehr als die Ursache (Zeitüberschreitungen, 401/403, 429/503, Rendering-Fehler), nennt `metrics.urls` die genaue Zahl der Ursache, `query.total` die Zahl des Filters, `query.exact` ist `false` und `sql` liefert über `sql_query` genau die betroffenen URLs. Enthält die Abfrage einen Host, steht sie im Untrusted-Block. Sonst ist `query.exact` `true` und beide Zahlen sind gleich.
+  - Prozentschwellen gelten für die internen URLs, absolute Schwellen für alle URLs des Crawls; mit `host` beide für die URLs dieses Hosts.
+  - `state` lautet wie bei den übrigen Werkzeugen (`Running`, `Paused`, …). Die gedrosselte Gesamtdauer steht nicht in der Crawl-Datei: `throttled_s` ist `null`, die Erklärung sagt das. Ein Zeitlimit für Crawls gibt es in der Konfiguration nicht.
+  - Bei `scope_excluded` zählen auch Ziele, die nur über Links einer Positionsregel erreichbar waren (INTEG-085). Host-Pausen (CRAWL-149) zählen für den ganzen Crawl, mit `host` nicht.
+  - `host` ohne Port meint alle Ports und Schemata dieses Hosts, mit Port nur diesen. Die Hostliste der Fehlermeldung steht im Untrusted-Block.
+  - `urls_failed` zählt URLs ohne Antwort und mit 4xx/5xx, ohne robots.txt-Sperren. `limit_reached` gilt auch, wenn das Tiefenlimit Ziele verworfen hat und der Crawl regulär endete. Die Grenze von 8.000 Zeichen gilt in beiden Sprachen.
+  - Zeitgrenze des Aufrufs: 10 s bei 100.000 URLs. In der Fixture darf Host `c.diag.test` fest mit 429 antworten.
+  - Braucht ein Befund mehrere Filter, die sich nicht überschneiden (4xx, 5xx und keine Antwort; Ketten und Schleifen), nennt `query` den größten und `query.more` die übrigen, jeweils mit `total`. `query.exact` ist dann `true`, wenn die Summe aller `total` gleich `metrics.urls` ist.
+  - Die Grenze von 8.000 Zeichen geht der Vorgabe von 8 Befunden vor: Was nicht mehr passt, zählt in `omitted`. Eine leere `crawl_id` ist wie bei allen Werkzeugen ein fehlendes Pflichtargument.
 
 ---
 

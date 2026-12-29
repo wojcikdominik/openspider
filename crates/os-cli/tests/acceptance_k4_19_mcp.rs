@@ -4,7 +4,7 @@
 //! - 10 AGENT-042, Nachtrag 01.12.2026 (K4-104), und AGENT-030, Nachtrag 01.12.2026: Die vier KI-Platzhalter
 //!   `run_decisions`, `suggest_metadata`, `redirect_mapping`, `internal_link_suggestions` erscheinen in keiner Stellung
 //!   des Schalters in `tools/list`; ihr Aufruf wird wie der eines unbekannten Werkzeugs abgelehnt; `tools/list` nennt mit
-//!   und ohne Schalter dieselben 17 Werkzeuge. Der Schalter wirkt in 1.1 am MCP-Server nur auf KI-Daten.
+//!   und ohne Schalter dieselben 18 Werkzeuge. Der Schalter wirkt in 1.1 am MCP-Server nur auf KI-Daten.
 //! - 05 UI-004, Nachträge K4-19/K4-89/SCHALTER-N1/N2: KI-Daten (Tabs, Spalten) folgen der Einstellung und ihrem Standard
 //!   (an); gespeichertes „aus“ bzw. unlesbare Datei → keine KI-Tabs; maßgeblich ist der Schalter zum Zeitpunkt der
 //!   Ausgabe.
@@ -234,7 +234,7 @@ fn all_ai_tabs() -> BTreeSet<String> {
 // spec: AGENT-030 [M4]
 // spec: UI-004 [M4]
 // acceptance: independent
-// `tools/list` in beiden Stellungen (Standard an; gespeichertes „aus“): dieselben 17 Werkzeuge, bei an dazu die gebauten
+// `tools/list` in beiden Stellungen (Standard an; gespeichertes „aus“): dieselben 18 Werkzeuge, bei an dazu die gebauten
 // KI-Werkzeuge; der Aufruf eines nicht angebotenen KI-Werkzeugs wird wie ein unbekanntes Werkzeug abgelehnt.
 #[test]
 fn tools_list_offers_the_built_ai_tools_only_when_the_switch_is_on() {
@@ -247,8 +247,8 @@ fn tools_list_offers_the_built_ai_tools_only_when_the_switch_is_on() {
     let mut s_off = off.server();
     let tools_off = s_off.tools();
 
-    assert_eq!(tools_on.len(), 21, "Schalter an: {tools_on:?}");
-    assert_eq!(tools_off.len(), 17, "Schalter aus: {tools_off:?}");
+    assert_eq!(tools_on.len(), 22, "Schalter an: {tools_on:?}");
+    assert_eq!(tools_off.len(), 18, "Schalter aus: {tools_off:?}");
     for t in AI_TOOLS {
         assert_eq!(
             tools_on.contains(t),

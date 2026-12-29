@@ -37,9 +37,10 @@ pub struct NormUrl {
 ///
 /// Führende und abschließende Leerzeichen entfallen. Fehlt das Schema, wird `http://` ergänzt
 /// (`site.test` → `http://site.test/`); `host:port` gilt ebenfalls als Eingabe ohne Schema.
-/// Abgewiesen werden alle Eingaben, die kein `http`/`https` mit nicht leerem Host ergeben.
+/// Abgewiesen werden alle Eingaben, die kein `http`/`https` mit nicht leerem Host ergeben; der Fehler nennt die Eingabe ohne
+/// Zugangsdaten (OUT-243).
 pub fn parse_start_url(input: &str) -> Result<NormUrl, UrlError> {
-    let invalid = || UrlError::Invalid(input.to_string());
+    let invalid = || UrlError::Invalid(crate::redact::url(input));
     let text = input.trim();
     if text.is_empty() {
         return Err(invalid());
@@ -100,6 +101,46 @@ fn split_scheme(text: &str) -> SchemeSplit {
         return SchemeSplit::Missing;
     }
     SchemeSplit::Broken
+}
+
+/// Start-URL eines Crawls.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CrawlStart {
+    /// Normalisierte Start-URL ohne Zugangsdaten.
+    pub url: NormUrl,
+    /// Die Eingabe enthielt Zugangsdaten; App, CLI und MCP weisen darauf hin.
+    pub credentials_removed: bool,
+}
+
+/// Wie [`parse_start_url`], ohne `nutzer:kennwort@`: Adressen dienen nie zur Anmeldung (CRAWL-001, Klarstellung 29.12.2026).
+/// Nur für die Start-URL eines neuen Crawls; Listeneinträge und Links behalten ihre Schreibweise.
+pub fn parse_crawl_start(input: &str) -> Result<CrawlStart, UrlError> {
+    let parsed = parse_start_url(input)?;
+    if parsed.url.username().is_empty() && parsed.url.password().is_none() {
+        return Ok(CrawlStart {
+            url: parsed,
+            credentials_removed: false,
+        });
+    }
+    let mut url = parsed.url;
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    Ok(CrawlStart {
+        url: normalize(&url),
+        credentials_removed: true,
+    })
+}
+
+/// Eine gespeicherte Eingabe für die Start-URL (geplante Aufgabe) ohne Zugangsdaten, sonst wie geschrieben; `None`, wenn sie
+/// keine enthält. Umfasst auch `nutzer:kennwort@host` ohne Schema.
+pub fn start_text_without_credentials(text: &str) -> Option<String> {
+    let clean = crate::redact::without_userinfo(text);
+    let found = match parse_crawl_start(text) {
+        Ok(start) => start.credentials_removed,
+        // Ein Tippfehler darf nicht zu einer anderen, gültigen Adresse werden.
+        Err(_) => !text.contains("://"),
+    };
+    (found && clean != text && parse_start_url(&clean).is_ok()).then_some(clean)
 }
 
 /// Löst einen `href` gegen die Basis-URL auf (absolut, noch nicht normalisiert; CRAWL-002).

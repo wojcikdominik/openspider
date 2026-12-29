@@ -144,6 +144,12 @@
     "longRunning": false
   },
   {
+    "name": "crawl.hostAction",
+    "args": "HostActionArgs",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
     "name": "crawl.pause",
     "args": "void",
     "ret": "void",
@@ -507,9 +513,9 @@
     "name": "config.issueCatalog",
     "args": "void",
     "ret": "IssueCatalogEntry[]",
-      "longRunning": false
-    },
-    {
+    "longRunning": false
+  },
+  {
     "name": "config.positionRulePreview",
     "args": "CrawlConfigDto",
     "ret": "PositionRulePreview",

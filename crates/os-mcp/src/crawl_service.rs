@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use os_analyze::analysis::{run_after_crawl, CancelToken};
-use os_engine::control::Listener;
+use os_engine::control::{Accepted, Listener};
 use os_engine::{CrawlHandle, CrawlRequest, CrawlSource, EngineDeps};
 use os_fetch::FetchConfig;
 use os_model::{Clock, CrawlConfig, CrawlId, IdSource, RandomIds, SystemClock};
@@ -165,9 +165,9 @@ impl CrawlService {
             ..ctx.clone()
         };
         let runtime = tokio::runtime::Handle::current();
-        let on_request = move |request| {
+        let on_request = move |accepted: Accepted| {
             let (service, ctx, runtime) = (service.clone(), ctx.clone(), runtime.clone());
-            match request {
+            match accepted.request {
                 Request::Pause => {
                     if let Some(service) = service.upgrade() {
                         service.hold(&id.to_string());
