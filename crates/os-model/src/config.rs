@@ -22,6 +22,7 @@ mod json;
 mod migrate;
 mod prepared;
 mod schema;
+mod section_defaults;
 mod set;
 mod trap_guard;
 mod v2;
@@ -97,6 +98,7 @@ pub struct CrawlConfig {
     /// Schwellen für Page Titles.
     pub title: TextLimits,
     /// Schwellen für Meta Descriptions.
+    #[serde(deserialize_with = "section_defaults::meta_description")]
     pub meta_description: TextLimits,
     /// Schwelle für URLs.
     pub url: UrlLimits,
@@ -330,16 +332,20 @@ pub struct SpiderConfig {
     /// Canonicals.
     pub canonicals: StoreCrawl,
     /// hreflang.
+    #[serde(deserialize_with = "section_defaults::hreflang")]
     pub hreflang: StoreCrawl,
     /// Paginierung.
+    #[serde(deserialize_with = "section_defaults::pagination")]
     pub pagination: StoreCrawl,
     /// Meta Refresh.
     pub meta_refresh: StoreCrawl,
     /// Iframes.
     pub iframes: StoreCrawl,
     /// AMP.
+    #[serde(deserialize_with = "section_defaults::amp")]
     pub amp: StoreCrawl,
     /// Mobile Alternate.
+    #[serde(deserialize_with = "section_defaults::mobile_alternate")]
     pub mobile_alternate: StoreCrawl,
     /// Interne nofollow-Links folgen.
     pub follow_internal_nofollow: bool,
