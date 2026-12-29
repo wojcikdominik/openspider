@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use os_model::ContentAreaConfig;
 use os_parse::dom::Document;
-use os_parse::markdown::{convert, MAX_NESTING, MAX_OUTPUT_BYTES};
+use os_parse::markdown::{convert, MAX_NESTING, MAX_OUTPUT_BYTES, TRUNCATED};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -72,6 +72,19 @@ fn links_resolve_against_the_base_element() {
 
 // spec: OUT-289
 #[test]
+fn data_links_become_text_and_code_keeps_its_blank_lines() {
+    assert_eq!(
+        md("<p><a href='data:text/html,x'>a</a> <a href=' DATA:,x'><img src=/i.png alt=B></a><a href='data:,x'></a></p>"),
+        "a ![B](http://markdown.test/i.png)\n"
+    );
+    assert_eq!(
+        md("<pre>\n\na\n\n\nb\n\n</pre><p>c</p>"),
+        "```\n\na\n\n\nb\n\n```\n\nc\n"
+    );
+}
+
+// spec: OUT-289
+#[test]
 fn page_text_never_becomes_markup_or_html() {
     assert_eq!(
         md("<p>&lt;script&gt;alert(1)&lt;/script&gt; ![x](y) &amp;lt;b&amp;gt;</p>"),
@@ -133,17 +146,102 @@ fn table_spans_and_long_base_addresses_are_bounded() {
     assert_eq!(text.matches('y').count(), 3_000);
     assert!(text.len() < 16 * 1024 * 1024, "{}", text.len());
 
-    let html = format!(
-        "<base href='http://markdown.test/{}/'>{}",
-        "a".repeat(200_000),
-        "<p><a href=x>y</a></p>".repeat(2_000)
+    assert!(!text.contains("gekürzt"));
+
+    let base = format!(
+        "<base href='http://markdown.test/{}/'>",
+        "a".repeat(200_000)
     );
-    let text = md(&html);
+    let text = md(&format!("{base}{}", "<p><a href=x>y</a></p>".repeat(2_000)));
     assert!(
         text.len() < MAX_OUTPUT_BYTES + 1024 * 1024,
         "{}",
         text.len()
     );
+}
+
+// spec: OUT-289
+#[test]
+fn output_cut_at_the_limit_ends_with_its_own_paragraph() {
+    let base = format!(
+        "<base href='http://markdown.test/{}/'>",
+        "a".repeat(200_000)
+    );
+    let end = format!("\n\n{TRUNCATED}\n");
+    assert_eq!(TRUNCATED, "\\[Ausgabe gekürzt\\]");
+    for (open, item, close) in [
+        ("", "<p><a href=x>y</a></p>", ""),
+        ("<p>", "<a href=x>y</a> ", "</p>"),
+        (
+            "<ul>",
+            "<li><blockquote><a href=x>y</a></blockquote></li>",
+            "</ul>",
+        ),
+        (
+            "<table>",
+            "<tr><td>1</td><td><a href=x>y</a></td></tr>",
+            "</table>",
+        ),
+    ] {
+        let text = md(&format!(
+            "{base}{open}{}{close}<p>Schluss</p>",
+            item.repeat(400)
+        ));
+        assert!(text.ends_with(&end), "{open}{item}");
+        assert!(!text.contains("Schluss"), "{open}{item}");
+        assert_eq!(text.matches("gekürzt").count(), 1, "{open}{item}");
+    }
+    // Endet die Seite an der Grenze, fehlt nichts.
+    let text = md(&format!(
+        "{base}<p>{}</p> <script>x</script>",
+        "<a href=x>y</a> ".repeat(336)
+    ));
+    assert!(text.len() > MAX_OUTPUT_BYTES && !text.contains("gekürzt"));
+}
+
+// spec: OUT-289
+#[test]
+fn emphasis_is_left_out_where_a_reader_would_show_its_characters() {
+    for (html, expected) in [
+        ("<b>Preis:</b>10", "Preis:10"),
+        ("<b>Preis:</b> 10", "**Preis:** 10"),
+        ("<b>Preis</b>:10", "**Preis**:10"),
+        ("x<b>(neu)</b>", "x(neu)"),
+        ("x <b>(neu)</b>", "x **(neu)**"),
+        ("<del>alt.</del>neu", "alt.neu"),
+        ("<em>a</em><strong>b</strong>", "*a***b**"),
+        ("<strong>Preis:</strong><em>neu</em>", "Preis:*neu*"),
+        ("<em>x</em><strong>(y)</strong>", "*x*(y)"),
+        ("<del><b>x</b></del>y", "**x**y"),
+        ("x<b><a href=/z>y</a></b>", "x[y](http://markdown.test/z)"),
+        // Symbole zählen je nach Leser als Satzzeichen.
+        ("<b>10€</b>x", "10€x"),
+        // Eine weggelassene Auszeichnung schadet ihren Nachbarn nicht.
+        ("<b>gut</b> <b>a:</b>b <i>auch</i>", "**gut** a:b *auch*"),
+        (
+            "<b>a</b> <b>b</b> <code>c</code> <code>d</code>",
+            "**a** **b** `c` `d`",
+        ),
+        // Codespannen, die sich nach dem Weglassen berühren, werden eine.
+        ("a<b><code>c</code></b><code>d</code>", "a`cd`"),
+        // Ohne Auszeichnung dazwischen träfe `!` auf den Link.
+        (
+            "Ja!<b><a href=/z>y</a></b>x",
+            "Ja\\![y](http://markdown.test/z)x",
+        ),
+        (
+            "<i>Ja!</i><a href=/z>y</a>",
+            "*Ja\\!*[y](http://markdown.test/z)",
+        ),
+        // Zeilenanfänge gelten nach dem Weglassen.
+        ("<b>- a:</b>b", "\\- a:b"),
+    ] {
+        assert_eq!(
+            md(&format!("<p>{html}</p>")),
+            format!("{expected}\n"),
+            "{html}"
+        );
+    }
 }
 
 /// Zeitmessung ohne parallele Last: serieller Lauf über `scripts/ci/zeitbudget-release.sh`.
@@ -157,8 +255,24 @@ mod zeitbudget {
         ignore = "Benchmark: 5-MB-Seite, Grenze gilt für den Release-Build auf der Referenzhardware"
     )]
     fn a_5_mb_page_converts_within_one_second() {
-        let block = "<h2>Titel</h2><p>Ein <b>fetter</b> Absatz mit <a href=\"/ziel?a=1#b\">Link</a> und Text, der umbricht.</p>\
+        measure(BLOCK);
+    }
+
+    // spec: OUT-289
+    #[test]
+    #[cfg_attr(
+        debug_assertions,
+        ignore = "Benchmark: 5-MB-Seite, Grenze gilt für den Release-Build auf der Referenzhardware"
+    )]
+    fn a_5_mb_page_of_unreadable_emphasis_converts_within_one_second() {
+        // Ohne Blockgrenzen: ein einziger Absatz mit vielen, teils weggelassenen Hervorhebungen.
+        measure("<b>Preis:</b>10<i>x</i><b>(neu)</b><del><i>a</i></del>b ");
+    }
+
+    const BLOCK: &str = "<h2>Titel</h2><p>Ein <b>fetter</b> Absatz mit <a href=\"/ziel?a=1#b\">Link</a> und Text, der umbricht.</p>\
              <ul><li>Eins</li><li>Zwei</li></ul><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>";
+
+    fn measure(block: &str) {
         let html = block.repeat(5 * 1024 * 1024 / block.len() + 1);
         assert!(html.len() >= 5 * 1024 * 1024);
         let start = std::time::Instant::now();
