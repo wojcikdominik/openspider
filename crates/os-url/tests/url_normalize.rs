@@ -389,10 +389,10 @@ fn a_crawl_start_has_no_credentials() {
         ),
         ("site.test/a@b", "http://site.test/a@b", false),
     ] {
-        let start = parse_crawl_start(input).unwrap();
-        assert_eq!(start.url.encoded, want, "{input:?}");
-        assert_eq!(start.credentials_removed, removed, "{input:?}");
-        assert_eq!(start.url, start(want), "{input:?}");
+        let parsed = parse_crawl_start(input).unwrap();
+        assert_eq!(parsed.url.encoded, want, "{input:?}");
+        assert_eq!(parsed.credentials_removed, removed, "{input:?}");
+        assert_eq!(parsed.url, start(want), "{input:?}");
         assert_eq!(start_text_without_credentials(input).is_some(), removed);
     }
     let error = parse_crawl_start("ftp://nutzer:kennwort@site.test/").unwrap_err();
