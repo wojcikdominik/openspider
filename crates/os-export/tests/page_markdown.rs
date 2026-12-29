@@ -318,3 +318,179 @@ async fn export_is_disabled_without_stored_html_and_pages_without_html_are_left_
     fx.file.conn().execute("DELETE FROM page_html", []).unwrap();
     assert!(!state(&cfg).enabled);
 }
+
+// --- Hervorhebungen -----------------------------------------------------------------------------------------------------
+
+/// Sichtbares Zeichen mit seinen Auszeichnungen: fett, kursiv, durchgestrichen.
+type Styled = (char, [bool; 3]);
+
+/// Was der Leser sieht, ohne Leerraum.
+fn visible(markdown: &str) -> Vec<Styled> {
+    let mut depth = [0usize; 3];
+    let mut out = Vec::new();
+    for event in Parser::new_ext(markdown, Cm::ENABLE_TABLES | Cm::ENABLE_STRIKETHROUGH) {
+        match event {
+            Event::Start(Tag::Strong) => depth[0] += 1,
+            Event::End(TagEnd::Strong) => depth[0] -= 1,
+            Event::Start(Tag::Emphasis) => depth[1] += 1,
+            Event::End(TagEnd::Emphasis) => depth[1] -= 1,
+            Event::Start(Tag::Strikethrough) => depth[2] += 1,
+            Event::End(TagEnd::Strikethrough) => depth[2] -= 1,
+            Event::Text(t) | Event::Code(t) => out.extend(
+                t.chars()
+                    .filter(|c| !c.is_whitespace())
+                    .map(|c| (c, depth.map(|d| d > 0))),
+            ),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn to_markdown(html: &str) -> String {
+    os_parse::markdown::convert(
+        &os_parse::dom::Document::parse(html),
+        &url::Url::parse("http://markdown.test/").unwrap(),
+        None,
+    )
+}
+
+/// Zufällige, aber wiederholbare Hervorhebungen; `html` und `text` beschreiben denselben Inhalt.
+struct Random {
+    state: u64,
+    html: String,
+    text: Vec<Styled>,
+}
+
+impl Random {
+    fn next(&mut self, below: u64) -> usize {
+        self.state ^= self.state << 13;
+        self.state ^= self.state >> 7;
+        self.state ^= self.state << 17;
+        usize::try_from((self.state >> 20) % below).unwrap()
+    }
+
+    fn word(&mut self, style: [bool; 3]) {
+        const WORDS: [&str; 16] = [
+            "a", "wort", "10", "Preis:", "(neu)", ".", "!", "„x“", "€", "ä", "*", "~", "_b_", "\\",
+            " ", "x y",
+        ];
+        let word = WORDS[self.next(16)];
+        self.html.push_str(word);
+        self.push(word, style);
+    }
+
+    fn push(&mut self, word: &str, style: [bool; 3]) {
+        let shown = word.chars().filter(|c| !c.is_whitespace());
+        self.text.extend(shown.map(|c| (c, style)));
+    }
+
+    fn content(&mut self, style: [bool; 3], link: bool, level: usize) {
+        for _ in 0..=self.next(4) {
+            match self.next(if level < 4 { 10 } else { 4 }) {
+                0..=3 => self.word(style),
+                4 if !link => {
+                    self.html.push_str("<a href=/z>");
+                    let before = self.text.len();
+                    self.content(style, true, level + 1);
+                    if self.text.len() == before {
+                        self.html.push('l');
+                        self.push("l", style);
+                    }
+                    self.html.push_str("</a>");
+                }
+                5 => {
+                    self.html.push_str("<code>c</code>");
+                    self.push("c", style);
+                }
+                6 => {
+                    self.html.push_str("<img src=/i alt=i>");
+                    self.push("i", style);
+                }
+                n => {
+                    let mark = n % 3;
+                    let name = ["b", "i", "del"][mark];
+                    let mut inner = style;
+                    inner[mark] = true;
+                    self.html.push_str(&format!("<{name}>"));
+                    self.content(inner, link, level + 1);
+                    self.html.push_str(&format!("</{name}>"));
+                }
+            }
+        }
+    }
+}
+
+// spec: OUT-289
+#[test]
+fn a_reader_never_shows_the_characters_of_an_emphasis() {
+    let mut random = Random {
+        state: 0x9e37_79b9_7f4a_7c15,
+        html: String::new(),
+        text: Vec::new(),
+    };
+    let (mut wrong, mut wanted, mut read) = (Vec::new(), 0, 0);
+    for round in 0..40_000 {
+        random.html.clear();
+        random.text.clear();
+        random.content([false; 3], false, 0);
+        let (open, close) = [
+            ("<p>", "</p>"),
+            ("<h2>", "</h2>"),
+            ("<ul><li>", "</li></ul>"),
+            ("<table><tr><td>", "</td><td></td></tr></table>"),
+        ][round % 4];
+        let html = format!("{open}{}{close}", random.html);
+        let markdown = to_markdown(&html);
+        let seen = visible(&markdown);
+        // Derselbe Text; ausgezeichnet ist nur, was es auch in der Seite war.
+        let same = seen.len() == random.text.len()
+            && seen.iter().zip(&random.text).all(|((a, x), (b, y))| {
+                a == b && x.iter().zip(y).all(|(shown, meant)| *meant || !shown)
+            });
+        if !same {
+            wrong.push(format!("{html}\n    {markdown}"));
+        }
+        let count = |t: &[Styled]| t.iter().flat_map(|(_, s)| s).filter(|s| **s).count();
+        wanted += count(&random.text);
+        read += count(&seen);
+    }
+    wrong.sort_by_key(String::len);
+    assert!(
+        wrong.is_empty(),
+        "{} von 40000 falsch gelesen, die kürzesten:\n{}",
+        wrong.len(),
+        wrong[..wrong.len().min(12)].join("\n")
+    );
+    println!("Hervorhebungen: {read} von {wanted} Zeichen erhalten");
+    // Weglassen ist die Ausnahme: Zwischen Leerzeichen bleibt jede Hervorhebung.
+    let clean = to_markdown("<p>ein <b>(fettes)</b> <i>Wort:</i> <del>„alt“</del> hier</p>");
+    assert_eq!(clean, "ein **(fettes)** *Wort:* ~~„alt“~~ hier\n");
+}
+
+// spec: OUT-289
+#[test]
+fn the_reader_shows_the_note_of_a_cut_page_as_its_own_paragraph() {
+    let markdown = to_markdown(&format!(
+        "<base href='http://markdown.test/{}/'><ul>{}</ul>",
+        "a".repeat(200_000),
+        "<li><a href=x>y</a></li>".repeat(400)
+    ));
+    let events: Vec<_> = Parser::new_ext(&markdown, Cm::ENABLE_TABLES).collect();
+    let end = events
+        .iter()
+        .rposition(|e| *e == Event::End(TagEnd::List(false)))
+        .unwrap();
+    assert_eq!(events[end + 1], Event::Start(Tag::Paragraph));
+    let text: String = events[end + 1..]
+        .iter()
+        .map(|e| {
+            if let Event::Text(t) = e {
+                t.as_ref()
+            } else {
+                ""
+            }
+        })
+        .collect();
+    assert_eq!(text, "[Ausgabe gekürzt]");
+}
