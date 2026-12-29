@@ -15,10 +15,11 @@ use support::{schema, Gen};
 
 fn errors(document: &Value) -> Vec<String> {
     let validator = jsonschema::validator_for(schema()).expect("Schema kompiliert");
-    validator
-        .iter_errors(document)
-        .map(|e| format!("{}: {e}", e.instance_path))
-        .collect()
+    let mut found = Vec::new();
+    if let Err(all) = validator.validate(document) {
+        found.extend(all.map(|e| format!("{}: {e}", e.instance_path)));
+    }
+    found
 }
 
 fn written(cfg: &CrawlConfig) -> Value {
