@@ -153,10 +153,16 @@ impl CrawlHandle {
         self.pause();
     }
 
-    /// „Fortsetzen“ aus einem anderen Prozess (OUT-286), solange die Engine noch arbeitet. `false`: Eine Pause oder ein
-    /// Stopp ist schon angefordert, der Lauf endet gleich; fortsetzen muss dann, wer auf sein Ende wartet.
+    /// „Fortsetzen“ aus einem anderen Prozess (OUT-286), solange die Engine noch arbeitet: Steht der Crawl nur wegen
+    /// pausierter Hosts (CRAWL-149), enden alle Host-Pausen. `false`: Eine Pause oder ein Stopp ist schon angefordert,
+    /// der Lauf endet gleich; fortsetzen muss dann, wer auf sein Ende wartet.
     pub fn resume_request(&self) -> bool {
-        self.control.stop.load(Ordering::SeqCst) == STOP_NONE
+        if self.control.stop.load(Ordering::SeqCst) != STOP_NONE {
+            return false;
+        }
+        self.control.resume_hosts.store(true, Ordering::SeqCst);
+        self.control.notify.notify_one();
+        true
     }
 
     /// Beendet den Crawl; die Warteschlange bleibt erhalten. Laufende Abrufe werden noch gespeichert.
@@ -171,6 +177,16 @@ impl CrawlHandle {
         self.control
             .threads
             .store(n.clamp(1, MAX_THREADS), Ordering::SeqCst);
+        self.control.notify.notify_one();
+    }
+
+    /// Eingriff bei einem pausierten Host (CRAWL-149); ohne Wirkung, wenn er nicht (mehr) pausiert.
+    pub fn host_action(&self, host: &str, action: crate::host_pause::HostAction) {
+        self.control
+            .host_actions
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push((host.to_string(), action));
         self.control.notify.notify_one();
     }
 
@@ -799,6 +815,8 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         memory_threads: AtomicU32::new(u32::MAX),
         stop: AtomicU8::new(STOP_NONE),
         reason: Mutex::new(None),
+        host_actions: Mutex::default(),
+        resume_hosts: Default::default(),
         hold: Default::default(),
     });
     let render_session = crate::render_glue::Session::new(
@@ -890,6 +908,7 @@ pub(crate) fn launch<F: Fetch>(setup: Setup<F>) -> CrawlHandle {
         core.frontier
             .enable_spill(crate::queue::queue_window(), file.clone());
     }
+    core.host_pauses = crate::host_pause::HostPauses::new(&cfg, deps.owner_kind);
     let hidden_result = crate::frontier::restore_hidden(&file, &cfg, &mut core);
     let mut tracker = make_tracker(
         &cfg,
@@ -1001,27 +1020,30 @@ enum End {
 }
 
 fn publish<F: Fetch>(sh: &Shared<F>, tx: &watch::Sender<Progress>) {
-    let (queued, discovered, active, memory) = {
+    let now = sh.clock.monotonic();
+    let (queued, paused_hosts, discovered, active, memory) = {
         let core = sh.core.lock().unwrap_or_else(|p| p.into_inner());
         (
-            core.frontier.len() as u64,
+            core.waiting(),
+            core.paused_hosts(now),
             core.discovered(),
             core.active as u32,
             core.memory(),
         )
     };
     diag::record_core_memory(&memory);
-    let snapshot = sh
+    let mut snapshot = sh
         .progress
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .snapshot(sh.clock.monotonic(), queued, discovered, active);
+        .snapshot(now, queued, discovered, active);
+    snapshot.paused_hosts = paused_hosts;
     tx.send_replace(snapshot);
 }
 
 /// Ende ohne Eingriff: Kein Abruf läuft mehr und es ist keiner mehr zu starten.
 fn natural_end(core: &Core) -> Option<End> {
-    if core.active != 0 {
+    if core.active != 0 || core.holds_failures() {
         None
     } else if core.frontier.is_empty() && core.deferred.is_empty() {
         Some(End::QueueEmpty)
@@ -1206,6 +1228,10 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
             .threads
             .load(Ordering::SeqCst)
             .min(ctl.memory_threads.load(Ordering::SeqCst)) as usize;
+        // CRAWL-149: Prüfabrufe und entschiedene Fehlschläge vor den regulären Abrufen, sonst fänden sie keinen Platz.
+        for item in crate::host_pause::step(&sh, target).start {
+            set.spawn(worker::process(Arc::clone(&sh), item));
+        }
         loop {
             let popped = {
                 let mut core = sh.core.lock().unwrap_or_else(|p| p.into_inner());
@@ -1225,6 +1251,15 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
                 }
                 None => break,
             }
+        }
+        // Erst jetzt sind die URLs pausierter Hosts zurückgestellt und offene Fehlschläge entscheidbar.
+        let hosts = crate::host_pause::step(&sh, target);
+        for item in hosts.start {
+            set.spawn(worker::process(Arc::clone(&sh), item));
+        }
+        if !crate::heap(|| crate::host_pause::report(&sh, &writer)).await {
+            sh.abort.store(true, Ordering::SeqCst);
+            continue;
         }
         // Ende? Außerdem: ist Auslagern oder Nachladen der Warteschlange fällig?
         {
@@ -1250,6 +1285,9 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
         let due = sh
             .lock_core()
             .next_due()
+            .into_iter()
+            .chain(hosts.due)
+            .min()
             .map(|due| due.saturating_sub(clock.monotonic()));
         tokio::select! {
             _ = tokio::time::sleep(due.unwrap_or(Duration::from_secs(3600))), if due.is_some() => {},

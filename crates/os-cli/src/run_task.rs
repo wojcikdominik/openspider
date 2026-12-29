@@ -757,8 +757,13 @@ pub async fn run_in(
         })
     };
 
-    let mut outcome =
-        exec::execute_with_clock(plan, Arc::clone(&rep), signals.clone(), ctx.clock.clone()).await;
+    let mut outcome = Box::pin(exec::execute_with_clock(
+        plan,
+        Arc::clone(&rep),
+        signals.clone(),
+        ctx.clock.clone(),
+    ))
+    .await;
     watcher.abort();
     let _ = watcher.await;
     let timeout_hit = timed_out.load(Ordering::SeqCst) && outcome.exit == Exit::Interrupted;
@@ -804,7 +809,7 @@ pub async fn run_in(
                 let crawl_id = outcome.crawl_id.clone();
                 let crawl_path = outcome.crawl_path.clone();
                 let signals2 = Signals::manual(CancelToken::new());
-                outcome = exec::execute(second, Arc::clone(&rep), signals2).await;
+                outcome = Box::pin(exec::execute(second, Arc::clone(&rep), signals2)).await;
                 outcome.crawled = outcome.crawled.or(crawled);
                 outcome.crawl_id = outcome.crawl_id.or(crawl_id);
                 outcome.crawl_path = outcome.crawl_path.or(crawl_path);

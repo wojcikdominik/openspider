@@ -270,6 +270,8 @@ impl Reporter {
             return;
         }
         if self.json {
+            // CRAWL-149: Wartet der ganze Crawl auf nicht antwortende Hosts, heißt die Phase `paused`.
+            let phase = if p.waiting_for_hosts { "paused" } else { phase };
             let line = json!({
                 "phase": phase,
                 "crawled": p.crawled,
@@ -281,6 +283,7 @@ impl Reporter {
                 "rate": (p.rate * 10.0).round() / 10.0,
                 "state": p.state.as_str(),
                 "finishing": p.finishing,
+                "paused_hosts": p.paused_hosts.len(),
             });
             *self.snapshot.lock().unwrap_or_else(|p| p.into_inner()) = line.clone();
             write_stderr(&self.with_cost(line));
@@ -295,6 +298,12 @@ fn progress_text(p: &Progress) -> String {
     if p.finishing {
         return format!(
             "Crawl wird abgeschlossen: {} gecrawlt, {} in der Warteschlange ({} s)",
+            p.crawled, p.queued, p.elapsed_s
+        );
+    }
+    if p.waiting_for_hosts {
+        return format!(
+            "Pausiert – keine Antwort: {} gecrawlt, {} in der Warteschlange ({} s)",
             p.crawled, p.queued, p.elapsed_s
         );
     }
@@ -379,6 +388,34 @@ mod tests {
         assert_eq!(
             progress_text(&running(true)),
             "Crawl wird abgeschlossen: 1000 gecrawlt, 20 in der Warteschlange (80 s)"
+        );
+    }
+
+    // spec: CRAWL-149
+    // spec: OUT-205
+    #[test]
+    fn json_progress_counts_paused_hosts_and_names_the_crawl_pause() {
+        let rep = Reporter::new(true);
+        let mut p = running(false);
+        let line = |p: &Progress| {
+            rep.progress("crawl", p, Some(0));
+            rep.snapshot.lock().unwrap().clone()
+        };
+        assert_eq!(line(&p)["paused_hosts"], 0);
+        p.paused_hosts.push(os_model::PausedHost {
+            host: "down.site.test".into(),
+            since_s: 60,
+            next_check_s: Some(30),
+            checking: false,
+            waiting: 9,
+        });
+        assert_eq!(line(&p)["paused_hosts"], 1);
+        assert_eq!(line(&p)["phase"], "crawl", "andere Hosts laufen weiter");
+        p.waiting_for_hosts = true;
+        assert_eq!(line(&p)["phase"], "paused");
+        assert_eq!(
+            progress_text(&p),
+            "Pausiert – keine Antwort: 1000 gecrawlt, 20 in der Warteschlange (80 s)"
         );
     }
 

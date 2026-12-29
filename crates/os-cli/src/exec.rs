@@ -156,7 +156,7 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
     let crawled = match (&plan.source, plan.resume) {
         (Source::Load { path }, false) => open_only(path, rep)?,
         _ => {
-            let result = crawl_phase(plan, rep, signals).await?;
+            let result = Box::pin(crawl_phase(plan, rep, signals)).await?;
             match result {
                 CrawlEnd::Done(c) => c,
                 CrawlEnd::Interrupted { id } => {
@@ -644,7 +644,7 @@ async fn crawl_phase(
             drop(file);
             let config = plan.resume_config.clone();
             let (handle, fetcher) =
-                resume_run(plan, path, config, stored, hook.clone(), rep).await?;
+                Box::pin(resume_run(plan, path, config, stored, hook.clone(), rep)).await?;
             (handle, path.clone(), meta.crawl_id, fetcher)
         }
         Source::Spider { .. } | Source::List { .. } => {
@@ -677,7 +677,7 @@ async fn crawl_phase(
                 project: plan.project.clone(),
                 name: plan.name.clone(),
             };
-            let handle = start_crawl(fetcher.clone(), request, deps)
+            let handle = Box::pin(start_crawl(fetcher.clone(), request, deps))
                 .await
                 .map_err(|e| engine_error(e, false))?;
             (handle, path, id, fetcher)
@@ -741,7 +741,7 @@ async fn crawl_phase(
                     .and_then(|file| file.config())
                     .map_err(store_err)?;
                 (handle, fetcher) =
-                    resume_run(plan, &path, None, stored, hook.clone(), rep).await?;
+                    Box::pin(resume_run(plan, &path, None, stored, hook.clone(), rep)).await?;
                 continue;
             }
             PauseEnd::Interrupted => return Ok(CrawlEnd::Interrupted { id }),
@@ -1016,11 +1016,13 @@ async fn monitor(
     }
 }
 
-/// Meldungen der laufenden Engine, die auf der Kommandozeile erscheinen: verworfene Sitemap-Angaben (CRAWL-148).
+/// Meldungen der laufenden Engine, die auf der Kommandozeile erscheinen: verworfene Sitemap-Angaben (CRAWL-148)
+/// und Host-Pausen (CRAWL-149).
 fn report_notices(handle: &CrawlHandle, rep: &Reporter) {
     use os_engine::host_pace::NetworkNotice as N;
     for notice in handle.take_network_notices() {
         match notice {
+            N::HostPause(event) => rep.info(event.message()),
             N::SitemapEntryRejected(rejected) => rep.warn(rejected.message()),
             N::CrawlDelayCapped { .. } | N::Throttled { .. } | N::ThrottleCleared { .. } => {}
         }
@@ -2221,4 +2223,34 @@ fn labeled_writer_options(
     let mut opts = os_export::pipeline::writer_options(cfg);
     opts.header_labels = labels.clone();
     opts
+}
+
+#[cfg(test)]
+mod future_size_tests {
+    use super::*;
+
+    fn future_size<A, F: std::future::Future>(_: impl FnOnce(A) -> F) -> usize {
+        std::mem::size_of::<F>()
+    }
+
+    // Diese Futures leben im Stack des Aufrufers; Start und Fortsetzen des Crawls liegen deshalb auf dem Heap (zuvor
+    // 33 KiB je Crawl-Phase und 82 KiB je geplantem Lauf, aarch64 debug).
+    // spec: OUT-161
+    #[test]
+    fn run_futures_have_bounded_size() {
+        type Args = (&'static Plan, &'static Arc<Reporter>, &'static Signals);
+        type Task = (
+            &'static crate::run_task::RunCtx,
+            &'static dyn crate::run_task::TaskHooks,
+            Signals,
+            Arc<Reporter>,
+        );
+        let crawl = future_size(|(p, r, s): Args| crawl_phase(p, r, s));
+        let whole = future_size(|(p, r, s): Args| run(p, r, s));
+        let task = future_size(|(c, h, s, r): Task| crate::run_task::run_in(c, "", h, s, r));
+        eprintln!("crawl_phase {crawl}, run {whole}, run_in {task} bytes");
+        assert!(crawl <= 8 * 1024, "crawl_phase: {crawl} bytes");
+        assert!(whole <= 16 * 1024, "run: {whole} bytes");
+        assert!(task <= 32 * 1024, "run_in: {task} bytes");
+    }
 }

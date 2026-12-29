@@ -41,7 +41,7 @@ pub use indexability::{evaluate, IndexabilityInput};
 pub use issue::*;
 pub use parse::*;
 pub use parse_m2::*;
-pub use progress::Progress;
+pub use progress::{PausedHost, Progress};
 pub use time::*;
 pub use value::Value;
 pub use write::*;

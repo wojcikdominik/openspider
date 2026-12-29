@@ -87,6 +87,8 @@ fn progress_json_field_names_are_fixed() {
         memory_stage: None,
         file_bytes: None,
         finishing: false,
+        paused_hosts: Vec::new(),
+        waiting_for_hosts: false,
     };
     let v = serde_json::to_value(&p).unwrap();
     for key in [

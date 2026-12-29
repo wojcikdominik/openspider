@@ -23,6 +23,8 @@ fn sample() -> Progress {
         memory_stage: None,
         file_bytes: None,
         finishing: false,
+        paused_hosts: Vec::new(),
+        waiting_for_hosts: false,
     }
 }
 
