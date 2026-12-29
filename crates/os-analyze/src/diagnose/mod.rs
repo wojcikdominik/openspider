@@ -273,6 +273,12 @@ fn conditions(tabs: &[TabDef]) -> Conditions {
     let blocked = of(TAB, "Blocked by Robots.txt");
     let chains = of(TAB, "Internal Redirect Chain");
     let loops = of(TAB, "Internal Redirect Loop");
+    // Jede URL, die in eine Schleife führt, steht im Filter der Ketten; nur die Selbst-Weiterleitung nicht (ONPAGE-060). So
+    // bleibt die Bedingung ohne rekursives WITH, das `sql_query` ablehnt (AGENT-014).
+    let self_loop = format!(
+        "{ANSWERED} AND u.is_internal = 1 AND u.redirect_target_id = u.id AND EXISTS \
+         (SELECT 1 FROM url_flags f WHERE f.url_id = u.id AND f.flag = 'redirect_loop')"
+    );
     let render = |values: &str| {
         format!("u.in_tables = 1 AND u.id IN (SELECT url_id FROM render_pages WHERE status = '{values}')")
     };
@@ -342,7 +348,7 @@ fn conditions(tabs: &[TabDef]) -> Conditions {
         ("auth", status("401, 403")),
         ("status_401", status("401")),
         ("status_403", status("403")),
-        ("redirects", format!("(({chains}) OR ({loops}))")),
+        ("redirects", format!("(({chains}) OR ({self_loop}))")),
         ("chains", chains),
         ("loops", loops),
         (
@@ -876,8 +882,8 @@ fn findings(
         out.push(f);
     }
 
-    let (rendered, failed) = (run.sum("rendered"), run.sum("render_failures"));
-    if failed.all >= 5 || (failed.all > 0 && percent(failed.all, rendered.all) >= 1.0) {
+    let failed = run.sum("render_failures");
+    if failed.all >= 5 || run.share(failed) >= 1.0 {
         let mut f = run.finding(
             Code::RenderFailures,
             "render_failures",
@@ -974,11 +980,13 @@ fn complete(
         let page = views::query_view_in(tabs, file, cfg, &query)?;
         q.total = page.total;
     }
+    // `query` nennt den größten Filter, `query.more` die übrigen.
+    finding.queries.sort_by_key(|q| std::cmp::Reverse(q.total));
     // Die Ursache ist eine Teilmenge jeder genannten Ansicht: gleiche Zahl heißt gleiche URLs.
-    let exact = match (finding.report, finding.code) {
-        (Some(report), _) => report == "Queued URLs" && search.is_none(),
-        (None, Code::RedirectChains) => true,
-        (None, _) => finding.queries.iter().map(|q| q.total).sum::<u64>() == finding.urls,
+    let exact = match finding.report {
+        Some(report) => report == "Queued URLs" && search.is_none(),
+        // Eine Schleife aus mehreren URLs steht auch im Filter der Ketten (ONPAGE-060): Dann ist die Summe größer.
+        None => finding.queries.iter().map(|q| q.total).sum::<u64>() == finding.urls,
     };
     if !exact && finding.urls > 0 {
         finding.sql = Some(format!(

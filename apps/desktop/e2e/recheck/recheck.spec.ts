@@ -43,6 +43,8 @@ const test = base.extend<{ site: Site; start: (lang?: "de") => Promise<void> }>(
     expect(bridge).not.toBeNull();
     await use(async (lang) => {
       await page.goto(`/?bridge=${encodeURIComponent(bridge!.url)}`);
+      // Vorher kennt die Tab-Leiste ihre Tabs noch nicht; eine Auswahl per `select` verpufft dann.
+      await expect(page.locator("[data-shell-ready]")).toHaveAttribute("data-shell-ready", "true");
       await page.evaluate(async (url) => {
         const path = "/src/ipc/crawl.ts";
         const { crawl } = await import(/* @vite-ignore */ path);
@@ -184,9 +186,11 @@ test("Fortschritt und Abbruch: die Zusammenfassung nennt auf Deutsch die nicht g
   await expect(dialog.getByTestId("recheck-urls")).toHaveText("61 URLs werden abgerufen.");
   await axe(page);
   await dialog.getByRole("button", { name: "Prüfung starten" }).click();
-  await expect(page.getByRole("progressbar", { name: "Fehler werden erneut geprüft" })).toBeVisible();
+  const progress = page.getByRole("progressbar", { name: "Fehler werden erneut geprüft" });
+  await expect(progress).toBeVisible();
   await expect.poll(() => site.requests.length).toBeGreaterThan(0);
-  await page.getByRole("button", { name: "Abbrechen", exact: true }).click();
+  // Die Seitenleiste bietet beim Zählen zeitweise ebenfalls „Abbrechen“ an.
+  await page.locator("div").filter({ has: progress }).last().getByRole("button", { name: "Abbrechen", exact: true }).click();
   await expect(page.getByText("Wird abgebrochen…")).toBeVisible();
   release();
   const summary = page.getByRole("dialog", { name: "Fehler erneut geprüft" });

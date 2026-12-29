@@ -66,14 +66,15 @@ for (const [lang, structured] of [["de", "Strukturierte Daten"], ["en", "Structu
     const names = await tabs.allInnerTexts();
     const social = names.findIndex((n) => n.trim() === "Social");
     expect(names[social - 1]?.trim()).toBe(structured);
+    // Die Tabelle zeichnet auf ein Canvas; ihre Zellen stehen nur im Baum für Hilfsmittel, nie sichtbar im DOM.
     const table = page.locator("section.u10-table");
     await pick(page, "Open Graph Missing");
-    await expect(table.getByText(`${base}/`, { exact: true })).toBeVisible();
-    await expect(table.getByText(`${base}/partial`, { exact: true })).toHaveCount(0);
+    await expect(table.getByRole("gridcell", { name: `${base}/`, exact: true })).toBeAttached();
+    await expect(table.getByRole("gridcell", { name: `${base}/partial`, exact: true })).toHaveCount(0);
     for (const filter of ["Open Graph Incomplete", "Twitter Card Invalid Type"]) {
       await pick(page, filter);
-      await expect(table.getByText(`${base}/partial`, { exact: true })).toBeVisible();
-      await expect(table.getByText(`${base}/`, { exact: true })).toHaveCount(0);
+      await expect(table.getByRole("gridcell", { name: `${base}/partial`, exact: true })).toBeAttached();
+      await expect(table.getByRole("gridcell", { name: `${base}/`, exact: true })).toHaveCount(0);
     }
   });
 

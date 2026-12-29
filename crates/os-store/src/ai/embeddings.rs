@@ -15,6 +15,7 @@ use os_model::CrawlConfig;
 use rusqlite::OptionalExtension;
 
 use crate::error::StoreError;
+use crate::owner::{atomic, immediate};
 
 /// Tabellenname (stabil über Paketübergaben).
 pub const TABLE: &str = "ai_embeddings";
@@ -105,14 +106,7 @@ pub fn put(
     for row in rows {
         check(source, row)?;
     }
-    conn.execute_batch("SAVEPOINT ai_embeddings_put")?;
-    let result = insert(conn, source, rows);
-    conn.execute_batch(if result.is_ok() {
-        "RELEASE ai_embeddings_put"
-    } else {
-        "ROLLBACK TO ai_embeddings_put; RELEASE ai_embeddings_put"
-    })?;
-    result
+    atomic(conn, || insert(conn, source, rows))
 }
 
 fn insert(
@@ -406,8 +400,8 @@ pub fn current_inputs(conn: &Connection) -> Result<BTreeMap<i64, String>, StoreE
 
 /// Schreibt die Hashes; leer = Seite ohne Text. Rückgabe: Hat sich einer geändert?
 pub fn set_current_inputs(conn: &Connection, rows: &[(i64, String)]) -> Result<bool, StoreError> {
-    let known = current_inputs(conn)?;
-    let tx = conn.unchecked_transaction()?;
+    let tx = immediate(conn)?;
+    let known = current_inputs(&tx)?;
     let mut changed = false;
     for (url_id, hash) in rows {
         if known.get(url_id).map_or("", String::as_str) != hash {
@@ -696,14 +690,14 @@ pub fn select(conn: &Connection, choice: &str, source: &EmbeddingSource) -> Resu
 /// und Begleitdateien.
 pub fn import_from(conn: &Connection, other: &Path) -> Result<u64, StoreError> {
     let source = crate::files::open_raw_metadata(other)?;
-    let tx = conn.unchecked_transaction()?;
+    let tx = immediate(conn)?;
     let imported = copy_by_address(&tx, &source.conn);
     if !source.is_locked() && (imported.is_err() || !source.still_valid(other)) {
         // Während des Lesens hat jemand geschrieben: alles verwerfen und unter Sperren neu lesen.
         tx.rollback()?;
         drop(source);
         let locked = crate::files::open_raw_readonly(other)?;
-        let tx = conn.unchecked_transaction()?;
+        let tx = immediate(conn)?;
         let imported = copy_by_address(&tx, &locked)?;
         tx.commit()?;
         return Ok(imported);

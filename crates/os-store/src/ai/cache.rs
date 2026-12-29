@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use crate::error::StoreError;
+use crate::owner::immediate;
 
 /// Tabellenname (stabil über Paketübergaben).
 pub const TABLE: &str = "ai_cache";
@@ -258,7 +259,7 @@ pub fn import_from(conn: &Connection, source: &Path) -> Result<CacheImport, Stor
         read: rows.len() as u64,
         ..CacheImport::default()
     };
-    let tx = conn.unchecked_transaction()?;
+    let tx = immediate(conn)?;
     {
         let mut insert = tx.prepare(&format!(
             "INSERT OR IGNORE INTO ai_cache ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"

@@ -67,6 +67,18 @@ async fn without_html_storage_the_call_fails_before_any_request() {
             ],
         )
         .await,
+        // Gerendertes HTML zählt nur mit JavaScript-Rendering.
+        crawl(
+            &env,
+            &site,
+            &[
+                "--bulk-export",
+                NAME,
+                "--set",
+                "extraction.store_rendered_html=true",
+            ],
+        )
+        .await,
         run(&env, &list).await,
     ] {
         assert_eq!(result.code, 2, "{}", result.dump());

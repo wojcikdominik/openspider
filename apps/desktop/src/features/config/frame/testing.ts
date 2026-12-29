@@ -146,7 +146,11 @@ export function installConfigCore(core: MockCore, initial: ConfigJson = defaultC
   h.set("config.testRules", (args) => testRules(args as TestRulesArgs));
   h.set("crawl.validateStartUrl", (args) => {
     try {
-      return { normalized: new URL((args as { input: string }).input).href };
+      const url = new URL((args as { input: string }).input);
+      const credentialsRemoved = !!(url.username || url.password);
+      url.username = "";
+      url.password = "";
+      return { normalized: url.href, credentialsRemoved };
     } catch {
       throw err("InvalidInput", "err-url", "input");
     }

@@ -161,7 +161,7 @@ pub fn outline(markdown: &str) -> String {
                 let (name, body) = stack.pop().unwrap();
                 let parent = stack.last_mut().unwrap();
                 if name == "p" && parent.0 == "li" {
-                    if !parent.1.is_empty() {
+                    if !parent.1.is_empty() && !ends_with_block(&parent.1) {
                         parent.1.push(' ');
                     }
                     parent.1.push_str(&body);
@@ -185,6 +185,16 @@ pub fn outline(markdown: &str) -> String {
     }
     assert_eq!(stack.len(), 1);
     stack.pop().unwrap().1
+}
+
+/// Endet der Umriss mit einem Blockelement? Leerraum daneben ist ohne Bedeutung. Ein `<` im Seitentext ist im Umriss `‹`.
+fn ends_with_block(outline: &str) -> bool {
+    [
+        "</h1>", "</h2>", "</h3>", "</h4>", "</h5>", "</h6>", "</pre>", "</quote>", "</ul>",
+        "</ol>", "</table>", "<hr>",
+    ]
+    .iter()
+    .any(|end| outline.ends_with(end))
 }
 
 /// Prüft alle Fälle und nennt am Ende jeden, der abweicht.

@@ -5,6 +5,7 @@
 //! Die Tabelle enthält nur Grenzwerte; der Verbrauch kommt aus den Protokollen (`ai_requests`, ab M5
 //! `dfs_cost_log`).
 use super::requests::{latest_over_reservation, AiRequestsSpend};
+use crate::owner::immediate;
 use crate::StoreError;
 use os_model::budget::{BudgetLimits, CrawlBudgetLedger, MicroUsd, SpendSource, AREA_AI};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -44,7 +45,7 @@ pub fn save_limits(conn: &Connection, limits: &BudgetLimits) -> Result<(), Store
         return Err(StoreError::InvalidInput("empty budget task".into()));
     }
     let acks = load_over_reservation_acks(conn)?;
-    let tx = conn.unchecked_transaction()?;
+    let tx = immediate(conn)?;
     tx.execute("DELETE FROM api_budget", [])?;
     let warn = i64::from(limits.warning_percent);
     let crawl = if limits.unlimited {

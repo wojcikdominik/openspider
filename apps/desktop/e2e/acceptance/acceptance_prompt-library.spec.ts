@@ -37,8 +37,8 @@ async function openPrompts(page: Page): Promise<Locator> {
   await page.getByRole("menu").getByRole("menuitem").first().click();
   const cfg = page.locator(".os-config-dialog");
   await expect(cfg).toBeVisible({ timeout: 10_000 });
-  await cfg.locator(".os-config-nav .os-config-item", { hasText: /Prompts/ }).click();
-  await expect(cfg.locator('[data-page-id="ai-prompts"]')).toBeVisible();
+  await cfg.locator(".os-config-nav .os-config-item", { hasText: /prompts/i }).click();
+  await expect(cfg.locator('.os-cfg-page[data-page-id="ai-prompts"]')).toBeVisible();
   return cfg;
 }
 
@@ -69,7 +69,9 @@ for (const lang of ["de", "en"] as const) {
     const card = cfg.locator("li[data-prompt]");
     await expect(card).toHaveCount(1);
     await card.locator(".os-ai-prompt-toggle").click();
-    await card.locator("summary", { hasText: t.more }).click();
+    // Bei einer Vorlage mit eigenen Angaben steht „Erweitert“ schon offen; ein Klick würde es schließen.
+    const more = card.locator("summary", { hasText: t.more });
+    if (!(await more.evaluate((summary) => (summary.parentElement as HTMLDetailsElement).open))) await more.click();
     await card.getByRole("button", { name: t.empty }).click();
     await page.getByRole("option", { name: t.send, exact: true }).click();
     await card.getByRole("button", { name: t.save }).click();

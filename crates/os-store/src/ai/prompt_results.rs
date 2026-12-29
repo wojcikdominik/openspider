@@ -13,6 +13,7 @@ use super::cache::{self, CacheRow};
 use super::embeddings::{self, EmbeddingSource, NewEmbedding};
 use super::requests::{insert_with_details, RequestDetails, RequestRecord};
 use super::suggestions::mark_changed;
+use crate::owner::atomic;
 use crate::StoreError;
 
 /// Verbindungstyp, damit Aufrufer ohne eigene `rusqlite`-Abhängigkeit ihn benennen können.
@@ -92,20 +93,6 @@ fn write(conn: &Connection, r: &PromptResult) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn savepoint<T>(
-    conn: &Connection,
-    work: impl FnOnce() -> Result<T, StoreError>,
-) -> Result<T, StoreError> {
-    conn.execute_batch("SAVEPOINT ai_prompt_results")?;
-    let result = work();
-    conn.execute_batch(if result.is_ok() {
-        "RELEASE ai_prompt_results"
-    } else {
-        "ROLLBACK TO ai_prompt_results; RELEASE ai_prompt_results"
-    })?;
-    result
-}
-
 /// Vektor einer Seite: Kennung, Hash des gesendeten Texts, Werte.
 pub type PageVector = (i64, String, Vec<f32>);
 
@@ -124,7 +111,7 @@ pub struct PromptCommit {
 /// Schreibt Protokoll, Cache, Vektoren und Ergebnisse in einem Zug (08 AI-020: ganz oder gar nicht) und meldet die URLs an den
 /// Änderungsfeed.
 pub fn commit(conn: &Connection, c: &PromptCommit) -> Result<(), StoreError> {
-    savepoint(conn, || {
+    atomic(conn, || {
         let mut last = None;
         for (record, details) in &c.requests {
             last = Some(insert_with_details(conn, record, details)?);
@@ -173,7 +160,7 @@ pub fn set_status(
     if url_ids.is_empty() {
         return Ok(());
     }
-    savepoint(conn, || {
+    atomic(conn, || {
         for url_id in url_ids {
             write(
                 conn,

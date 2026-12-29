@@ -17,7 +17,7 @@ export function resolveSitemaps(entries: readonly string[], startUrl: string | n
 export function SitemapPreview() {
   const t = useT();
   const { draft } = useConfig();
-  const startUrl = useHeader((s) => (s.mode === "spider" ? startInput(s.url).url : null));
+  const startUrl = useHeader((s) => (s.mode === "spider" ? startInput(s.url) : null));
   const rows = resolveSitemaps(draft.get<string[] | undefined>("sitemaps.urls") ?? [], startUrl);
   if (rows.length === 0) return null;
   return (

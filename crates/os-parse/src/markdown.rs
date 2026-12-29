@@ -37,8 +37,9 @@ pub const MAX_NESTING: usize = 64;
 pub const MAX_FILL_CELLS: usize = 1_000_000;
 /// Obergrenze der Ausgabe; sie wird um höchstens einen Block überschritten.
 pub const MAX_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
-/// Letzter Absatz einer an [`MAX_OUTPUT_BYTES`] abgebrochenen Ausgabe; zu lesen als `[Ausgabe gekürzt]`.
-pub const TRUNCATED: &str = "\\[Ausgabe gekürzt\\]";
+/// Letzter Absatz einer an [`MAX_OUTPUT_BYTES`] abgebrochenen Ausgabe; ohne Maskierung. Ein
+/// Verweis kann daraus nicht werden: Klammern aus dem Text der Seite sind immer maskiert.
+pub const TRUNCATED: &str = "[Ausgabe gekürzt]";
 /// Größte Zahl eines Listenzeichens (CommonMark: neun Ziffern).
 const MAX_LIST_NUMBER: u32 = 999_999_999;
 
@@ -284,10 +285,10 @@ struct Inline {
     emphasis: Emphasis,
     /// Seit dem letzten Zeichen beendete Auszeichnungen; nach Leerraum beginnen sie neu, sonst laufen sie weiter.
     ended: [bool; 5],
-    /// Zurückgehaltener Leerraum.
+    /// Zurückgehaltener Leerraum: zusammengefasste Leerzeichen, geschützte Leerzeichen und harte Umbrüche (`\` und LF).
     space: String,
-    /// Zurückgehaltene harte Umbrüche.
-    breaks: usize,
+    /// Stelle des letzten `&` aus dem Text der Seite, das noch nicht maskiert ist.
+    ampersand: Option<usize>,
     /// `marks` und `open` können voneinander abweichen.
     dirty: bool,
 }
@@ -368,7 +369,7 @@ impl Inline {
     /// Bringt die offenen Auszeichnungen auf den gewünschten Stand und schreibt zurückgehaltenen Leerraum.
     /// `code`: der folgende Inhalt darf in einer Codespanne stehen (Text ja, Bilder und Adressen nein).
     fn sync(&mut self, code: bool) {
-        if !self.dirty && self.space.is_empty() && self.breaks == 0 && code {
+        if !self.dirty && self.space.is_empty() && code {
             return;
         }
         // Ein Link, der in einem früheren Block schon steht, beginnt nicht noch einmal.
@@ -389,26 +390,22 @@ impl Inline {
             .zip(&target)
             .take_while(|((a, _), b)| a == *b)
             .count();
-        if self.breaks > 0 || !self.space.is_empty() {
+        if !self.space.is_empty() {
             let ended = self.open.iter().position(|(m, _)| self.ended[*m as usize]);
             keep = keep.min(ended.unwrap_or(keep));
         }
         self.ended = [false; 5];
-        if self.breaks > 0 && keep > 0 && self.open[keep - 1].0 == Mark::Code {
+        if self.space.contains('\n') && keep > 0 && self.open[keep - 1].0 == Mark::Code {
             keep -= 1;
         }
         self.close_to(keep);
         if self.buf.is_empty() {
-            // Leerraum am Blockanfang entfällt.
-        } else if self.breaks > 0 {
-            for _ in 0..self.breaks {
-                self.buf.push_str("\\\n");
-            }
+            // Leerraum am Blockanfang entfällt, geschützte Leerzeichen bleiben.
+            self.buf.push_str(self.space.trim_start_matches(' '));
         } else {
             self.buf.push_str(&self.space);
         }
         self.space.clear();
-        self.breaks = 0;
         for mark in &target[keep..] {
             if *mark == Mark::Link {
                 // `!` direkt vor `[` würde ein Bild daraus machen.
@@ -441,14 +438,19 @@ impl Inline {
     fn text(&mut self, text: &str) {
         for (i, c) in text.char_indices() {
             if is_html_space(c) {
-                if !self.space.ends_with(' ') {
-                    self.space.push(' ');
-                }
+                self.boundary();
             } else if c.is_whitespace() {
                 self.space.push(c);
+            } else if c == '\u{feff}' && self.buf.is_empty() {
+                // Das unsichtbare Zeichen stünde am Anfang der Ausgabe als BOM; vor einem Block entfällt es deshalb, bevor
+                // der Zeilenanfang maskiert wird.
             } else {
                 self.sync(true);
                 if self.depth[Mark::Code as usize] == 0 {
+                    self.end_reference(c);
+                    if c == '&' && !is_reference(&text[i + 1..]) {
+                        self.ampersand = Some(self.buf.len());
+                    }
                     push_escaped(c, &text[i + c.len_utf8()..], &mut self.buf);
                 } else {
                     self.buf.push(c);
@@ -457,16 +459,35 @@ impl Inline {
         }
     }
 
+    /// Wird ein früheres `&` mit dem Zeichen `c` zu einer Zeichenreferenz, die über Elementgrenzen verteilt war
+    /// (`&amp;<span>lt;</span>`), so wird es nachträglich maskiert.
+    fn end_reference(&mut self, c: char) {
+        let Some(at) = self.ampersand else {
+            return;
+        };
+        // Länger als `is_reference` schaut, ist keine Referenz; das hält auch das Einfügen kurz.
+        let pending = self.buf.len() - at <= 40;
+        if c == ';' && pending && is_reference(&format!("{};", &self.buf[at + 1..])) {
+            self.buf.insert(at, '\\');
+            self.emphasis.shift_after(at);
+        }
+        if c == ';' || !pending {
+            self.ampersand = None;
+        }
+    }
+
+    /// Ein Leerzeichen, außer nach einem Leerzeichen oder am Zeilenanfang.
     fn boundary(&mut self) {
-        if !self.space.ends_with(' ') {
+        if !self.space.ends_with([' ', '\n']) {
             self.space.push(' ');
         }
     }
 
     fn line_break(&mut self) {
-        if !self.buf.is_empty() {
-            self.breaks += 1;
-            self.space.clear();
+        self.space.truncate(self.space.trim_end_matches(' ').len());
+        // Am Blockanfang entfällt der Umbruch.
+        if !self.buf.is_empty() || !self.space.is_empty() {
+            self.space.push_str("\\\n");
         }
     }
 
@@ -481,8 +502,13 @@ impl Inline {
     /// Beendet den Block und gibt seinen Text heraus; ohne sichtbaren Inhalt ist er leer.
     fn finish(&mut self) -> String {
         self.close_to(0);
+        if !self.buf.is_empty() {
+            // Umbrüche und Leerzeichen am Blockende entfallen, geschützte Leerzeichen bleiben.
+            let kept = self.space.trim_end_matches([' ', '\\', '\n']);
+            self.buf.push_str(kept);
+        }
         self.space.clear();
-        self.breaks = 0;
+        self.ampersand = None;
         std::mem::take(&mut self.emphasis).apply(std::mem::take(&mut self.buf))
     }
 }
@@ -805,6 +831,12 @@ impl Converter {
             if name == "br" {
                 if let Mode::Pre { text, .. } = &mut self.mode {
                     text.push('\n');
+                }
+                return Close::Nothing;
+            }
+            if name == "img" {
+                if let Mode::Pre { text, .. } = &mut self.mode {
+                    text.push_str(&el.attr("alt").map(collapse).unwrap_or_default());
                 }
                 return Close::Nothing;
             }
