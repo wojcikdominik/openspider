@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Rahmen innen</title>
+<script>function da(name){const p=document.createElement("p");p.id="da-"+name;document.body.append(p)}</script></head>
+<body><h1>Rahmen innen</h1>
+<script>
+  // Die Anfrage gehört dem Rahmen, der Inhalt kommt danach in die äußere Seite.
+  parent.addEventListener("load", () => setTimeout(async () => { await fetch("/daten-3000"); parent.da("rahmen"); }, 50));
+</script>
+</body></html>

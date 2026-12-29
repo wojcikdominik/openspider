@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Anfrage nach load</title>
+<script>function da(name){const p=document.createElement("p");p.id="da-"+name;document.body.append(p)}</script></head>
+<body><h1>Anfrage nach load</h1>
+<script>
+  addEventListener("load", () => setTimeout(async () => { await fetch("/daten-3000"); da("daten"); }, 50));
+</script>
+</body></html>
