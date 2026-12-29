@@ -64,6 +64,7 @@ pub mod diag;
 pub mod events;
 pub mod evnxt;
 pub mod export;
+pub mod host_pause;
 pub mod mail;
 pub mod mcp;
 pub mod op;
@@ -97,6 +98,7 @@ pub fn register_all(r: &mut Registry) {
     analysis::register(r);
     crawl_add::register(r);
     crawl_errors::register(r);
+    host_pause::register(r);
     catalog::register(r);
     view::register(r);
     search::register(r);

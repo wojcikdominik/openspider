@@ -21,6 +21,7 @@ pub mod disk_guard;
 pub mod error;
 pub(crate) mod external_checks;
 pub mod frontier;
+pub mod host_pause;
 pub mod lifecycle;
 pub mod list_input;
 pub mod memory;
@@ -54,6 +55,7 @@ pub use crawl::{
 };
 pub use error::EngineError;
 pub use lifecycle::resume_crawl;
+pub use os_url::parse_crawl_start;
 pub use render_glue::Renderer;
 pub use rescan::{recrawl_urls, recrawl_urls_until, remove_urls};
 pub use types::{CrawlRequest, CrawlSource, CrawlSummary, EngineDeps, FinishedHook, SinkFactory};

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Header } from "./Header";
-import { useHeader, normalizeInput, rememberUrl } from "./model";
+import { useHeader, normalizeInput, rememberUrl, startUrlDiffers } from "./model";
 import { setupHeader, tick } from "./fixtures/setup";
 import { useSession } from "../../state/session";
 import { setClient } from "../../ipc/client";
@@ -359,4 +359,32 @@ it("Enter after a finished crawl asks again although saving the suggestion list 
   fireEvent.keyDown(field, { key: "Enter", code: "Enter", keyCode: 13 });
   expect(await screen.findByRole("dialog")).toBeVisible();
   releaseSave();
+});
+
+// spec: CRAWL-001
+it("starts without the credentials of the address and reports that once", async () => {
+  const removed = () => useSession.getState().notices.filter((n) => n.code === "start-credentials-removed");
+  render(<Header />);
+  enterUrl("https://name:secret@site.test/a@b"); fireEvent.click(start());
+  await waitFor(() => expect(calls("uistate.save")).toHaveLength(1));
+  expect(calls("crawl.start")[0]?.args).toEqual({ source: { kind: "spider", url: "https://site.test/a@b" }, scope: "domain" });
+  expect(screen.getByLabelText("Start URL")).toHaveValue("https://site.test/a@b");
+  expect(JSON.stringify([core.calls, core.uiState.state])).not.toContain("secret");
+  expect(removed()).toEqual([{ level: "warning", code: "start-credentials-removed", args: {} }]);
+  fireEvent.click(start());
+  await waitFor(() => expect(calls("crawl.start")).toHaveLength(2));
+  expect(removed()).toHaveLength(1);
+  expect(startUrlDiffers("https://site.test/", "https://name:secret@site.test/")).toBe(false);
+});
+
+// spec: CRAWL-001
+it("starts a sitemap of the list mode without the credentials of its address", async () => {
+  useHeader.setState({ mode: "list" });
+  render(<Header />);
+  fireEvent.change(screen.getByLabelText("Source"), { target: { value: "sitemap" } });
+  fireEvent.change(screen.getByLabelText("Sitemap URL"), { target: { value: "https://name:secret@site.test/s.xml" } });
+  fireEvent.click(start());
+  await waitFor(() => expect(useSession.getState().notices.map((n) => n.code)).toEqual(["start-credentials-removed"]));
+  expect(calls("crawl.start")[0]?.args).toMatchObject({ source: { kind: "list", items: ["https://site.test/s.xml"] } });
+  expect(screen.getByLabelText("Sitemap URL")).toHaveValue("https://site.test/s.xml");
 });

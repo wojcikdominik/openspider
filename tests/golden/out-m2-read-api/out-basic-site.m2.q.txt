@@ -20,7 +20,7 @@ ended_at|<TS>
 external_urls_checked|<CRAWL-156>
 external_urls_skipped|<CRAWL-156>
 format|ospider
-hosts_given_up|NULL
+hosts_given_up|<CRAWL-154>
 html_stored|0
 last_writer_version|<VERSION>
 list_source|NULL

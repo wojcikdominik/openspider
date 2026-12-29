@@ -234,6 +234,11 @@ fn default_profile(paths: &AppPaths) -> Result<LoadedConfig, CliError> {
         .map_err(|e| CliError::usage(format!("Standardprofil: {e}")))
 }
 
+/// Hinweis zu einer Start-URL mit Zugangsdaten (CRAWL-001, Klarstellung 29.12.2026).
+const CREDENTIALS_REMOVED: &str =
+    "Zugangsdaten aus der Start-URL entfernt; Anmeldungen gehören in die Konfiguration \
+     (Authentifizierung) oder in ein Profil für --auth-config";
+
 fn host_of(url: &str) -> String {
     os_url::parse_start_url(url)
         .ok()
@@ -254,26 +259,37 @@ fn file_label(path: &Path) -> String {
 
 /// Liest `--crawl-list`/`--crawl-sitemap`: Dateien als Zeilen bzw. Zellen, URLs unverändert (Sitemaps ruft
 /// die Engine ab).
-fn read_list_sources(sources: &[String]) -> Result<(Vec<String>, String), CliError> {
+/// Eine Sitemap-Adresse als Quelle verliert ihre Zugangsdaten wie eine Start-URL (CRAWL-001); Einträge in Dateien bleiben.
+fn read_list_sources(
+    sources: &[String],
+    rep: &Reporter,
+) -> Result<(Vec<String>, String), CliError> {
     let mut items = Vec::new();
     let mut label: Option<String> = None;
+    let mut credentials_removed = false;
     for source in sources {
         let source = source.trim();
         if is_http_url(source) {
             label.get_or_insert_with(|| host_of(source));
-            items.push(source.to_string());
+            let clean = os_url::start_text_without_credentials(source);
+            credentials_removed |= clean.is_some();
+            items.push(clean.unwrap_or_else(|| source.to_string()));
             continue;
         }
         let path = Path::new(source);
         if !path.is_file() {
             return Err(CliError::usage(format!(
-                "Listenquelle '{source}' nicht gefunden (Datei oder http(s)-URL einer Sitemap erwartet)"
+                "Listenquelle '{}' nicht gefunden (Datei oder http(s)-URL einer Sitemap erwartet)",
+                os_fetch::redact::url(source)
             )));
         }
         label.get_or_insert_with(|| file_label(path));
         let read = list_input::read_items(path)
             .map_err(|e| CliError::usage(format!("Listenquelle '{source}' nicht lesbar: {e}")))?;
         items.extend(read);
+    }
+    if credentials_removed {
+        rep.warn(CREDENTIALS_REMOVED);
     }
     Ok((items, label.unwrap_or_else(|| "Liste".to_string())))
 }
@@ -700,23 +716,26 @@ fn build_impl(
                         os_fetch::redact::url(url)
                     ));
                 }
-                let norm = os_url::parse_start_url(url).map_err(|e| {
+                let start = os_url::parse_crawl_start(url).map_err(|e| {
                     CliError::usage(format!(
                         "ungültige Start-URL '{}': {e}",
                         os_fetch::redact::url(url)
                     ))
                 })?;
+                if start.credentials_removed {
+                    rep.warn(CREDENTIALS_REMOVED);
+                }
                 let name = host_of(url);
                 (
                     Source::Spider {
-                        start_url: norm.encoded,
+                        start_url: start.url.encoded,
                     },
                     config,
                     None,
                     Some(name),
                 )
             } else {
-                let (mut items, label) = read_list_sources(&list_sources)?;
+                let (mut items, label) = read_list_sources(&list_sources, rep)?;
                 let originals = crate::upload::prepare(&mut items);
                 let plan = list_input::plan(&items, &config)
                     .map_err(|e| CliError::usage(format!("Liste nicht auswertbar: {e}")))?;
@@ -1101,7 +1120,7 @@ mod tests {
         for (settings, accepted) in [
             (&[][..], false),
             (&[JAVASCRIPT], false),
-            // Ohne Rendering entsteht kein gerendertes HTML; das meldet schon die Prüfung des Profils.
+            // Ohne Rendering entsteht kein gerendertes HTML; das Profil allein warnt nur.
             (&[RENDERED], false),
             (&[RENDERED, JAVASCRIPT], true),
             (&[ORIGINAL], true),
@@ -1124,12 +1143,9 @@ mod tests {
                 Err(err) => {
                     assert!(!accepted, "{settings:?}: {}", err.message);
                     assert_eq!(err.exit, crate::exit::Exit::Usage);
-                    let key = if settings.contains(&RENDERED) {
-                        "extraction.store_rendered_html"
-                    } else {
-                        "extraction.store_html"
-                    };
-                    assert!(err.message.contains(key), "{settings:?}: {}", err.message);
+                    for part in ["extraction.store_html", "JavaScript-Rendering"] {
+                        assert!(err.message.contains(part), "{settings:?}: {}", err.message);
+                    }
                 }
             }
         }
@@ -1209,6 +1225,44 @@ mod tests {
             panic!("Spider erwartet");
         };
         assert_eq!(start_url, "http://site.test/start");
+    }
+
+    // Gilt auch für geplante Aufgaben: Sie starten über denselben Plan.
+    // spec: CRAWL-001, OUT-225
+    #[test]
+    fn credentials_in_the_start_url_are_removed_with_one_warning() {
+        let dir = tempfile::tempdir().unwrap();
+        let rep = rep();
+        let args = args(&["--crawl", "https://nutzer:geheim-001@site.test/a"]);
+        let plan = build(&args, paths(dir.path()), &rep).unwrap();
+        let Source::Spider { start_url } = &plan.source else {
+            panic!("Spider erwartet");
+        };
+        assert_eq!(start_url, "https://site.test/a");
+        assert_eq!(plan.name, "site.test");
+        let warnings = rep.warning_messages();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("entfernt") && !warnings[0].contains("geheim"));
+    }
+
+    // spec: CRAWL-001, OUT-225
+    #[test]
+    fn a_sitemap_source_loses_its_credentials_and_a_list_entry_keeps_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let entry = "https://n:k@site.test/b".to_string();
+        let list = dir.path().join("liste.txt");
+        std::fs::write(&list, &entry).unwrap();
+        let rep = rep();
+        let sources = [
+            "https://nutzer:geheim-001@site.test/sitemap.xml".to_string(),
+            list.to_string_lossy().into_owned(),
+        ];
+        let (items, label) = read_list_sources(&sources, &rep).unwrap();
+        assert_eq!(items, ["https://site.test/sitemap.xml".to_string(), entry]);
+        assert_eq!(label, "site.test");
+        assert_eq!(rep.warning_messages(), [CREDENTIALS_REMOVED]);
+        let error = read_list_sources(&["nutzer:geheim-001@site.test".into()], &rep).unwrap_err();
+        assert!(!error.message.contains("geheim"), "{}", error.message);
     }
 
     // spec: OUT-182

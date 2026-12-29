@@ -490,6 +490,39 @@ pub struct SpeedConfig {
     pub auto: bool,
     /// TCP-Verbindungen je Host (Schema, Host, Port): `auto` oder 1–6 (CRAWL-151).
     pub connections_per_host: ConnectionsPerHost,
+    /// Umgang mit Hosts, die gar nicht mehr antworten (CRAWL-149).
+    pub unresponsive: UnresponsiveConfig,
+}
+
+/// Host-Pause bei Nichtantwort (CRAWL-149).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct UnresponsiveConfig {
+    /// Host pausieren, wenn er gar nicht mehr antwortet.
+    pub enabled: bool,
+    /// Sekunden ohne jede Antwort, nach denen der Host als nicht antwortend gilt.
+    pub after_s: u32,
+    /// Mindestzahl aufeinanderfolgender Fehlschläge.
+    pub min_failures: u32,
+    /// Den Host von selbst wieder prüfen und fortsetzen.
+    pub auto_resume: bool,
+    /// Abstand bis zum ersten Prüfabruf in Sekunden; verdoppelt sich bis höchstens 600 s.
+    pub probe_interval_s: u32,
+    /// Höchstdauer der Pause in Minuten, danach gibt der Crawl den Host auf; 0 = unbegrenzt.
+    pub max_pause_min: u32,
+}
+
+impl Default for UnresponsiveConfig {
+    fn default() -> Self {
+        UnresponsiveConfig {
+            enabled: true,
+            after_s: 60,
+            min_failures: 5,
+            auto_resume: true,
+            probe_interval_s: 30,
+            max_pause_min: 30,
+        }
+    }
 }
 
 impl Default for SpeedConfig {
@@ -502,6 +535,7 @@ impl Default for SpeedConfig {
             max_per_host: None,
             max_urls_per_sec: None,
             connections_per_host: ConnectionsPerHost::Auto,
+            unresponsive: UnresponsiveConfig::default(),
         }
     }
 }

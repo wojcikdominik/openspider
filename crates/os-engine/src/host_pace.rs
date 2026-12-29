@@ -25,6 +25,8 @@ struct State {
     samples: VecDeque<u32>,
     delay_cap_reported: bool,
     timer_anchor: Option<(Duration, tokio::time::Instant)>,
+    /// Neustart nach einer Host-Pause (CRAWL-149): ein Abruf zur Zeit, bis der Mindestabstand wieder entfällt.
+    restarting: bool,
 }
 impl Default for State {
     fn default() -> Self {
@@ -44,6 +46,7 @@ impl Default for State {
             samples: VecDeque::new(),
             delay_cap_reported: false,
             timer_anchor: None,
+            restarting: false,
         }
     }
 }
@@ -113,6 +116,8 @@ pub enum NetworkNotice {
     Throttled { host: String },
     /// Ende der Drosselung eines Hosts (CRAWL-146, Nachtrag 11.12.2026).
     ThrottleCleared { host: String },
+    /// Beginn oder Ende einer Host-Pause (CRAWL-149).
+    HostPause(crate::host_pause::HostEvent),
     /// Verworfener Eintrag aus „Diese Sitemaps crawlen“ (CRAWL-148).
     SitemapEntryRejected(crate::sitemaps::RejectedSitemap),
 }
@@ -175,6 +180,28 @@ impl HostPacer {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .extend(entries.into_iter().map(NetworkNotice::SitemapEntryRejected));
+    }
+    pub(crate) fn report_host_event(&self, event: crate::host_pause::HostEvent) {
+        self.notices
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(NetworkNotice::HostPause(event));
+    }
+    /// CRAWL-149: Nach einer Pause beginnt der Host mit einem Abruf zur Zeit und 1 s Abstand; danach regeln Auto-Tempo
+    /// und adaptive Drosselung. `host` ist der Hostname, mit Port, wenn die Adressen einen nennen.
+    pub(crate) fn restart_slowly(&self, host: &str) {
+        let hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        for (key, pace) in hosts.iter() {
+            if pace.name != host && key != host {
+                continue;
+            }
+            let mut s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
+            s.limit = 1;
+            s.restarting = true;
+            s.spacing = s.spacing.max(Duration::from_secs(1));
+            s.successes = 0;
+            s.fast = 0;
+        }
     }
     pub fn new(cap: Option<u32>) -> Self {
         Self {
@@ -271,7 +298,10 @@ impl HostPacer {
                     s.limit = 1;
                 }
                 s.auto_mode = auto(cfg);
-                if !auto(cfg) {
+                if s.restarting && s.spacing.is_zero() {
+                    s.restarting = false;
+                }
+                if !auto(cfg) && !s.restarting {
                     s.limit = self.cap.map_or(usize::MAX, |n| n as usize);
                     host.changed.notify_waiters();
                 }

@@ -516,9 +516,11 @@ async fn after_the_owner_died_the_app_resumes_the_crawl_itself() {
     let actual = crawled(&path);
     let mut fetched = std::collections::BTreeMap::<String, usize>::new();
     for r in site.requests().into_iter().filter(|r| r.method == "GET") {
-        *fetched.entry(r.path_and_query).or_default() += 1;
+        *fetched
+            .entry(format!("{}{}", r.host, r.path_and_query))
+            .or_default() += 1;
     }
-    // Jede Adresse genau einmal, auch die robots.txt: Beim Fortsetzen gilt die gespeicherte (CRAWL-126, 07.11.2026).
+    // Jede Adresse genau einmal, auch die robots.txt jedes Hosts (die Seite verlinkt auch auf `localhost`): Beim Fortsetzen gilt die gespeicherte (CRAWL-126, 07.11.2026).
     fetched.retain(|_, count| *count > 1);
     assert!(fetched.is_empty(), "mehrfach abgerufen: {fetched:?}");
 

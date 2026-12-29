@@ -564,7 +564,7 @@ fn the_golden_of_all_views_is_identical_for_a_new_file_and_a_file_migrated_from_
             "\nprivate_targets_exceptions|NULL\n",
         );
     // spec: CRAWL-154 – die Abweisungszähler stehen in der neuen, pausierten Datei und sind in einer migrierten Datei
-    // einer älteren Version bis zum nächsten Ende oder zur nächsten Pause NULL (`hosts_given_up` ist in beiden NULL).
+    // einer älteren Version bis zum nächsten Ende oder zur nächsten Pause NULL.
     let as_migrated = os_store::restrictions::KEYS
         .iter()
         .fold(as_migrated, |dump, key| {

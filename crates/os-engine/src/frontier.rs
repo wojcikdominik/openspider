@@ -381,6 +381,8 @@ pub struct Core {
     pub(crate) resource_limits: crate::resource_limits::ResourceLimits,
     /// Musterdeckel und Fallenwächter (CRAWL-152/153); `None`, wenn beide aus sind und nie etwas abgewiesen haben.
     pub(crate) pattern_guard: Option<Box<crate::pattern_guard::PatternGuard>>,
+    /// Nicht antwortende Hosts (CRAWL-149); `None`, wenn die Host-Pause aus ist.
+    pub(crate) host_pauses: Option<Box<crate::host_pause::HostPauses>>,
     /// Ersatz für die Einhängestelle in Unit-Tests: Sie nimmt sonst immer an.
     #[cfg(test)]
     pub(crate) intake_stub: Option<fn(&Cand<'_>) -> Option<IntakeReject>>,
@@ -410,6 +412,7 @@ impl Core {
         self.deferred.iter().map(|(due, _)| *due).min()
     }
     pub fn restore_deferred(&mut self) {
+        self.restore_held();
         for (_, mut item) in self.deferred.drain(..) {
             item.attempt = 0;
             self.frontier.push(item);
@@ -465,6 +468,7 @@ impl Core {
             known_robots: Vec::new(),
             resource_limits: Default::default(),
             pattern_guard: None,
+            host_pauses: None,
             #[cfg(test)]
             intake_stub: None,
         }
@@ -489,6 +493,19 @@ impl Core {
         self.seen.get(encoded)
     }
 
+    /// Weist schon Include/Exclude, der Sitzungsschutz oder eine URL-Grenze das Ziel ab? Dann nennt ein Link dorthin keine
+    /// Positionsregel (INTEG-085). Nach [`discover`](Self::discover) fragen: Das Ergebnis der Include-/Exclude-Regeln steht
+    /// dann am Ziel und wird nicht noch einmal berechnet.
+    pub(crate) fn rejects_target(&self, norm: &NormUrl) -> bool {
+        self.lookup(&norm.encoded)
+            .is_some_and(|known| known.flags & F_RULE_BLOCKED != 0)
+            || self
+                .session_guard
+                .as_ref()
+                .is_some_and(|g| g.blocks(&norm.encoded))
+            || url_limit_counter(&self.limits, norm).is_some()
+    }
+
     /// Nimmt die nächste URL und reserviert den Abruf.
     pub fn try_pop(&mut self) -> Pop {
         if self.frontier.is_empty() {
@@ -497,14 +514,20 @@ impl Core {
         if self.started >= self.max_urls {
             return Pop::LimitBlocked;
         }
-        match self.frontier.pop_checked_while(self.active_pages != 0) {
-            Popped::Item(item) => {
-                self.started += 1;
-                self.start_worker(item.priority == 0);
-                Pop::Item(item)
+        loop {
+            match self.frontier.pop_checked_while(self.active_pages != 0) {
+                Popped::Item(item) => {
+                    if let Some(host) = self.paused_host_of(&item).map(str::to_string) {
+                        self.frontier.park(&host, item);
+                        continue;
+                    }
+                    self.started += 1;
+                    self.start_worker(item.priority == 0);
+                    return Pop::Item(item);
+                }
+                Popped::Empty => return Pop::Empty,
+                Popped::NeedRefill => return Pop::NeedRefill,
             }
-            Popped::Empty => Pop::Empty,
-            Popped::NeedRefill => Pop::NeedRefill,
         }
     }
 
@@ -1192,7 +1215,10 @@ pub(crate) fn restore_follow_chains(
 }
 
 /// Ein eindeutiger Überspringzähler je URL; Länge wird nach Umschreibung/Normalisierung geprüft.
-fn url_limit_counter(limits: &os_model::LimitsConfig, norm: &NormUrl) -> Option<&'static str> {
+pub(crate) fn url_limit_counter(
+    limits: &os_model::LimitsConfig,
+    norm: &NormUrl,
+) -> Option<&'static str> {
     let query_count = norm
         .url
         .query()

@@ -183,6 +183,8 @@ Meilensteine (OS-Festlegung, einzige Quelle der Zuordnung): **M1** (headless, ST
   - `host` ohne Port meint alle Ports und Schemata dieses Hosts, mit Port nur diesen. Die Hostliste der Fehlermeldung steht im Untrusted-Block.
   - `urls_failed` zählt URLs ohne Antwort und mit 4xx/5xx, ohne robots.txt-Sperren. `limit_reached` gilt auch, wenn das Tiefenlimit Ziele verworfen hat und der Crawl regulär endete. Die Grenze von 8.000 Zeichen gilt in beiden Sprachen.
   - Zeitgrenze des Aufrufs: 10 s bei 100.000 URLs. In der Fixture darf Host `c.diag.test` fest mit 429 antworten.
+  - Braucht ein Befund mehrere Filter, die sich nicht überschneiden (4xx, 5xx und keine Antwort; Ketten und Schleifen), nennt `query` den größten und `query.more` die übrigen, jeweils mit `total`. `query.exact` ist dann `true`, wenn die Summe aller `total` gleich `metrics.urls` ist.
+  - Die Grenze von 8.000 Zeichen geht der Vorgabe von 8 Befunden vor: Was nicht mehr passt, zählt in `omitted`. Eine leere `crawl_id` ist wie bei allen Werkzeugen ein fehlendes Pflichtargument.
 
 ---
 
