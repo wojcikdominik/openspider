@@ -334,6 +334,20 @@ fn export_kind_from(name: &str) -> Option<TaskExportKind> {
     }
 }
 
+/// Start-URL einer Aufgabe ohne Zugangsdaten, sonst wie eingegeben.
+fn without_credentials(url: &str) -> String {
+    os_url::start_text_without_credentials(url).unwrap_or_else(|| url.to_owned())
+}
+
+/// Quellen einer Listen-Aufgabe (eine je Zeile): Adressen ohne Zugangsdaten, Dateipfade unverändert.
+fn list_without_credentials(path: &str) -> String {
+    let clean = |line: &str| match line.contains("://") {
+        true => without_credentials(line),
+        false => line.to_owned(),
+    };
+    path.split('\n').map(clean).collect::<Vec<_>>().join("\n")
+}
+
 /// Aufgabe → Dialogmodell.
 fn to_def(task: &Task) -> TaskDef {
     TaskDef {
@@ -344,8 +358,13 @@ fn to_def(task: &Task) -> TaskDef {
         schedule: schedule_to_dto(&task.schedule),
         crawl: TaskCrawl {
             source: match &task.crawl.source {
-                m::Source::Spider { url } => TaskSource::Spider { url: url.clone() },
-                m::Source::List { path } => TaskSource::List { path: path.clone() },
+                // Eine Aufgabe von früher kann Zugangsdaten enthalten (CRAWL-001); sie erscheinen nicht im Dialog.
+                m::Source::Spider { url } => TaskSource::Spider {
+                    url: without_credentials(url),
+                },
+                m::Source::List { path } => TaskSource::List {
+                    path: list_without_credentials(path),
+                },
             },
             profile: task.crawl.config.clone(),
             auth_profile: task.crawl.auth_profile.clone(),
@@ -491,8 +510,12 @@ fn from_def(def: &TaskDef, existing: Option<&Task>) -> Result<Task, CmdError> {
         schedule: schedule_from_dto(&def.schedule, existing.map(|t| &t.schedule)),
         crawl: m::CrawlSpec {
             source: match &def.crawl.source {
-                TaskSource::Spider { url } => m::Source::Spider { url: url.clone() },
-                TaskSource::List { path } => m::Source::List { path: path.clone() },
+                TaskSource::Spider { url } => m::Source::Spider {
+                    url: without_credentials(url),
+                },
+                TaskSource::List { path } => m::Source::List {
+                    path: list_without_credentials(path),
+                },
             },
             config: def.crawl.profile.clone().filter(|p| !p.trim().is_empty()),
             auth_profile: def
@@ -1066,6 +1089,13 @@ fn save<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult>
         })
         .await
         .map_err(io_error)??;
+        let removed = match &def.crawl.source {
+            TaskSource::Spider { url } => without_credentials(url) != *url,
+            TaskSource::List { path } => list_without_credentials(path) != *path,
+        };
+        if removed {
+            app.push_notice(crate::session::control::start_credentials_notice());
+        }
         // Eine bereits eingetragene Aufgabe zeigt nach dem Bearbeiten den neuen Zeitplan (OUT-160); neue
         // Aufgaben trägt der Aufrufer mit `tasks.register` ein.
         if registered_before {

@@ -90,7 +90,9 @@ async fn stored(app: &App, crawl_id: &str) -> Result<(CrawlConfig, Option<String
         let start = os_store::registry::read_listing(&path)
             .map_err(|e| store_error(&e))?
             .meta
-            .start_url;
+            .start_url
+            .as_deref()
+            .map(os_url::redact::without_userinfo);
         Ok((config, start))
     })
     .await

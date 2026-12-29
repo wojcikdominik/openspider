@@ -163,10 +163,12 @@ async fn listing(app: &App, args: serde_json::Value) -> CmdResult {
         }
         if let Some(search) = query.search.as_ref().filter(|s| !s.is_empty()) {
             let needle = search.to_lowercase();
+            let start =
+                os_url::redact::without_userinfo(l.meta.start_url.as_deref().unwrap_or_default());
             if ![
                 l.meta.name.as_str(),
                 l.meta.project.as_str(),
-                l.meta.start_url.as_deref().unwrap_or_default(),
+                start.as_str(),
             ]
             .iter()
             .any(|v| v.to_lowercase().contains(&needle))
@@ -239,7 +241,11 @@ async fn listing(app: &App, args: serde_json::Value) -> CmdResult {
             },
             project,
             locked: l.locked,
-            start_url: l.meta.start_url,
+            start_url: l
+                .meta
+                .start_url
+                .as_deref()
+                .map(os_url::redact::without_userinfo),
             duration_ms,
             can_resume,
             end_reason,

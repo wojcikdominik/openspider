@@ -129,7 +129,10 @@ impl Shared {
         let mut preview = EvnxtSendPreview {
             crawl_id: crawl.to_string(),
             name: facts.name.clone(),
-            start_url: facts.start_url.clone(),
+            start_url: facts
+                .start_url
+                .as_deref()
+                .map(os_url::redact::without_userinfo),
             final_url: facts.final_url.clone(),
             started_at: facts.started_at.map(|t| t.to_db()),
             ended_at: facts.ended_at.map(|t| t.to_db()),
