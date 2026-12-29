@@ -17,8 +17,10 @@ pub struct ValidateStartUrlArgs {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct NormalizedUrl {
-    /// Normalisierte Start-URL.
+    /// Normalisierte Start-URL ohne Zugangsdaten.
     pub normalized: String,
+    /// Die Eingabe enthielt Name oder Kennwort; `normalized` enthält sie nicht mehr (CRAWL-001).
+    pub credentials_removed: bool,
 }
 
 /// Quelle der URL-Liste (`crawl.parseList`).

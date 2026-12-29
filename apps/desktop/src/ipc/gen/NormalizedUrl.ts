@@ -5,6 +5,10 @@
  */
 export type NormalizedUrl = { 
 /**
- * Normalisierte Start-URL.
+ * Normalisierte Start-URL ohne Zugangsdaten.
  */
-normalized: string, };
+normalized: string, 
+/**
+ * Die Eingabe enthielt Name oder Kennwort; `normalized` enthält sie nicht mehr (CRAWL-001).
+ */
+credentialsRemoved: boolean, };

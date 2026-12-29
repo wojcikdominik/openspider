@@ -372,7 +372,19 @@ async fn credentials_in_the_start_url_are_removed_and_reported_once() {
         .dispatch(ctx(), "crawl.validateStartUrl", json!({ "input": start }))
         .await
         .unwrap();
-    assert_eq!(normalized["normalized"], format!("{base}/"));
+    assert_eq!(
+        normalized,
+        json!({ "normalized": format!("{base}/"), "credentialsRemoved": true })
+    );
+    let plain = app
+        .dispatch(
+            ctx(),
+            "crawl.validateStartUrl",
+            json!({ "input": format!("{base}/@a/b@c") }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(plain["credentialsRemoved"], false);
     let (_, notices) = crawl(&app, &start, config(RobotsMode::Respect)).await;
     let found = notices
         .iter()
