@@ -419,15 +419,18 @@ fn checked(plan: Result<Plan, CliError>) -> Result<Plan, CliError> {
     let comparison = plan.compare_with_previous || plan.explicit_previous.is_some();
     // Ohne gespeichertes HTML entstünde kein einziges Dokument (OUT-289). Ein geladener Crawl kann HTML enthalten, auch wenn
     // sein Profil es heute nicht mehr speichert; darüber entscheidet der Export an der Datei.
+    // Gerendertes HTML entsteht nur mit JavaScript-Rendering.
     let extraction = &plan.config.extraction;
+    let rendered = extraction.store_rendered_html
+        && plan.config.rendering.mode == os_model::RenderingMode::JavaScript;
     if !matches!(plan.source, Source::Load { .. })
-        && !extraction.store_html
+        && !(extraction.store_html || rendered)
         && plan.exports.iter().any(
             |e| matches!(e, Resolved::Bulk(name) if name == os_export::catalog::bulk_web::MARKDOWN),
         )
     {
         return Err(CliError::usage(format!(
-            "'{}' braucht gespeichertes HTML: „HTML speichern“ im Profil einschalten oder --set extraction.store_html=true angeben (OUT-289)",
+            "'{}' braucht gespeichertes HTML: „HTML speichern“ im Profil einschalten oder --set extraction.store_html=true angeben; „Gerendertes HTML speichern“ genügt nur mit JavaScript-Rendering (OUT-289)",
             os_export::catalog::bulk_web::MARKDOWN
         )));
     }
@@ -1086,6 +1089,50 @@ mod tests {
         let mut full = vec!["openspider"];
         full.extend_from_slice(list);
         crate::args::Cli::try_parse_from(full).unwrap().run
+    }
+
+    // spec: OUT-289
+    // spec: OUT-203
+    #[test]
+    fn markdown_export_is_refused_only_if_the_profile_stores_no_html_at_all() {
+        const ORIGINAL: &str = "extraction.store_html=true";
+        const RENDERED: &str = "extraction.store_rendered_html=true";
+        const JAVASCRIPT: &str = "rendering.mode=javascript";
+        for (settings, accepted) in [
+            (&[][..], false),
+            (&[JAVASCRIPT], false),
+            // Ohne Rendering entsteht kein gerendertes HTML; das meldet schon die Prüfung des Profils.
+            (&[RENDERED], false),
+            (&[RENDERED, JAVASCRIPT], true),
+            (&[ORIGINAL], true),
+            (&[ORIGINAL, RENDERED, JAVASCRIPT], true),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let out = dir.path().join("out");
+            std::fs::create_dir(&out).unwrap();
+            let mut list = vec!["--crawl", "http://site.test/", "--bulk-export"];
+            list.extend([
+                os_export::catalog::bulk_web::MARKDOWN,
+                "--output-folder",
+                out.to_str().unwrap(),
+            ]);
+            for setting in settings {
+                list.extend(["--set", *setting]);
+            }
+            match build(&args(&list), paths(dir.path()), &rep()) {
+                Ok(_) => assert!(accepted, "{settings:?}"),
+                Err(err) => {
+                    assert!(!accepted, "{settings:?}: {}", err.message);
+                    assert_eq!(err.exit, crate::exit::Exit::Usage);
+                    let key = if settings.contains(&RENDERED) {
+                        "extraction.store_rendered_html"
+                    } else {
+                        "extraction.store_html"
+                    };
+                    assert!(err.message.contains(key), "{settings:?}: {}", err.message);
+                }
+            }
+        }
     }
 
     // spec: OUT-186

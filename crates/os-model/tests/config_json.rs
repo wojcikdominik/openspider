@@ -192,6 +192,12 @@ fn invalid_json_is_rejected_with_a_position() {
         ("{\"mode\": \"spider\"} x", 1, 20),
         ("{\"speed\": {\"threads\": 05}}", 1, 23),
         ("{\"speed\": {\"threads\": -}}", 1, 23),
+        ("{\"speed\": {\"threads\": 1.}}", 1, 23),
+        ("{\"speed\": {\"threads\": 1e}}", 1, 23),
+        ("{\"speed\": {\"threads\": 1-2}}", 1, 23),
+        ("{\"speed\": {\"max_urls_per_sec\": 1e999}}", 1, 32),
+        ("{\"speed\": {\"max_urls_per_sec\": -1e999}}", 1, 32),
+        ("{\"speed\": {\"max_urls_per_sec\": NaN}}", 1, 32),
         ("{\"generator\": \"\\x\"}", 1, 15),
         ("{\"generator\": \"offen", 1, 15),
         ("{\"generator\": \"a\nb\"}", 1, 17),
@@ -229,6 +235,73 @@ fn secrets_never_reach_a_json_profile_or_a_message() {
     // Auch ein Syntaxfehler gibt den Inhalt der Datei nicht wieder.
     let err = CrawlConfig::load_str(&format!("{{\"password\": \"{secret}\" x}}")).unwrap_err();
     assert!(!err.to_string().contains(secret), "{err}");
+}
+
+// spec: OUT-288
+// spec: OUT-221
+// spec: OUT-225
+#[test]
+fn type_errors_name_found_and_expected_type_but_never_the_value() {
+    let secret = "geheim-288";
+    for (json, toml, field, message) in [
+        (
+            format!("{{\"auth\": {{\"basic\": \"u:{secret}\"}}}}"),
+            format!("[auth]\nbasic = \"u:{secret}\"\n"),
+            "auth.basic",
+            "Text gefunden, erwartet: Liste",
+        ),
+        (
+            format!(
+                "{{\"auth\": {{\"basic\": [{{\"prefix\": \"p\", \"username\": \"{secret}\"}}]}}}}"
+            ),
+            format!("[[auth.basic]]\nprefix = \"p\"\nusername = \"{secret}\"\n"),
+            "auth.basic[0]",
+            "Pflichtfeld fehlt: secret_ref",
+        ),
+        (
+            format!("{{\"speed\": {{\"threads\": \"{secret}, expected {secret}\"}}}}"),
+            format!("[speed]\nthreads = \"{secret}, expected {secret}\"\n"),
+            "speed.threads",
+            "Text gefunden, erwartet: Ganzzahl 1–200",
+        ),
+        (
+            format!("{{\"mode\": \"{secret}\"}}"),
+            format!("mode = \"{secret}\"\n"),
+            "mode",
+            "Text gefunden, erwartet: einer von spider, list, serp",
+        ),
+        (
+            format!("{{\"robots\": {{\"custom_files\": {{\"example.com\": [\"{secret}\"]}}}}}}"),
+            format!("[robots.custom_files]\n\"example.com\" = [\"{secret}\"]\n"),
+            "robots.custom_files.example.com",
+            "Liste gefunden, erwartet: Text",
+        ),
+    ] {
+        for text in [json, toml] {
+            let err = CrawlConfig::load_str(&text).expect_err(&text);
+            assert_eq!(
+                (err.field.as_deref(), err.message.as_str()),
+                (Some(field), message),
+                "{text}"
+            );
+            assert!(err.line.is_some() && err.column.is_some(), "{text}");
+            // Der kurze Weg (eingebettete Konfiguration) meldet dasselbe, ohne Quellzeile.
+            let short = CrawlConfig::from_toml_str(&text).unwrap_err().to_string();
+            assert!(
+                short.contains(message) && !short.contains(secret),
+                "{short}"
+            );
+        }
+    }
+    for assignment in [
+        format!("auth.basic={secret}"),
+        format!("threads={secret}"),
+        format!("mode={secret}"),
+        secret.to_string(),
+    ] {
+        let err = CrawlConfig::default().apply_set(&assignment).unwrap_err();
+        assert!(!err.to_string().contains(secret), "{err}");
+    }
 }
 
 // spec: OUT-288

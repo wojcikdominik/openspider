@@ -33,6 +33,7 @@ async fn the_five_reading_tools_work_over_stdio() {
         [
             "compare_crawls",
             "crawl_overview",
+            "diagnose_crawl",
             "list_catalog",
             "list_crawls",
             "list_issues",
@@ -42,7 +43,7 @@ async fn the_five_reading_tools_work_over_stdio() {
             "url_details",
             "url_screenshot"
         ],
-        "im Auslieferungszustand genau die zehn lesenden Werkzeuge"
+        "im Auslieferungszustand genau die elf lesenden Werkzeuge"
     );
     let crawls = client.call("list_crawls", json!({})).await;
     assert_eq!(
