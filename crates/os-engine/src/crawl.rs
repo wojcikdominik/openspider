@@ -925,13 +925,13 @@ pub(crate) fn launch<F: Fetch>(setup: Setup<F>) -> CrawlHandle {
         paused_total,
     );
     tracker.track_file(&file);
-    let api_ctx = os_integrations::ApiCtx {
+    let api_ctx = Box::new(os_integrations::ApiCtx {
         cfg: (*cfg).clone(),
         secrets: os_integrations::crawl_glue::environment_view_for(deps.secrets.clone(), &cfg),
         network: fetcher.network_settings().unwrap_or_default(),
         allow_api_override: false,
         quota_ledger: None,
-    };
+    });
     let (sh, control) = make_shared(SharedInit {
         fetcher,
         cfg,
@@ -999,7 +999,8 @@ pub(crate) fn launch<F: Fetch>(setup: Setup<F>) -> CrawlHandle {
 }
 
 struct RunParts<F: Fetch> {
-    api_ctx: os_integrations::ApiCtx,
+    /// Rund 5 KB; hier und in [`run`] nur ein Zeiger, sonst läge der Wert mehrfach in dessen Future (CRAWL-001).
+    api_ctx: Box<os_integrations::ApiCtx>,
     sh: Arc<Shared<F>>,
     writer: WriterThread,
     progress_tx: watch::Sender<Progress>,
@@ -1804,11 +1805,11 @@ async fn start_url_unreachable(writer: &WriterThread, file: &Path, start_url: &s
 // K2-61: API work runs off the asynchronous worker threads; SQLite connections stay on that thread.
 async fn initialize_apis<F: Fetch>(
     path: &Path,
-    ctx: os_integrations::ApiCtx,
+    ctx: Box<os_integrations::ApiCtx>,
     clock: Arc<dyn Clock>,
     writer: &WriterThread,
     sh: &Arc<Shared<F>>,
-) -> Result<Option<os_integrations::crawl_glue::ApiRun>, EngineError> {
+) -> Result<Option<Box<os_integrations::crawl_glue::ApiRun>>, EngineError> {
     if os_integrations::crawl_glue::enabled(&ctx.cfg).is_empty() {
         return Ok(None);
     }
@@ -1819,11 +1820,11 @@ async fn initialize_apis<F: Fetch>(
     let path = path.to_path_buf();
     let runtime = tokio::runtime::Handle::current();
     let (run, candidates) = tokio::task::spawn_blocking(move || {
-        let mut run = os_integrations::crawl_glue::ApiRun::new(
-            ctx,
+        let mut run = Box::new(os_integrations::crawl_glue::ApiRun::new(
+            *ctx,
             clock,
             path.with_extension("api-quotas.json"),
-        );
+        ));
         for warning in run
             .validate(false)
             .map_err(|e| EngineError::Invalid(e.to_string()))?
