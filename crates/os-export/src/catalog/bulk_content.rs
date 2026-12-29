@@ -311,7 +311,7 @@ fn soft_inlinks(
             ),
         ],
         crate::links_export::LinkOrder::Inlinks,
-        &crate::links_export::link_kinds(),
+        &crate::links_export::link_kinds_of(job.file)?,
         writer,
     )
 }

@@ -2257,6 +2257,11 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   2. **Event-Loop:** keine DOM-Änderung (Beobachtung aller Mutationen im Dokument) und keine Hauptthread-Aufgabe über 50 ms.
   Wird die Ruhe nicht bis `idle_max_s` erreicht, wird das DOM zu diesem Zeitpunkt übernommen. Feuert `load` nie, gilt wie in CRAWL-080 Antwort-Timeout + `idle_max_s`.
 - **Ausgabe:** Gerenderte Felder wie CRAWL-078. Zusätzlich im JavaScript-Tab (TECH-101) die Spalten `Render Wait (ms)` (tatsächliche Wartezeit ab `load`) und `Render Wait Result` ∈ {`Idle`, `Max Reached`, `Fixed`}; Filter „Render Wait Limit Reached“ im JavaScript-Tab (kein Befund, nicht im Issues-Tab).
+- **Klarstellung 29.12.2026 (Festlegung des Orchestrators):**
+  - Das Kriterium mit der Uhr-Animation gilt für ein Ruhefenster, das länger ist als die Zeit bis zum Beginn der Animation (Test: 5.000 ms). Mit dem Standardfenster ist dieselbe Seite vorher ruhig, `Idle` ist dann richtig.
+  - Feuert `load` nie, steht in `Render Wait Result` `Max Reached`. Lädt sich die Seite neu, zählt die Obergrenze ab dem ersten `load`. Blockiert ein Skript die Seite endlos, gilt das Verhalten aus CRAWL-078 (Rendering fehlgeschlagen, Rohdaten bleiben).
+  - Wertebereich von `rendering.idle_ignore_open_s`: 1–60. Die Schlüssel sind über MCP nicht setzbar.
+  - Anfragen aus fremden iframes und Änderungen im Shadow DOM werden nach Möglichkeit erkannt, aber nicht zugesichert; die Obergrenze gilt immer.
 - **Akzeptanzkriterien:**
   - [ ] `crawl-js/delayed.html?ms=2000` (Inhalt per Anfrage 2 s nach `load`) → Inhalt vorhanden; `Render Wait (ms)` liegt zwischen 2.000 und 2.000 + Ruhefenster + 300.
   - [ ] Seite mit drei nacheinander ausgelösten Anfragen à 400 ms → Inhalt aller drei vorhanden.

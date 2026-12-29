@@ -249,8 +249,12 @@ pub struct Cand<'a> {
 
 impl Cand<'_> {
     /// Relations remain stored, but an unfollowed internal navigation/alternate edge does
-    /// not discover a table row or a shorter crawl path (CRAWL-038/047/056).
+    /// not discover a table row or a shorter crawl path (CRAWL-038/047/056). A link that a position rule does not
+    /// follow (INTEG-085) behaves the same for internal and external targets.
     fn hidden_edge(&self) -> bool {
+        if !self.crawl && self.reason == Some(NotCrawledReason::PositionRule) {
+            return true;
+        }
         self.internal
             && !self.crawl
             && (self.reason == Some(NotCrawledReason::Nofollow)

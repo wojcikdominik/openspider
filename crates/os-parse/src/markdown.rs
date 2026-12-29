@@ -5,12 +5,13 @@
 //!
 //! **Aufbau:** Ein Durchlauf über den Baum ohne Rekursion ([`Converter::run`]). Fließtext sammelt [`Inline`];
 //! Auszeichnungen und Links beginnen dort erst mit dem ersten sichtbaren Zeichen und enden vor dem Leerraum danach, damit
-//! nie `** x **` oder ein leeres `****` entsteht. Fertige Blöcke schreibt [`Blocks`] mit den Zeilenanfängen der offenen
+//! nie `** x **` oder ein leeres `****` entsteht. Was ein Leser an seiner Stelle nicht als Auszeichnung erkennt, lässt
+//! [`Emphasis`] am Blockende weg. Fertige Blöcke schreibt [`Blocks`] mit den Zeilenanfängen der offenen
 //! Listenpunkte und Zitate.
 //!
 //! **Grenzen für bösartige Seiten:** Die Laufzeit ist linear zur Seite. Was sich aus wenigen Zeichen vervielfachen ließe,
 //! ist gedeckelt: Einrückungstiefe ([`MAX_NESTING`]), Leerzellen aus `colspan`/`rowspan` ([`MAX_FILL_CELLS`]) und die
-//! Ausgabe insgesamt ([`MAX_OUTPUT_BYTES`], danach endet die Umwandlung).
+//! Ausgabe insgesamt ([`MAX_OUTPUT_BYTES`], danach steht [`TRUNCATED`]).
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -26,12 +27,18 @@ use crate::base::{clean_url_text, is_data_uri, resolve_base};
 use crate::content::{body_of, Rules};
 use crate::dom::{is_block, Document};
 
+mod emphasis;
+
+use emphasis::{Emphasis, Style};
+
 /// Höchste Zahl ineinander geschachtelter Listenpunkte und Zitate mit eigener Einrückung; tiefere Inhalte bleiben als Absätze.
 pub const MAX_NESTING: usize = 64;
 /// Leere Zellen, die eine Seite über `colspan`, `rowspan` und kürzere Zeilen insgesamt erzeugen kann.
 pub const MAX_FILL_CELLS: usize = 1_000_000;
 /// Obergrenze der Ausgabe; sie wird um höchstens einen Block überschritten.
 pub const MAX_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
+/// Letzter Absatz einer an [`MAX_OUTPUT_BYTES`] abgebrochenen Ausgabe; zu lesen als `[Ausgabe gekürzt]`.
+pub const TRUNCATED: &str = "\\[Ausgabe gekürzt\\]";
 /// Größte Zahl eines Listenzeichens (CommonMark: neun Ziffern).
 const MAX_LIST_NUMBER: u32 = 999_999_999;
 
@@ -270,8 +277,13 @@ struct Inline {
     /// Verschachtelungstiefe je Auszeichnung.
     depth: [usize; 5],
     link: Option<Link>,
-    /// Geschriebene, noch offene Auszeichnungen mit ihrer Anfangsstelle.
+    /// Geschriebene, noch offene Auszeichnungen: bei Codespannen mit ihrer Anfangsstelle, bei Hervorhebungen mit ihrer
+    /// Nummer in `emphasis`.
     open: Vec<(Mark, usize)>,
+    /// Hervorhebungen; sie kommen erst am Blockende in den Text.
+    emphasis: Emphasis,
+    /// Seit dem letzten Zeichen beendete Auszeichnungen; nach Leerraum beginnen sie neu, sonst laufen sie weiter.
+    ended: [bool; 5],
     /// Zurückgehaltener Leerraum.
     space: String,
     /// Zurückgehaltene harte Umbrüche.
@@ -295,6 +307,7 @@ impl Inline {
         *depth -= 1;
         if *depth == 0 {
             self.marks.retain(|m| *m != mark);
+            self.ended[mark as usize] = true;
             self.dirty = true;
         }
     }
@@ -334,11 +347,14 @@ impl Inline {
         while self.open.len() > keep {
             let (mark, start) = self.open.pop().expect("Länge geprüft");
             match mark {
-                Mark::Strong => self.buf.push_str("**"),
-                Mark::Em => self.buf.push('*'),
-                Mark::Del => self.buf.push_str("~~"),
-                Mark::Code => fence_span(&mut self.buf, start),
+                Mark::Strong | Mark::Em | Mark::Del => self.emphasis.close(self.buf.len(), start),
+                Mark::Code => {
+                    let raw = self.buf.split_off(start);
+                    push_code(&raw, &mut self.buf);
+                    self.emphasis.code(start..self.buf.len(), raw);
+                }
                 Mark::Link => {
+                    self.emphasis.link_end(self.buf.len());
                     self.buf.push(']');
                     if let Some(link) = &self.link {
                         push_destination(&link.target, link.title.as_deref(), &mut self.buf);
@@ -373,6 +389,11 @@ impl Inline {
             .zip(&target)
             .take_while(|((a, _), b)| a == *b)
             .count();
+        if self.breaks > 0 || !self.space.is_empty() {
+            let ended = self.open.iter().position(|(m, _)| self.ended[*m as usize]);
+            keep = keep.min(ended.unwrap_or(keep));
+        }
+        self.ended = [false; 5];
         if self.breaks > 0 && keep > 0 && self.open[keep - 1].0 == Mark::Code {
             keep -= 1;
         }
@@ -392,6 +413,7 @@ impl Inline {
             if *mark == Mark::Link {
                 // `!` direkt vor `[` würde ein Bild daraus machen.
                 if self.buf.ends_with('!') {
+                    self.emphasis.shift_end(self.buf.len());
                     self.buf.pop();
                     self.buf.push_str("\\!");
                 }
@@ -399,14 +421,19 @@ impl Inline {
                     link.written = true;
                 }
             }
-            self.open.push((*mark, self.buf.len()));
-            self.buf.push_str(match mark {
-                Mark::Strong => "**",
-                Mark::Em => "*",
-                Mark::Del => "~~",
-                Mark::Link => "[",
-                Mark::Code => "",
-            });
+            let at = self.buf.len();
+            let start = match mark {
+                Mark::Strong => self.emphasis.open(at, Style::Strong),
+                Mark::Em => self.emphasis.open(at, Style::Em),
+                Mark::Del => self.emphasis.open(at, Style::Del),
+                Mark::Link => {
+                    self.buf.push('[');
+                    self.emphasis.link_start(self.buf.len());
+                    at
+                }
+                Mark::Code => at,
+            };
+            self.open.push((*mark, start));
         }
         self.dirty = !code;
     }
@@ -456,7 +483,7 @@ impl Inline {
         self.close_to(0);
         self.space.clear();
         self.breaks = 0;
-        std::mem::take(&mut self.buf)
+        std::mem::take(&mut self.emphasis).apply(std::mem::take(&mut self.buf))
     }
 }
 
@@ -545,17 +572,16 @@ fn longest_backtick_run(text: &str) -> usize {
     longest
 }
 
-/// Fasst `buf[start..]` als Codespanne ein, mit längerer Begrenzung als jede Backtick-Folge darin.
-fn fence_span(buf: &mut String, start: usize) {
-    let code = buf.split_off(start);
-    let fence = "`".repeat(longest_backtick_run(&code) + 1);
+/// Schreibt eine Codespanne, mit längerer Begrenzung als jede Backtick-Folge darin.
+fn push_code(code: &str, out: &mut String) {
+    let fence = "`".repeat(longest_backtick_run(code) + 1);
     let pad = if code.starts_with('`') || code.ends_with('`') {
         " "
     } else {
         ""
     };
-    for part in [&fence, pad, &code, pad, &fence] {
-        buf.push_str(part);
+    for part in [&fence, pad, code, pad, &fence] {
+        out.push_str(part);
     }
 }
 
@@ -659,7 +685,24 @@ impl Converter {
         let mut skip = 0usize;
         let mut include = 0usize;
         let mut open: Vec<Close> = Vec::new();
+        let mut truncated = false;
         for edge in body.traverse() {
+            // Schließende Elemente geben nur noch Gesammeltes aus; gekürzt ist erst, wenn danach noch etwas käme.
+            let full =
+                self.blocks.out.len() + self.inline.buf.len() + self.cell_bytes > MAX_OUTPUT_BYTES;
+            if full && skip == 0 {
+                truncated = match &edge {
+                    Edge::Open(node) => match node.value() {
+                        Node::Element(el) => !removed(el, &self.rules),
+                        Node::Text(text) => !text.trim().is_empty(),
+                        _ => false,
+                    },
+                    Edge::Close(_) => false,
+                };
+                if truncated {
+                    break;
+                }
+            }
             match edge {
                 Edge::Open(node) => match node.value() {
                     Node::Element(el) => {
@@ -713,14 +756,16 @@ impl Converter {
                     include = include.saturating_sub(1);
                 }
             }
-            if self.blocks.out.len() + self.inline.buf.len() + self.cell_bytes > MAX_OUTPUT_BYTES {
-                break;
-            }
         }
         // Nur nach einem Abbruch ist hier noch etwas offen.
         self.mode = Mode::Flow;
         self.flush();
         self.end_table();
+        if truncated {
+            // Eigener Absatz, nicht Teil eines offenen Listenpunkts oder Zitats.
+            self.blocks.containers.clear();
+            self.emit(TRUNCATED);
+        }
     }
 
     /// Blockgrenze: neuer Absatz im Fließtext, Leerzeichen in einzeiligen Inhalten, neue Zeile im Codeblock.
@@ -909,7 +954,8 @@ impl Converter {
             Close::Pre => {
                 if let Mode::Pre { text, language } = std::mem::replace(&mut self.mode, Mode::Flow)
                 {
-                    let code = text.trim_end_matches('\n');
+                    // Der letzte Umbruch beendet nur die Zeile; Leerzeilen davor gehören zum Inhalt.
+                    let code = text.strip_suffix('\n').unwrap_or(&text);
                     if !code.trim().is_empty() {
                         let fence = "`".repeat((longest_backtick_run(code) + 1).max(3));
                         self.emit(&format!("{fence}{language}\n{code}\n{fence}"));
@@ -1045,10 +1091,10 @@ impl Converter {
         }
     }
 
-    /// Link eines `<a>`; ohne `href`, mit `javascript:` oder nicht auflösbarer Adresse bleibt nur der Text.
+    /// Link eines `<a>`; ohne `href`, mit `javascript:`, `data:` oder nicht auflösbarer Adresse bleibt nur der Text.
     fn link(&self, el: &Element) -> Option<Link> {
         let url = self.base.join(&clean_url_text(el.attr("href")?)).ok()?;
-        if url.scheme() == "javascript" {
+        if matches!(url.scheme(), "javascript" | "data") {
             return None;
         }
         let target = match url.fragment() {

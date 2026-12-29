@@ -238,6 +238,10 @@
   "rendering": {
     "mode": "text",
     "ajax_timeout_s": 5.0,
+    "wait_strategy": "fixed",
+    "idle_window_ms": 500,
+    "idle_max_s": 10,
+    "idle_ignore_open_s": 2,
     "js_error_reporting": true,
     "restart_after_pages": 500,
     "restart_memory_mb": 1500,

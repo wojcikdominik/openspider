@@ -63,7 +63,7 @@ pub fn dynamic_entries(cfg: &os_model::CrawlConfig) -> Vec<DynamicEntry> {
         DynamicEntry { file_stem: name.clone(), name, label_key, header: LINK_HEADER.iter().map(|s| (*s).into()).collect(), run: Box::new(move |job, writer| {
             links_export::stream_links(job.file,
                 &format!("t.is_internal = 1 AND t.in_tables = 1 AND t.content_class = 'HTML' AND t.status_code BETWEEN 200 AND 299 AND EXISTS (SELECT 1 FROM custom_extraction_values e WHERE e.url_id = t.id AND e.def_index = {i} AND e.value <> '')"),
-                &[], LinkOrder::Inlinks, &links_export::link_kinds(), writer)
+                &[], LinkOrder::Inlinks, &links_export::link_kinds_of(job.file)?, writer)
         }) }
     }).collect()
 }

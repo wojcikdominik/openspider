@@ -26,6 +26,7 @@ pub mod lifecycle;
 pub mod list_input;
 pub mod memory;
 pub(crate) mod pattern_guard;
+pub mod position_rules;
 pub mod progress;
 pub mod prompt_input;
 pub mod queue;

@@ -125,6 +125,15 @@ async fn a_profile_travels_as_json_through_export_and_import() {
         call(&app, "profile.load", json!({"name":"Export"})).await,
         dto(&cfg)
     );
+    // Die aktuellen Einstellungen gehen ohne Umweg über ein gespeichertes Profil in beide Formate.
+    for file in ["Aktuell.osconfig", "Aktuell.osconfig.json"] {
+        let path = dir.path().join(file);
+        let args = json!({"name":"","path":path,"config":dto(&cfg)});
+        call(&app, "profile.export", args).await;
+        assert_eq!(CrawlConfig::load_file(&path).unwrap().config, cfg);
+        let json = std::fs::read(&path).unwrap().starts_with(b"{");
+        assert_eq!(json, file.ends_with(".json"));
+    }
     // Ein Typfehler nennt Feld und Stelle, es entsteht kein Profil.
     let broken = dir.path().join("Kaputt.osconfig.json");
     std::fs::write(&broken, "{\n  \"speed\": { \"threads\": \"viele\" }\n}").unwrap();

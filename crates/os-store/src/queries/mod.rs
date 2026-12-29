@@ -253,6 +253,7 @@ fn sort_column(name: &str) -> Option<(&'static str, SortKind)> {
         "link path" => ("l.link_path", SortKind::Bytes),
         "link position" => ("l.link_position", SortKind::Text),
         "link origin" => ("l.link_origin", SortKind::Text),
+        "position rule" => (crate::position_rules::RULE_SQL, SortKind::Text),
         _ => return None,
     })
 }

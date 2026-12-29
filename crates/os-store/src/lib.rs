@@ -24,6 +24,7 @@ pub mod meta;
 pub mod open;
 pub mod owner;
 pub mod paths;
+pub mod position_rules;
 pub mod profile;
 pub mod queries;
 pub mod read_api;
