@@ -533,6 +533,39 @@ async fn a_host_pause_is_a_finding_of_the_whole_crawl_and_not_of_one_host() {
 }
 
 // spec: AGENT-022
+// spec: ONPAGE-060
+#[tokio::test]
+async fn a_loop_of_two_urls_counts_each_url_once_although_two_filters_list_it() {
+    let world = World::new();
+    let s = world.add("out-basic-site", "/", base_config(), 2213).await;
+    edit(&world, &s.id, |file| {
+        insert(file, "http://loop.test", "/a", 301, None);
+        insert(file, "http://loop.test", "/b", 301, None);
+        file.conn()
+            .execute_batch(
+                "UPDATE urls SET status = 'Moved Permanently', redirect_type = 'http',
+                   redirect_target_id = (SELECT o.id FROM urls o WHERE o.origin = urls.origin AND o.id <> urls.id),
+                   redirect_url = (SELECT o.url FROM urls o WHERE o.origin = urls.origin AND o.id <> urls.id)
+                 WHERE origin = 'http://loop.test';
+                 INSERT INTO url_flags (url_id, flag)
+                   SELECT id, 'redirect_loop' FROM urls WHERE origin = 'http://loop.test';",
+            )
+            .unwrap();
+    });
+    let client = world.client().await;
+    let reply = client
+        .call("diagnose_crawl", json!({"crawl_id": s.id}))
+        .await;
+    let f = finding(&reply, "redirect_chains");
+    assert_eq!(f["metrics"]["urls"], 2, "{f}");
+    assert_eq!(f["query"]["total"], 2, "{f}");
+    assert_eq!(f["query"]["more"][0]["total"], 2, "{f}");
+    assert_eq!(f["query"]["exact"], false, "{f}");
+    assert_queries(&client, &s.id, &reply).await;
+    edit(&world, &s.id, |file| assert_exact_lists(file, &reply));
+}
+
+// spec: AGENT-022
 #[tokio::test]
 async fn an_unknown_crawl_points_to_list_crawls() {
     let reply = World::new()

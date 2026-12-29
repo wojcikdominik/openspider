@@ -975,10 +975,10 @@ fn complete(
         q.total = page.total;
     }
     // Die Ursache ist eine Teilmenge jeder genannten Ansicht: gleiche Zahl heißt gleiche URLs.
-    let exact = match (finding.report, finding.code) {
-        (Some(report), _) => report == "Queued URLs" && search.is_none(),
-        (None, Code::RedirectChains) => true,
-        (None, _) => finding.queries.iter().map(|q| q.total).sum::<u64>() == finding.urls,
+    let exact = match finding.report {
+        Some(report) => report == "Queued URLs" && search.is_none(),
+        // Eine Schleife aus mehreren URLs steht auch im Filter der Ketten (ONPAGE-060): Dann ist die Summe größer.
+        None => finding.queries.iter().map(|q| q.total).sum::<u64>() == finding.urls,
     };
     if !exact && finding.urls > 0 {
         finding.sql = Some(format!(
