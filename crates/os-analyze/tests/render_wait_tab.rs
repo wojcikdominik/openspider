@@ -13,8 +13,12 @@ type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + 
 const FILTER: &str = "Render Wait Limit Reached";
 
 /// `polling.html` erreicht die Obergrenze, jede andere Seite ist nach 612 ms ruhig.
+/// Mit `no_load` feuert `load` auf `polling.html` nie.
 #[derive(Default)]
-struct Mock(Mutex<Vec<RenderOpts>>);
+struct Mock {
+    seen: Mutex<Vec<RenderOpts>>,
+    no_load: bool,
+}
 impl Renderer for Mock {
     fn render<'a>(
         &'a self,
@@ -22,10 +26,11 @@ impl Renderer for Mock {
         opts: &'a RenderOpts,
     ) -> BoxFuture<'a, Result<RenderedPage, RenderError>> {
         Box::pin(async move {
-            self.0.lock().unwrap().push(opts.clone());
+            self.seen.lock().unwrap().push(opts.clone());
             let mut page = RenderedPage {
                 dom_html: include_str!("../../../tests/fixtures/render-r01/wait.html").into(),
                 navigation_url: Some(url.into()),
+                load_timed_out: self.no_load && url.ends_with("/polling.html"),
                 ..Default::default()
             };
             (page.wait_result, page.timings.wait_ms) = match opts.idle {
@@ -41,17 +46,24 @@ impl Renderer for Mock {
 }
 
 async fn crawl(f: impl FnOnce(&mut CrawlConfig)) -> (FixtureCrawl, Vec<RenderOpts>) {
+    crawl_with(Mock::default(), f).await
+}
+
+async fn crawl_with(
+    mock: Mock,
+    f: impl FnOnce(&mut CrawlConfig),
+) -> (FixtureCrawl, Vec<RenderOpts>) {
     let mut cfg = CrawlConfig::default();
     cfg.speed.threads = 1;
     cfg.rendering.mode = RenderingMode::JavaScript;
     cfg.rendering.ajax_timeout_s = 1.5;
     cfg.rendering.screenshots.enabled = false;
     f(&mut cfg);
-    let mock = Arc::new(Mock::default());
+    let mock = Arc::new(mock);
     let mut deps = test_deps();
     deps.renderer = Some(mock.clone());
     let fx = crawl_fixture_with("render-r01", "/wait.html", cfg, deps).await;
-    let seen = mock.0.lock().unwrap().clone();
+    let seen = mock.seen.lock().unwrap().clone();
     (fx, seen)
 }
 
@@ -139,6 +151,27 @@ async fn the_fixed_wait_is_the_default_and_adds_nothing_to_the_crawl_file() {
         )
         .unwrap();
     assert_eq!(keys, 0);
+}
+
+// spec: CRAWL-150, CRAWL-080
+#[tokio::test]
+async fn a_page_without_load_is_listed_with_the_limit_reached() {
+    let no_load = || Mock {
+        no_load: true,
+        ..Mock::default()
+    };
+    let (fx, _) = crawl_with(no_load(), |c| {
+        c.rendering.wait_strategy = RenderWaitStrategy::NetworkIdle;
+        c.rendering.idle_max_s = 2;
+        c.advanced.response_timeout_s = 2;
+    })
+    .await;
+    let limited = row("polling.html", 2_000, "Max Reached");
+    assert_eq!(rows(&fx, "All")[0], limited);
+    assert_eq!(rows(&fx, FILTER), [limited]);
+    // Feste Wartezeit: unverändert, die Seite gilt als nicht gerendert.
+    let (fx, _) = crawl_with(no_load(), |_| {}).await;
+    assert_eq!(rows(&fx, "All").len(), 2);
 }
 
 // spec: CRAWL-150, UI-062

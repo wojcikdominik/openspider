@@ -1,7 +1,9 @@
 //! Original and rendered page comparisons (TECH-101 … TECH-114).
 use crate::defs::{intern, ColumnDef, ColumnKind, FilterDef, FilterKind, Requirement, TabDef};
 
-pub const POPULATION: &str = "u.in_tables=1 AND u.is_internal=1 AND u.content_class='HTML' AND u.status_code=200 AND EXISTS (SELECT 1 FROM render_pages r WHERE r.url_id=u.id AND r.status='ok')";
+/// Gerenderte Seiten. Ohne `load` (Status `timeout`) zählt eine Seite mit „Netzwerkruhe“ mit, wenn ihr bisheriges DOM
+/// übernommen wurde; nur dann ist `render.wait_result` gespeichert (CRAWL-150, Klarstellung 29.12.2026).
+pub const POPULATION: &str = "u.in_tables=1 AND u.is_internal=1 AND u.content_class='HTML' AND u.status_code=200 AND EXISTS (SELECT 1 FROM render_pages r WHERE r.url_id=u.id AND (r.status='ok' OR (r.status='timeout' AND EXISTS (SELECT 1 FROM url_ext e WHERE e.url_id=u.id AND e.key='render.wait_result'))))";
 
 fn fact(name: &str, numeric: bool) -> String {
     format!(
