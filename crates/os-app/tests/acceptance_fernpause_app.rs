@@ -439,8 +439,22 @@ async fn after_the_owner_died_the_app_resumes_the_crawl_itself() {
     )
     .await;
     let id = started["crawlId"].as_str().unwrap().to_owned();
+    let path = dir.path().join("crawls").join(format!("{id}.ospider"));
+    let origin = site.url("/").trim_end_matches('/').to_owned();
+    // Die robots.txt muss vor der Pause in der Datei stehen, sonst wäre ein zweiter Abruf erlaubt.
+    let robots_stored = || {
+        CrawlFile::open(&path, OpenMode::ReadOnly).is_ok_and(|f| {
+            f.conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM q_robots_files WHERE origin = ?1",
+                    [&origin],
+                    |r| r.get::<_, i64>(0),
+                )
+                .is_ok_and(|n| n > 0)
+        })
+    };
     tokio::time::timeout(Duration::from_secs(30), async {
-        while site.requests().len() < 6 {
+        while site.requests().len() < 6 || !robots_stored() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
@@ -449,7 +463,6 @@ async fn after_the_owner_died_the_app_resumes_the_crawl_itself() {
     call(&first, "crawl.pause", Value::Null).await;
     call(&first, "crawl.clear", Value::Null).await;
     drop(first);
-    let path = dir.path().join("crawls").join(format!("{id}.ospider"));
     {
         // So hinterlässt ihn ein wartender Prozess nach SIGKILL: Besitzer und Fähigkeit stehen noch da.
         let f = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
@@ -501,16 +514,13 @@ async fn after_the_owner_died_the_app_resumes_the_crawl_itself() {
     assert_eq!(meta(&path, "owner_kind"), "app");
     assert_eq!(meta(&path, "owner_pid"), "");
     let actual = crawled(&path);
-    let mut pages: Vec<String> = site
-        .requests()
-        .into_iter()
-        .filter(|r| r.method == "GET")
-        .map(|r| r.path_and_query)
-        .collect();
-    pages.sort();
-    let total = pages.len();
-    pages.dedup();
-    assert_eq!(pages.len(), total, "keine URL doppelt abgerufen");
+    let mut fetched = std::collections::BTreeMap::<String, usize>::new();
+    for r in site.requests().into_iter().filter(|r| r.method == "GET") {
+        *fetched.entry(r.path_and_query).or_default() += 1;
+    }
+    // Jede Adresse genau einmal, auch die robots.txt: Beim Fortsetzen gilt die gespeicherte (CRAWL-126, 07.11.2026).
+    fetched.retain(|_, count| *count > 1);
+    assert!(fetched.is_empty(), "mehrfach abgerufen: {fetched:?}");
 
     let reference_dir = tempfile::tempdir().unwrap();
     let reference = app(reference_dir.path());

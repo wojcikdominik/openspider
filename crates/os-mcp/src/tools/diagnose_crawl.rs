@@ -112,17 +112,15 @@ fn diagnose_error(e: DiagnoseError, host: Option<&str>) -> ToolError {
             "Unbekannter Host \"{}\". Der Crawl enthält noch keine Hosts.",
             host.unwrap_or_default()
         )),
-        DiagnoseError::UnknownHost { known, total } => {
-            let more = match total - known.len() {
-                0 => String::new(),
-                n => format!(" und {n} weitere"),
-            };
-            ToolError::InvalidArguments(format!(
-                "Unbekannter Host \"{}\". Hosts des Crawls: {}{more}.",
+        // Hosts stammen aus gecrawlten Seiten (AGENT-004): Die Meldung nennt nur ihre Zahl.
+        DiagnoseError::UnknownHost { known, total } => ToolError::InvalidArgumentsWithData {
+            message: format!(
+                "Unbekannter Host \"{}\". Hosts im Crawl: {total}; die {} mit den meisten URLs stehen im Datenblock.",
                 host.unwrap_or_default(),
-                known.join(", ")
-            ))
-        }
+                known.len()
+            ),
+            untrusted: json!({"hosts": known, "hosts_total": total}),
+        },
     }
 }
 

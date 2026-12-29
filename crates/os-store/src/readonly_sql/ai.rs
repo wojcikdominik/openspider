@@ -342,7 +342,7 @@ pub(super) fn evaluate(
     })
     .map_err(|failure| match failure {
         Failure::Denied(reason) => AiQueryError::Rejected(reason),
-        Failure::Sqlite(e) => sqlite_error(e, limits.timeout_secs, heap),
+        Failure::Sqlite(e) | Failure::Execution(e) => sqlite_error(e, limits.timeout_secs, heap),
         Failure::Timeout => AiQueryError::TimedOut(limits.timeout_secs.into()),
         Failure::Other(message) => AiQueryError::Failed(message),
     })
