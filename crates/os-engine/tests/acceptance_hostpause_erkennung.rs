@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use acceptance_hostpause_support::*;
 use os_engine::host_pause::HostAction;
+use os_engine::testing::{SimPage, SimSite};
 use os_engine::CrawlSource;
 use os_model::{CrawlConfig, CrawlState, EndReason, NoResponseReason, Progress, RobotsMode};
 
@@ -1007,6 +1008,8 @@ async fn the_second_check_now_recognises_a_host_with_many_dead_urls() {
 
 /// Der nächste Prüfabruf: von selbst oder mit „Jetzt prüfen“. Liefert alle Prüfabrufe seit `paused_at`.
 async fn next_probe(run: &Run, paused_at: Duration, auto_resume: bool) -> Vec<Req> {
+    // `Net::since` zählt nur Abrufe nach `paused_at`; ein Klick im selben Augenblick startet genau dann.
+    tokio::time::sleep(Duration::from_millis(1)).await;
     let done = run.net.since(DOWN, paused_at).len();
     if !auto_resume {
         run.handle.host_action(DOWN, HostAction::Check);
@@ -1023,7 +1026,8 @@ async fn next_probe(run: &Run, paused_at: Duration, auto_resume: bool) -> Vec<Re
 // spec: CRAWL-149
 // acceptance: independent
 // Klarstellung „einzelne tote URLs“, Punkt 7: 1.000 tote URLs auf einem gesunden Host kosten eine Pause (rund 150 s), danach nur Gegenproben.
-// Zeit: höchstens 1 s je Abruf (Mindestabstand des Wiederanlaufs). Mit einer Pause je Runde wären es mehrere Stunden.
+// Zeit danach: rund 20 Abrufe im langsamen Wiederanlauf bis zur ersten Gegenprobe, dann ungebremst (Punkt 9), zusammen unter einer Minute.
+// Mit 1 s je Abruf wären es über 20 Minuten.
 #[tokio::test(start_paused = true)]
 async fn a_thousand_dead_urls_cost_a_single_pause() {
     for auto_resume in [true, false] {
@@ -1055,7 +1059,7 @@ async fn a_thousand_dead_urls_cost_a_single_pause() {
         assert_eq!(codes(&done.path), ["host_paused", "host_resumed"]);
 
         let later = net.since(DOWN, resumed_at);
-        let limit = resumed_at + secs(later.len() as u64 + 70);
+        let limit = resumed_at + secs(60);
         assert!(ended <= limit, "{ended:?} statt höchstens {limit:?}");
         // 1.000 URLs, 200 Gegenproben und einige Wiederholungen.
         assert!(later.len() <= 1_300, "{} Abrufe", later.len());
@@ -1082,7 +1086,8 @@ async fn each_group_of_failures_is_settled_by_one_counter_probe() {
     let run = start(&net, cfg, "cli").await;
     run.until_paused(DOWN).await;
     let paused_at = net.now();
-    let latest = net.latest(DOWN, 3);
+    // Nach einer beantworteten Gegenprobe beginnt die Reihe vorn (Punkt 11): immer die jüngste.
+    let latest = net.latest(DOWN, 1);
     run.until("Ende der Pause", minutes(3), |p| p.paused_hosts.is_empty())
         .await;
     let probe = net.since(DOWN, paused_at)[1].clone();
@@ -1165,7 +1170,7 @@ async fn a_real_outage_after_dead_urls_is_still_recognised() {
             .map(|r| r.url.clone())
             .collect();
         let mut tried: BTreeSet<_> = before.into_iter().map(|r| r.url).collect();
-        let latest = net.latest(DOWN, 3);
+        let latest = net.latest(DOWN, 1);
         net.fail(DOWN, Fault::after(0, REFUSED));
         run.until_paused(DOWN).await;
         let paused_at = net.now();
@@ -1205,6 +1210,129 @@ async fn a_real_outage_after_dead_urls_is_still_recognised() {
             ["host_paused", "host_resumed", "host_paused", "host_resumed"]
         );
     }
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Klarstellung „einzelne tote URLs“, Punkt 11: Die toten URLs laufen je 20 s in den Timeout, fünf dauern länger als `after_s`. Trotzdem kommt
+// zuerst die Gegenprobe; es bleibt bei einer Pause.
+#[tokio::test(start_paused = true)]
+async fn slow_dead_urls_are_counter_probed_before_another_pause() {
+    let dead = mostly_dead();
+    let net = Net::new(Site::busy_for(Duration::ZERO).build());
+    let mut fault = only_dead(&dead);
+    fault.mode = silent(NoResponseReason::ConnectionTimeout, secs(20));
+    net.fail(DOWN, fault);
+    let mut cfg = config();
+    cfg.speed.threads = 1;
+    cfg.http.retries_network = 0;
+    let run = start(&net, cfg, "cli").await;
+    let progress = run.handle.watch();
+    run.until_paused(DOWN).await;
+    let paused_at = net.now();
+    let untried = dead.len() - net.failures(DOWN).len();
+    let done = run.finish().await;
+    assert_eq!(done.summary.state, CrawlState::Completed);
+    assert_eq!(codes(&done.path), ["host_paused", "host_resumed"]);
+    let stored = unanswered(&done.path);
+    assert_eq!(stored.keys().cloned().collect::<BTreeSet<_>>(), dead);
+    assert!(stored.values().all(|s| s == "Connection Timeout"));
+    assert_counted_once(&done, &progress.borrow());
+    // Ein Prüfabruf nahm eine unversuchte URL, einer die bekannte; danach je fünf Fehlschläge eine Gegenprobe.
+    let answered = net.since(DOWN, paused_at);
+    let answered = answered.iter().filter(|r| r.ok).count();
+    assert_eq!(answered, 1 + (untried - 1) / 5);
+}
+
+/// Größte Zahl gleichzeitiger Abrufe.
+fn parallel(requests: &[Req]) -> usize {
+    let at = |t: Duration| requests.iter().filter(move |r| r.start <= t && t < r.end);
+    let most = requests.iter().map(|r| at(r.start).count()).max();
+    most.unwrap_or(0)
+}
+
+/// 60 tote URLs vor den lebenden Seiten von [`DOWN`]; nach der ersten Pause des Hosts. Liefert die Abrufe von [`DOWN`] nach dem Prüfabruf,
+/// der sie beendet hat, und den Index der ersten beantworteten Gegenprobe darin.
+async fn after_the_pause(site: SimSite, cfg: CrawlConfig) -> (Vec<Req>, usize) {
+    let dead: BTreeSet<_> = sixty_dead().into_iter().collect();
+    let net = Net::new(site);
+    net.fail(DOWN, only_dead(&dead));
+    let run = start(&net, cfg, "cli").await;
+    run.until_paused(DOWN).await;
+    let paused_at = net.now();
+    let done = run.finish().await;
+    assert_eq!(done.summary.state, CrawlState::Completed);
+    assert_eq!(codes(&done.path), ["host_paused", "host_resumed"]);
+    assert_eq!(unanswered(&done.path), refused(&dead));
+    let probe = net.since(DOWN, paused_at)[1].clone();
+    assert!(probe.ok, "{probe:?}");
+    let later = net.since(DOWN, probe.start);
+    let counter = later.iter().position(|r| r.ok).expect("Gegenprobe");
+    // Die lebenden Seiten sind noch nicht an der Reihe.
+    assert_eq!(later[counter].url, down("/"), "{:?}", later[counter]);
+    assert!(later.len() > counter + 30, "Testaufbau: {later:?}");
+    (later, counter)
+}
+
+fn sixty_dead() -> Vec<String> {
+    (1..=60).map(|n| down(&format!("/x{n}.html"))).collect()
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Klarstellung „einzelne tote URLs“, Punkt 9: bis zur ersten beantworteten Gegenprobe langsam, danach mit der eingestellten Parallelität.
+#[tokio::test(start_paused = true)]
+async fn an_answered_counter_probe_ends_the_slow_start() {
+    let mut site = Site::busy_for(Duration::ZERO);
+    let healthy = Net::new(site.build());
+    let done = start(&healthy, config(), "cli").await.finish().await;
+    assert_eq!(done.summary.state, CrawlState::Completed);
+    let usual = parallel(&healthy.requests(DOWN));
+    assert!(usual > 1, "Testaufbau");
+
+    site.links = sixty_dead();
+    let mut cfg = config();
+    cfg.http.retries_network = 0;
+    let (later, counter) = after_the_pause(site.build(), cfg).await;
+    assert_slow_start(&later[..counter]);
+    let answered = later[counter].end;
+    let next = &later[counter + 1..];
+    let soon = next.iter().filter(|r| r.start <= answered + secs(1));
+    let soon = soon.count();
+    assert!(soon >= 10, "nur {soon} Abrufe in der Sekunde danach");
+    assert_eq!(parallel(next), usual, "Parallelität wie ohne Pause");
+}
+
+// spec: CRAWL-149
+// spec: CRAWL-145
+// acceptance: independent
+// Klarstellung „einzelne tote URLs“, Punkte 7 und 9: Der größere Abstand aus `Crawl-delay` bleibt, auch für die Gegenproben selbst.
+#[tokio::test(start_paused = true)]
+async fn a_crawl_delay_outlasts_the_counter_probe() {
+    let mut site = Site::busy_for(Duration::ZERO);
+    site.links = sixty_dead();
+    let robots = SimPage {
+        status: 200,
+        headers: vec![("content-type".into(), "text/plain".into())],
+        body: "User-agent: *\nCrawl-delay: 3\n".into(),
+        ..SimPage::default()
+    };
+    let site = site.build().with(&down("/robots.txt"), robots);
+    let mut cfg = config();
+    cfg.http.retries_network = 0;
+    cfg.robots.respect_crawl_delay = true;
+    let (later, counter) = after_the_pause(site, cfg).await;
+    for pair in later.windows(2) {
+        let gap = pair[1].start - pair[0].start;
+        assert!(
+            gap + Duration::from_millis(5) >= secs(3),
+            "{gap:?}: {pair:?}"
+        );
+    }
+    // Nur der Crawl-delay bremst, nichts darüber hinaus.
+    let next = &later[counter..counter + 20];
+    let took = next[19].start - next[0].start;
+    assert!(took <= secs(19 * 3 + 5), "{took:?}");
 }
 
 /// Wie die Pause des anderen Hosts endet.
