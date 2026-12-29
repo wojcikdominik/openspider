@@ -2,7 +2,7 @@
   "$schema": "https://example.com/osconfig.schema.json",
   "http": {
     "headers": [
-      { "name": "X-Pr\u00fcfung", "value": "ä \"zitiert\" \\ \ud83d\ude00" },
+      { "name": "X-Pruefung", "value": "\u00e4 \"zitiert\" \\ \ud83d\ude00" },
       { "host": "www.example.com", "value": "2", "name": "X-Zwei" }
     ]
   },
