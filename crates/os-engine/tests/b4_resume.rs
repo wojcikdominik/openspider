@@ -360,3 +360,43 @@ async fn an_unreachable_url_of_a_list_crawl_is_no_failed_crawl() {
     .unwrap();
     assert_eq!(run_to_end(handle).await.state, CrawlState::Completed);
 }
+
+/// Legt die Zugangsdaten so in die Datei, wie sie Crawls vor der Klarstellung vom 29.12.2026 gespeichert haben.
+fn as_before_the_clarification(path: &std::path::Path) {
+    let file = os_store::CrawlFile::open(path, os_store::OpenMode::ReadWrite).unwrap();
+    file.conn()
+        .execute_batch(
+            "UPDATE urls SET url = replace(url, 'http://site.test', 'http://n:k@site.test'), \
+                 address = replace(address, 'http://site.test', 'http://n:k@site.test'); \
+             UPDATE crawl_meta SET value = replace(value, 'http://site.test', 'http://n:k@site.test') \
+                 WHERE key = 'start_url'",
+        )
+        .unwrap();
+}
+
+// Ein Crawl von früher mit Zugangsdaten in der Start-URL läuft weiter; seine Datei wird nicht umgeschrieben.
+// spec: CRAWL-001
+// spec: CRAWL-126
+#[tokio::test]
+async fn an_earlier_crawl_with_credentials_in_its_start_url_still_resumes() {
+    let dir = slow_site_dir(0);
+    let site = start_site(dir.path()).await;
+    let work = tempfile::tempdir().unwrap();
+    let path = crawl_file_in(&work, "crawl.ospider");
+    let mut cfg = config_for(&site, 1);
+    cfg.limits.max_urls = 5;
+    run_to_end(start(cfg, &path, deps()).await).await;
+    let internal = "SELECT COUNT(*) FROM urls WHERE is_internal = 1 AND state = 'done'";
+    let before = scalar(&open_ro(&path), internal);
+    as_before_the_clarification(&path);
+
+    let cfg = resume_config(&path, &site, |c| c.limits.max_urls = 1_000);
+    let summary = run_to_end(resume(cfg, &path, deps()).await).await;
+    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+    let file = open_ro(&path);
+    assert!(scalar(&file, internal) > before);
+    assert_eq!(
+        file.meta().unwrap().start_url.as_deref(),
+        Some("http://n:k@site.test/")
+    );
+}

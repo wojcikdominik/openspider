@@ -391,7 +391,7 @@ pub(super) async fn refresh_aligned(
                 status.phase = phase(state);
                 status.end_reason = end_reason.map(|r| r.as_str().into());
                 // UI-003 (B3-UI): the header shows the start URL of an opened crawl.
-                status.start_url = m.start_url.clone();
+                status.start_url = m.start_url.as_deref().map(os_url::redact::without_userinfo);
                 if state != CrawlState::Running {
                     status.active_threads = 0;
                     status.rate = 0.0;

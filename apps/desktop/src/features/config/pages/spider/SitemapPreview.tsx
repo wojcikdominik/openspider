@@ -1,6 +1,6 @@
 // Vorschau zu „Diese Sitemaps crawlen“ (CRAWL-148): je relativer Zeile die Adresse, die der Crawl abrufen wird.
 import { useT } from "../../../../i18n";
-import { normalizeInput, useHeader } from "../../../header/model";
+import { startInput, useHeader } from "../../../header/model";
 import { useConfig } from "../../frame/context";
 
 /** Relative Zeilen mit der gegen die Start-URL aufgelösten Adresse; absolute und unlesbare Zeilen entfallen. */
@@ -17,7 +17,7 @@ export function resolveSitemaps(entries: readonly string[], startUrl: string | n
 export function SitemapPreview() {
   const t = useT();
   const { draft } = useConfig();
-  const startUrl = useHeader((s) => (s.mode === "spider" ? normalizeInput(s.url) : null));
+  const startUrl = useHeader((s) => (s.mode === "spider" ? startInput(s.url).url : null));
   const rows = resolveSitemaps(draft.get<string[] | undefined>("sitemaps.urls") ?? [], startUrl);
   if (rows.length === 0) return null;
   return (
