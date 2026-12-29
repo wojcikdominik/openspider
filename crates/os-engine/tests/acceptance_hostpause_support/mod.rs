@@ -218,6 +218,7 @@ struct State {
     served: HashMap<String, usize>,
     first_failure: HashMap<String, Duration>,
     log: Vec<Req>,
+    robots: Vec<(String, Duration)>,
 }
 
 pub struct Net {
@@ -270,6 +271,29 @@ impl Net {
             .collect()
     }
 
+    /// Abrufe der robots.txt dieses Hosts nach `from`.
+    pub fn robots_since(&self, host: &str, from: Duration) -> usize {
+        let state = self.state();
+        let hits = state.robots.iter().filter(|r| r.0 == host && r.1 > from);
+        hits.count()
+    }
+
+    /// Die `n` zuletzt beantworteten URLs des Hosts bis jetzt; bei gleichzeitigen Antworten an der Grenze alle davon.
+    pub fn latest(&self, host: &str, n: usize) -> BTreeSet<String> {
+        let mut last = BTreeMap::<String, Duration>::new();
+        for r in self.requests(host).into_iter().filter(|r| r.ok) {
+            let end = last.entry(r.url).or_default();
+            *end = r.end.max(*end);
+        }
+        let mut ends: Vec<_> = last.values().copied().collect();
+        ends.sort_unstable_by(|a, b| b.cmp(a));
+        let limit = ends[n - 1];
+        last.into_iter()
+            .filter(|(_, end)| *end >= limit)
+            .map(|(url, _)| url)
+            .collect()
+    }
+
     pub fn failures(&self, host: &str) -> Vec<Req> {
         self.requests(host).into_iter().filter(|r| !r.ok).collect()
     }
@@ -311,6 +335,9 @@ impl Fetch for Net {
         Box::pin(async move {
             // robots.txt antwortet immer (404): Eine nicht erreichbare robots.txt sperrt den Host schon nach CRAWL-100.
             if req.purpose == FetchPurpose::RobotsTxt {
+                let host = req.url.host_str().unwrap_or_default().to_string();
+                let now = self.now();
+                self.state().robots.push((host, now));
                 return self.inner.fetch(req).await;
             }
             let url = req.url.to_string();

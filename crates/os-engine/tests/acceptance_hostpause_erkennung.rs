@@ -471,6 +471,28 @@ fn only_dead(urls: &BTreeSet<String>) -> Fault {
     fault
 }
 
+/// Die fünf letzten Seiten der Warteschlange von [`DOWN`].
+fn tail() -> BTreeSet<String> {
+    [31, 33, 35, 37, 39]
+        .map(|n| down(&format!("/t{n}.html")))
+        .into()
+}
+
+/// Ergebnis des ungestörten Crawls, in dem nur diese URLs nicht antworten.
+async fn undisturbed_but(site: &Site, dead: &BTreeSet<String>) -> BTreeSet<Fact> {
+    undisturbed(site, config())
+        .await
+        .into_iter()
+        .map(|(url, code, depth, status)| {
+            if dead.contains(&url) {
+                (url, 0, depth, "Connection Refused".to_string())
+            } else {
+                (url, code, depth, status)
+            }
+        })
+        .collect()
+}
+
 /// Jede abgerufene URL steht genau einmal in der Datei und genau einmal in den Zählern.
 fn assert_counted_once(done: &Done, last: &Progress) {
     let urls = facts(&done.path)
@@ -494,20 +516,8 @@ fn assert_counted_once(done: &Done, last: &Progress) {
 #[tokio::test(start_paused = true)]
 async fn five_dead_urls_at_the_end_cost_one_probe_and_one_more_try_each() {
     let site = Site::busy_for(Duration::ZERO);
-    let dead: BTreeSet<_> = [31, 33, 35, 37, 39]
-        .map(|n| down(&format!("/t{n}.html")))
-        .into();
-    let expected: BTreeSet<Fact> = undisturbed(&site, config())
-        .await
-        .into_iter()
-        .map(|(url, code, depth, status)| {
-            if dead.contains(&url) {
-                (url, 0, depth, "Connection Refused".to_string())
-            } else {
-                (url, code, depth, status)
-            }
-        })
-        .collect();
+    let dead = tail();
+    let expected = undisturbed_but(&site, &dead).await;
     for threads in [1, CrawlConfig::default().speed.threads] {
         let net = Net::new(site.build());
         net.fail(DOWN, only_dead(&dead));
@@ -518,7 +528,7 @@ async fn five_dead_urls_at_the_end_cost_one_probe_and_one_more_try_each() {
         let progress = run.handle.watch();
         run.until_paused(DOWN).await;
         let paused_at = net.now();
-        let before = net.requests(DOWN);
+        let latest = net.latest(DOWN, 1);
         let done = run.finish().await;
         let ended = net.now();
 
@@ -526,12 +536,9 @@ async fn five_dead_urls_at_the_end_cost_one_probe_and_one_more_try_each() {
         assert_eq!(done.summary.end_reason, Some(EndReason::QueueEmpty));
         let later = net.since(DOWN, paused_at);
         assert_gaps(paused_at, &later, &[30]);
-        let latest = before.iter().filter(|r| r.ok).map(|r| r.end).max();
         assert!(
-            before
-                .iter()
-                .any(|r| r.ok && Some(r.end) == latest && r.url == later[0].url),
-            "die zuletzt beantwortete URL: {:?}",
+            latest.contains(&later[0].url),
+            "die zuletzt beantwortete URL {latest:?}: {:?}",
             later[0]
         );
         let again: Vec<_> = later[1..].iter().map(|r| r.url.clone()).collect();
@@ -599,7 +606,7 @@ async fn dead_urls_do_not_hide_the_living_ones_behind_them() {
 // spec: CRAWL-149
 // acceptance: independent
 // Klarstellung „einzelne tote URLs“, Gegenprobe: Fällt der Host wirklich aus, als nur noch fünf URLs fehlen, bleibt er pausiert. Kommt er
-// wieder, ist das Ergebnis wie ohne Ausfall; sonst wird er aufgegeben. Die bekannte URL behält in beiden Fällen ihre Antwort.
+// wieder, ist das Ergebnis wie ohne Ausfall; sonst wird er aufgegeben. Die bekannten URLs behalten in beiden Fällen ihre Antwort.
 #[tokio::test(start_paused = true)]
 async fn a_real_outage_at_the_end_still_pauses_the_host() {
     let site = Site::busy_for(Duration::ZERO);
@@ -620,16 +627,17 @@ async fn a_real_outage_at_the_end_still_pauses_the_host() {
         let paused_at = net.now();
         let lost: BTreeSet<_> = net.failures(DOWN).into_iter().map(|r| r.url).collect();
         assert_eq!(lost.len(), 5, "Testaufbau");
+        let (newest, latest) = (net.latest(DOWN, 1), net.latest(DOWN, 3));
         let done = run.finish().await;
         assert_eq!(done.summary.state, CrawlState::Completed);
         let probes = net.since(DOWN, paused_at);
         assert_gaps(paused_at, &probes, &[30, 60, 120]);
-        assert!(
-            probes[..3]
-                .iter()
-                .all(|r| r.url == probes[0].url && !lost.contains(&r.url)),
-            "die zuletzt beantwortete URL: {probes:?}"
-        );
+        // Punkt 5: Jeder Prüfabruf nimmt eine andere der drei zuletzt beantworteten URLs, zuerst die neueste.
+        assert!(newest.contains(&probes[0].url), "{newest:?}: {probes:?}");
+        let known: BTreeSet<_> = probes[..3].iter().map(|r| r.url.clone()).collect();
+        assert_eq!(known.len(), 3, "reihum: {probes:?}");
+        assert!(known.is_subset(&latest), "{latest:?}: {probes:?}");
+        assert_eq!(net.robots_since(DOWN, paused_at), 0);
         assert_counted_once(&done, &progress.borrow());
         if comes_back {
             assert_eq!(facts(&done.path), expected);
@@ -671,6 +679,327 @@ async fn probes_of_a_host_that_never_answered_take_turns() {
     let urls: BTreeSet<_> = probes.into_iter().map(|r| r.url).collect();
     assert_eq!(urls.len(), 4, "jedes Mal eine andere: {urls:?}");
     assert!(urls.is_subset(&tried));
+}
+
+/// Auf [`DOWN`] antworten nur die Startseite und d1 bis d4; die übrigen 38 bekannten Seiten sind tot.
+fn mostly_dead() -> BTreeSet<String> {
+    let mut dead: BTreeSet<_> = (5..=DOWN_CHILDREN)
+        .map(|n| down(&format!("/d{n}.html")))
+        .collect();
+    dead.extend([down("/t1.html"), down("/t3.html")]);
+    dead
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Klarstellung „einzelne tote URLs“, Punkt 4: 38 tote URLs, bis `max_pause_min` (30 min) wären nur sechs Prüfabrufe möglich. Der zweite
+// erkennt den gesunden Host; er wird nie aufgegeben.
+#[tokio::test(start_paused = true)]
+async fn a_healthy_host_with_many_dead_urls_is_never_given_up() {
+    let site = Site::busy_for(Duration::ZERO);
+    let dead = mostly_dead();
+    let net = Net::new(site.build());
+    net.fail(DOWN, only_dead(&dead));
+    let mut cfg = config();
+    cfg.http.retries_network = 0;
+    let run = start(&net, cfg, "cli").await;
+    let progress = run.handle.watch();
+    run.until_paused(DOWN).await;
+    let paused_at = net.now();
+    let tried: BTreeSet<_> = net.failures(DOWN).into_iter().map(|r| r.url).collect();
+    let newest = net.latest(DOWN, 1);
+    let done = run.finish().await;
+
+    let probes = net.since(DOWN, paused_at);
+    assert_gaps(paused_at, &probes, &[30, 60]);
+    assert!(
+        !probes[0].ok && !tried.contains(&probes[0].url),
+        "erst eine noch nicht versuchte: {:?}",
+        probes[0]
+    );
+    assert!(
+        probes[1].ok && newest.contains(&probes[1].url),
+        "dann die zuletzt beantwortete {newest:?}: {:?}",
+        probes[1]
+    );
+    assert_eq!(done.summary.state, CrawlState::Completed);
+    assert_eq!(done.summary.end_reason, Some(EndReason::QueueEmpty));
+    let seen = codes(&done.path);
+    assert!(!seen.contains(&"host_abandoned".to_string()), "{seen:?}");
+    assert_eq!(unanswered(&done.path), refused(&dead));
+    assert_eq!(net.waiting_down(), dead, "alle anderen sind beantwortet");
+    assert_counted_once(&done, &progress.borrow());
+    assert_eq!(manifest(&done.path, "hosts_given_up").as_deref(), Some("0"));
+    assert_eq!(manifest(&done.path, "restricted").as_deref(), Some("0"));
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Klarstellung „einzelne tote URLs“, Punkte 4 und 5: Bei einem Ausfall wechseln noch nicht versuchte und zuletzt beantwortete URLs ab, die
+// beantworteten reihum.
+#[tokio::test(start_paused = true)]
+async fn probes_alternate_between_untried_and_answered_urls() {
+    let net = Net::new(Site::busy_for(Duration::ZERO).build());
+    net.fail(DOWN, Fault::after(10, REFUSED));
+    let mut cfg = config();
+    cfg.http.retries_network = 0;
+    cfg.speed.unresponsive.max_pause_min = 0;
+    let run = start(&net, cfg, "app").await;
+    run.until_paused(DOWN).await;
+    let paused_at = net.now();
+    let mut tried: BTreeSet<_> = net.failures(DOWN).into_iter().map(|r| r.url).collect();
+    let latest = net.latest(DOWN, 3);
+    tokio::time::sleep(secs(1_540)).await;
+    let probes = net.since(DOWN, paused_at);
+    assert_gaps(paused_at, &probes, &[30, 60, 120, 240, 480, 600]);
+    let mut known = BTreeSet::new();
+    for pair in probes[..6].chunks(2) {
+        assert!(
+            !latest.contains(&pair[0].url) && tried.insert(pair[0].url.clone()),
+            "noch nicht versucht: {pair:?}"
+        );
+        assert!(
+            latest.contains(&pair[1].url) && known.insert(pair[1].url.clone()),
+            "eine andere der zuletzt beantworteten {latest:?}: {pair:?}"
+        );
+    }
+    assert!(paused(&run.handle.progress(), DOWN));
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Klarstellung „einzelne tote URLs“, Punkt 5: Die zuletzt beantworteten URLs sind inzwischen selbst tot, eine ältere lebt noch.
+#[tokio::test(start_paused = true)]
+async fn a_known_url_that_died_meanwhile_is_followed_by_the_next_one() {
+    let site = Site::busy_for(Duration::ZERO);
+    let dead = tail();
+    let expected = undisturbed_but(&site, &dead).await;
+    for gone in [1, 2] {
+        let net = Net::new(site.build());
+        net.fail(DOWN, only_dead(&dead));
+        let mut cfg = config();
+        // Ein Thread: Die Reihenfolge der Antworten ist eindeutig.
+        cfg.speed.threads = 1;
+        cfg.http.retries_network = 0;
+        let run = start(&net, cfg, "cli").await;
+        let progress = run.handle.watch();
+        run.until_paused(DOWN).await;
+        let paused_at = net.now();
+        let died = net.latest(DOWN, gone);
+        let next = net.latest(DOWN, gone + 1);
+        assert_eq!((died.len(), next.len()), (gone, gone + 1), "Testaufbau");
+        net.fail(DOWN, only_dead(&dead.union(&died).cloned().collect()));
+        let done = run.finish().await;
+        assert_eq!(done.summary.state, CrawlState::Completed);
+
+        let probes = net.since(DOWN, paused_at);
+        assert_gaps(paused_at, &probes, &[30, 60, 120][..=gone]);
+        let failed: BTreeSet<_> = probes[..gone].iter().map(|r| r.url.clone()).collect();
+        assert_eq!(failed, died, "{probes:?}");
+        assert!(
+            probes[gone].ok && next.contains(&probes[gone].url),
+            "die nächste {next:?}: {:?}",
+            probes[gone]
+        );
+        assert_eq!(facts(&done.path), expected, "die Antworten bleiben");
+        assert_counted_once(&done, &progress.borrow());
+        assert_eq!(codes(&done.path), ["host_paused", "host_resumed"]);
+    }
+}
+
+// spec: CRAWL-149
+// spec: CRAWL-126
+// acceptance: independent
+// Klarstellung „einzelne tote URLs“, Punkt 5: Nach dem Fortsetzen in einem neuen Prozess sind nur noch tote URLs übrig. Der Prüfabruf nimmt
+// eine Seite aus der Crawl-Datei.
+#[tokio::test(start_paused = true)]
+async fn a_new_process_probes_a_page_from_the_crawl_file() {
+    let site = Site::busy_for(Duration::ZERO);
+    let dead = tail();
+    let expected = undisturbed_but(&site, &dead).await;
+    let net = Net::new(site.build());
+    net.fail(DOWN, only_dead(&dead));
+    let mut cfg = config();
+    cfg.http.retries_network = 0;
+    let run = start(&net, cfg, "cli").await;
+    run.until_paused(DOWN).await;
+    run.handle.pause();
+    let done = run.finish().await;
+    assert_eq!(done.summary.state, CrawlState::Paused);
+    assert_eq!(queued(&done.path), dead, "Testaufbau: nur noch tote URLs");
+    let answered: BTreeSet<_> = facts(&done.path)
+        .into_iter()
+        .filter(|f| f.1 > 0 && f.0.contains(DOWN))
+        .map(|f| f.0)
+        .collect();
+    let before = codes(&done.path).len();
+
+    let handle = resume(&net, &done.path, None).await;
+    let mut progress = handle.watch();
+    progress
+        .wait_for(|p| paused(p, DOWN))
+        .await
+        .expect("Host wird nach dem Fortsetzen wieder pausiert");
+    let paused_at = net.now();
+    let summary = handle.wait().await.unwrap();
+    assert_eq!(summary.state, CrawlState::Completed);
+    let later = net.since(DOWN, paused_at);
+    assert_gaps(paused_at, &later, &[30]);
+    assert!(
+        later[0].ok && answered.contains(&later[0].url),
+        "gespeicherte Seite: {:?}",
+        later[0]
+    );
+    let again: Vec<_> = later[1..].iter().map(|r| r.url.clone()).collect();
+    assert_eq!(again.len(), 5, "je ein weiterer Versuch: {again:?}");
+    assert_eq!(again.into_iter().collect::<BTreeSet<_>>(), dead);
+    assert_eq!(facts(&done.path), expected);
+    let rows = number(
+        &open(&done.path),
+        "SELECT COUNT(*) FROM urls WHERE state = 'done' AND discovered_via <> 'robots_txt'",
+    );
+    assert_eq!(rows, expected.len() as i64, "keine zweite Zeile");
+    assert_eq!(codes(&done.path)[before..], ["host_paused", "host_resumed"]);
+}
+
+// spec: CRAWL-149
+// spec: CRAWL-100
+// acceptance: independent
+// Klarstellung „einzelne tote URLs“, Punkt 5: Die robots.txt antwortet, die Seiten hängen. Das ist kein Lebenszeichen, auch nicht nach dem
+// Fortsetzen in einem neuen Prozess: Geprüft werden nur Seiten, der Host wird aufgegeben.
+#[tokio::test(start_paused = true)]
+async fn an_answering_robots_txt_is_no_sign_of_life() {
+    for new_process in [false, true] {
+        let mut site = Site::busy_for(minutes(15));
+        site.links = (1..=5).map(|n| down(&format!("/d{n}.html"))).collect();
+        let net = Net::new(site.build());
+        let hang = silent(NoResponseReason::ConnectionTimeout, secs(2));
+        net.fail(DOWN, Fault::after(0, hang));
+        let mut cfg = config();
+        cfg.robots.mode = RobotsMode::Respect;
+        cfg.http.retries_network = 0;
+        cfg.speed.unresponsive.max_pause_min = 5;
+        let run = start(&net, cfg, "cli").await;
+        run.until_paused(DOWN).await;
+        let mut paused_at = net.now();
+        assert!(net.robots_since(DOWN, Duration::ZERO) > 0, "Testaufbau");
+        let pages: BTreeSet<_> = net.failures(DOWN).into_iter().map(|r| r.url).collect();
+        assert_eq!(pages.len(), 6, "Testaufbau: Startseite und fünf Links");
+        let path = if new_process {
+            run.handle.pause();
+            let done = run.finish().await;
+            assert_eq!(done.summary.state, CrawlState::Paused);
+            let handle = resume(&net, &done.path, None).await;
+            let mut progress = handle.watch();
+            progress
+                .wait_for(|p| paused(p, DOWN))
+                .await
+                .expect("Host wird nach dem Fortsetzen wieder pausiert");
+            paused_at = net.now();
+            let summary = handle.wait().await.unwrap();
+            assert_eq!(summary.state, CrawlState::Completed);
+            // Das Verzeichnis lebt bis zum Ende des Durchlaufs.
+            (done.path, done.dir)
+        } else {
+            let done = run.finish().await;
+            assert_eq!(done.summary.state, CrawlState::Completed);
+            (done.path, done.dir)
+        };
+        let probes = net.since(DOWN, paused_at);
+        assert_eq!(probes.len(), 3, "{new_process}: {probes:?}");
+        assert!(probes.iter().all(|r| pages.contains(&r.url)), "{probes:?}");
+        assert_eq!(net.robots_since(DOWN, paused_at), 0, "{new_process}");
+        let seen = codes(&path.0);
+        assert_eq!(seen.last().unwrap(), "host_abandoned", "{seen:?}");
+        let lost: BTreeSet<_> = unanswered(&path.0).into_keys().collect();
+        assert_eq!(lost, pages);
+        assert_eq!(manifest(&path.0, "hosts_given_up").as_deref(), Some("1"));
+    }
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Klarstellung „einzelne tote URLs“, Punkt 6: Ohne automatische Wiederaufnahme führt „Fortsetzen“ mit toten URLs zur nächsten Pause; „Jetzt
+// prüfen“ trifft die zuletzt beantwortete URL und löst sie auf.
+#[tokio::test(start_paused = true)]
+async fn without_auto_resume_check_now_settles_the_dead_urls() {
+    let site = Site::busy_for(Duration::ZERO);
+    let dead = tail();
+    let expected = undisturbed_but(&site, &dead).await;
+    let net = Net::new(site.build());
+    net.fail(DOWN, only_dead(&dead));
+    let mut cfg = config();
+    cfg.http.retries_network = 0;
+    cfg.speed.unresponsive.auto_resume = false;
+    cfg.speed.unresponsive.max_pause_min = 0;
+    let run = start(&net, cfg, "app").await;
+    let progress = run.handle.watch();
+    run.until_paused(DOWN).await;
+    let paused_at = net.now();
+    let newest = net.latest(DOWN, 1);
+    tokio::time::sleep(minutes(25)).await;
+    assert!(net.since(DOWN, paused_at).is_empty(), "kein Prüfabruf");
+    assert!(paused(&run.handle.progress(), DOWN));
+
+    run.handle.host_action(DOWN, HostAction::Resume);
+    run.until("fortgesetzt", secs(5), |p| p.paused_hosts.is_empty())
+        .await;
+    run.until_paused(DOWN).await;
+    let paused_at = net.now();
+    tokio::time::sleep(minutes(25)).await;
+    assert!(net.since(DOWN, paused_at).is_empty(), "kein Prüfabruf");
+    assert!(unanswered(&run.path).is_empty());
+
+    run.handle.host_action(DOWN, HostAction::Check);
+    let done = run.finish().await;
+    assert_eq!(done.summary.state, CrawlState::Completed);
+    let later = net.since(DOWN, paused_at);
+    assert!(
+        later[0].ok && newest.contains(&later[0].url),
+        "die zuletzt beantwortete URL {newest:?}: {:?}",
+        later[0]
+    );
+    let again: Vec<_> = later[1..].iter().map(|r| r.url.clone()).collect();
+    assert_eq!(again.len(), 5, "je ein weiterer Versuch: {again:?}");
+    assert_eq!(again.into_iter().collect::<BTreeSet<_>>(), dead);
+    assert_eq!(facts(&done.path), expected);
+    assert_counted_once(&done, &progress.borrow());
+    let seen = codes(&done.path);
+    assert_eq!(
+        seen,
+        ["host_paused", "host_resumed", "host_paused", "host_resumed"]
+    );
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Klarstellung „einzelne tote URLs“, Punkte 4 und 6: Auch „Jetzt prüfen“ wechselt von der noch nicht versuchten zur zuletzt beantworteten.
+#[tokio::test(start_paused = true)]
+async fn the_second_check_now_recognises_a_host_with_many_dead_urls() {
+    let net = Net::new(Site::busy_for(Duration::ZERO).build());
+    net.fail(DOWN, only_dead(&mostly_dead()));
+    let mut cfg = config();
+    cfg.http.retries_network = 0;
+    cfg.speed.unresponsive.auto_resume = false;
+    cfg.speed.unresponsive.max_pause_min = 0;
+    let run = start(&net, cfg, "app").await;
+    run.until_paused(DOWN).await;
+    let paused_at = net.now();
+    let tried: BTreeSet<_> = net.failures(DOWN).into_iter().map(|r| r.url).collect();
+    let newest = net.latest(DOWN, 1);
+    tokio::time::sleep(secs(5)).await;
+    run.handle.host_action(DOWN, HostAction::Check);
+    tokio::time::sleep(secs(5)).await;
+    let first = net.since(DOWN, paused_at);
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(!first[0].ok && !tried.contains(&first[0].url), "{first:?}");
+    assert!(paused(&run.handle.progress(), DOWN));
+
+    run.handle.host_action(DOWN, HostAction::Check);
+    run.until("Ende der Pause", secs(5), |p| p.paused_hosts.is_empty())
+        .await;
+    let second = &net.since(DOWN, paused_at)[1];
+    assert!(second.ok && newest.contains(&second.url), "{second:?}");
 }
 
 /// Wie die Pause des anderen Hosts endet.
