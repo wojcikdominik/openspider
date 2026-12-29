@@ -981,7 +981,7 @@ fn complete(
         q.total = page.total;
     }
     // `query` nennt den größten Filter, `query.more` die übrigen.
-    finding.queries.sort_by(|a, b| b.total.cmp(&a.total));
+    finding.queries.sort_by_key(|q| std::cmp::Reverse(q.total));
     // Die Ursache ist eine Teilmenge jeder genannten Ansicht: gleiche Zahl heißt gleiche URLs.
     let exact = match finding.report {
         Some(report) => report == "Queued URLs" && search.is_none(),
