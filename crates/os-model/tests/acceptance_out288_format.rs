@@ -127,8 +127,10 @@ proptest! {
 // spec: OUT-288
 #[test]
 fn awkward_texts_and_numbers_come_back_exactly() {
-    let mut cfg = CrawlConfig::default();
-    cfg.cdns = TEXTS.iter().map(|t| (*t).to_string()).collect();
+    let mut cfg = CrawlConfig {
+        cdns: TEXTS.iter().map(|t| (*t).to_string()).collect(),
+        ..CrawlConfig::default()
+    };
     for t in TEXTS {
         cfg.robots.custom_files.insert(t.to_string(), t.to_string());
     }
@@ -566,7 +568,7 @@ fn the_same_key_in_different_objects_is_no_duplicate() {
     assert!(l.warnings.is_empty(), "{:?}", l.warnings);
     assert_eq!(
         l.config.ai.questions,
-        vec![json!({"x":{"x":1}}), json!({"x":{"x":1}})]
+        [json!({"x":{"x":1}}), json!({"x":{"x":1}})]
     );
 }
 
