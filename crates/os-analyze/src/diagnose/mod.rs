@@ -273,6 +273,12 @@ fn conditions(tabs: &[TabDef]) -> Conditions {
     let blocked = of(TAB, "Blocked by Robots.txt");
     let chains = of(TAB, "Internal Redirect Chain");
     let loops = of(TAB, "Internal Redirect Loop");
+    // Jede URL, die in eine Schleife führt, steht im Filter der Ketten; nur die Selbst-Weiterleitung nicht (ONPAGE-060). So
+    // bleibt die Bedingung ohne rekursives WITH, das `sql_query` ablehnt (AGENT-014).
+    let self_loop = format!(
+        "{ANSWERED} AND u.is_internal = 1 AND u.redirect_target_id = u.id AND EXISTS \
+         (SELECT 1 FROM url_flags f WHERE f.url_id = u.id AND f.flag = 'redirect_loop')"
+    );
     let render = |values: &str| {
         format!("u.in_tables = 1 AND u.id IN (SELECT url_id FROM render_pages WHERE status = '{values}')")
     };
@@ -342,7 +348,7 @@ fn conditions(tabs: &[TabDef]) -> Conditions {
         ("auth", status("401, 403")),
         ("status_401", status("401")),
         ("status_403", status("403")),
-        ("redirects", format!("(({chains}) OR ({loops}))")),
+        ("redirects", format!("(({chains}) OR ({self_loop}))")),
         ("chains", chains),
         ("loops", loops),
         (
@@ -974,6 +980,8 @@ fn complete(
         let page = views::query_view_in(tabs, file, cfg, &query)?;
         q.total = page.total;
     }
+    // `query` nennt den größten Filter, `query.more` die übrigen.
+    finding.queries.sort_by(|a, b| b.total.cmp(&a.total));
     // Die Ursache ist eine Teilmenge jeder genannten Ansicht: gleiche Zahl heißt gleiche URLs.
     let exact = match finding.report {
         Some(report) => report == "Queued URLs" && search.is_none(),
