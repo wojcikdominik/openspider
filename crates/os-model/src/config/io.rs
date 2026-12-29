@@ -24,7 +24,7 @@ use toml::de::{DeTable, DeValue};
 
 use crate::config::json::{self, ProfileFormat};
 use crate::config::schema::{array_items, deref, json_schema, object_properties};
-use crate::config::set::{expectation, is_choice};
+use crate::config::set::{expectation, is_choice, is_unknown_choice};
 use crate::config::validate::{ConfigIssue, ConfigIssueKind, ValidationReport};
 use crate::config::{CrawlConfig, CONFIG_SCHEMA_VERSION};
 use crate::error::ModelError;
@@ -328,7 +328,8 @@ pub(super) fn syntax_error(src: &str, e: &toml::de::Error) -> ConfigLoadError {
 fn type_error(src: &str, doc: &Document<'_>, e: &toml::de::Error) -> ConfigLoadError {
     let place = e
         .span()
-        .and_then(|span| locate(doc.get_ref(), &span, Some(json_schema()), ""));
+        .and_then(|span| locate(doc.get_ref(), &span, Some(json_schema()), ""))
+        .map(Place::unknown_entry);
     let message = match &place {
         Some(place) => place.describe(),
         None => "ungültiger Wert".to_string(),
@@ -348,6 +349,36 @@ struct Place<'d, 'i> {
 }
 
 impl Place<'_, '_> {
+    /// Bei einem falschen Namen in einer Liste nennt der Parser nur die Liste; gemeint ist ihr erster unbekannter Eintrag.
+    fn unknown_entry(self) -> Self {
+        let DeValue::Array(entries) = self.value else {
+            return self;
+        };
+        let Some(node) = self
+            .schema
+            .and_then(|node| array_items(json_schema(), node))
+        else {
+            return self;
+        };
+        let unknown = entries.iter().enumerate().find_map(|(i, entry)| {
+            let path = format!("{}[{i}]", self.path);
+            let value = entry.get_ref();
+            let text = match value {
+                DeValue::String(s) => Some(s.as_ref()),
+                _ => None,
+            };
+            is_unknown_choice(&path, node, text).then_some((path, value))
+        });
+        match unknown {
+            Some((path, value)) => Place {
+                path,
+                value,
+                schema: Some(node),
+            },
+            None => self,
+        }
+    }
+
     fn describe(&self) -> String {
         let root = json_schema();
         if let (DeValue::Table(table), Some(node)) = (self.value, self.schema) {

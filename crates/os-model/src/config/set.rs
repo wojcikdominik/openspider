@@ -212,6 +212,17 @@ pub(super) fn is_choice(path: &str, node: &'static Value) -> bool {
     )
 }
 
+/// Ob `value` (`None`: kein Text) an einer Stelle mit festen Namen fehl am Platz ist.
+pub(super) fn is_unknown_choice(path: &str, node: &'static Value, value: Option<&str>) -> bool {
+    match classify(path, node) {
+        Resolved::Leaf(Leaf {
+            kind: Kind::Enum(names),
+            ..
+        }) => value.is_none_or(|v| !names.iter().any(|name| name == v)),
+        _ => false,
+    }
+}
+
 /// Was an der Stelle `path` stehen darf, für Fehlermeldungen beim Laden; `None`, wenn das Schema es nicht benennt.
 pub(super) fn expectation(path: &str, node: &'static Value) -> Option<String> {
     let kind = match classify(path, node) {
