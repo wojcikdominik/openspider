@@ -730,8 +730,9 @@ fn write_batch(
     for robots in &batch.robots {
         write_robots(&tx, robots, clock)?;
     }
-    write_meta(&tx, batch, seq)?;
+    // Vor `write_meta`: Endet der Crawl mit diesem Batch, zählt es auch die eben aufgegebenen Hosts (CRAWL-149/154).
     write_events_and_counters(&tx, batch)?;
+    write_meta(&tx, batch, seq)?;
     // Die Bauzeit endet vor dem Aufbau des Index `links_target` (Endbatch, `link_index_build_ns` gesondert).
     let bucket = diag::record_build(built, &g);
     let data = built.elapsed();
@@ -1657,8 +1658,8 @@ fn write_meta(tx: &rusqlite::Connection, batch: &WriteBatch, seq: i64) -> Result
         if owner.is_some_and(|(_, pid)| pid.is_empty()) {
             crate::control::withdraw(tx)?;
         }
-        // CRAWL-154: Ende oder Pause bilden die Abweisungszähler aus dem Stand dieser Transaktion (Warteschlange, Seiten
-        // und Flags des Batches sind schon geschrieben); der Beginn eines Laufs entfernt sie.
+        // CRAWL-154: Ende oder Pause bilden die Abweisungszähler aus dem Stand dieser Transaktion (Warteschlange, Seiten,
+        // Flags und Ereignisse des Batches sind schon geschrieben); der Beginn eines Laufs entfernt sie.
         if let Some((_, state)) = batch.meta.iter().rev().find(|(key, _)| key == "state") {
             crate::restrictions::on_state(tx, state)?;
         }
