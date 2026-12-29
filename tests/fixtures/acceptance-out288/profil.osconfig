@@ -26,7 +26,7 @@ Disallow: /wagen/
 max_chars = 66
 
 [[http.headers]]
-name = "X-Prüfung"
+name = "X-Pruefung"
 value = "ä \"zitiert\" \\ 😀"
 
 [[http.headers]]

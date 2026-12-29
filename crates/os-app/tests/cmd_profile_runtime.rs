@@ -143,6 +143,7 @@ async fn a_profile_travels_as_json_through_export_and_import() {
         .unwrap_err();
     assert_eq!(err.field.as_deref(), Some("speed.threads"));
     assert_eq!(err.args["line"], 2);
+    assert!(!format!("{err:?}").contains("viele"), "{err:?}");
     assert_eq!(
         call(&app, "profile.list", Value::Null)
             .await

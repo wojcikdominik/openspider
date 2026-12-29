@@ -17,7 +17,7 @@ use serde_json::Value;
 use toml::de::{DeArray, DeTable, DeValue};
 use toml::Spanned;
 
-use super::io::{line_col, load_error, ConfigLoadError};
+use super::io::{line_col, syntax_error, ConfigLoadError};
 
 /// Dateiendung eines JSON-Profils (ohne führenden Punkt).
 pub const JSON_PROFILE_EXTENSION: &str = "osconfig.json";
@@ -96,7 +96,7 @@ pub(super) fn is_json(src: &str) -> bool {
 /// Liest ein Profil (ohne BOM) in den gemeinsamen Baum, je nach Inhalt als JSON oder TOML.
 pub(super) fn parse_document(src: &str) -> Result<Spanned<DeTable<'_>>, ConfigLoadError> {
     if !is_json(src) {
-        return DeTable::parse(src).map_err(|e| load_error(src, None, &e));
+        return DeTable::parse(src).map_err(|e| syntax_error(src, &e));
     }
     let mut p = Parser { src, pos: 0 };
     p.space();
@@ -272,12 +272,33 @@ impl<'a> Parser<'a> {
         }
         let text = &self.src[start..self.pos];
         let bad = || self.error(start, "ungültige Zahl");
-        // Schreibweise nach JSON prüfen, dann vom TOML-Parser lesen lassen: So gelten dieselben Zahlenregeln.
-        serde_json::from_str::<serde_json::Number>(text).map_err(|_| bad())?;
+        // Schreibweise nach JSON prüfen, dann vom TOML-Parser lesen lassen: So gelten dieselben Zahlenregeln. `serde_json`
+        // eignet sich dafür nicht, es hält den ausgeschriebenen größten Wert (309 Stellen) für unendlich.
+        if !is_json_number(text) || !text.parse::<f64>().is_ok_and(f64::is_finite) {
+            return Err(bad());
+        }
         DeValue::parse(text)
             .map(Spanned::into_inner)
             .map_err(|_| bad())
     }
+}
+
+/// Zahl nach RFC 8259: `-`? Ganzzahl ohne führende Null, dann Nachkommastellen und Exponent, beide optional.
+fn is_json_number(text: &str) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let (mantissa, exponent) = match text.split_once(['e', 'E']) {
+        Some((mantissa, exponent)) => (mantissa, Some(exponent)),
+        None => (text, None),
+    };
+    let (whole, fraction) = match mantissa.split_once('.') {
+        Some((whole, fraction)) => (whole, Some(fraction)),
+        None => (mantissa, None),
+    };
+    let whole = whole.strip_prefix('-').unwrap_or(whole);
+    digits(whole)
+        && (whole == "0" || !whole.starts_with('0'))
+        && fraction.is_none_or(digits)
+        && exponent.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)))
 }
 
 /// Formt den TOML-Text eines geschriebenen Profils in JSON um: gleiche Reihenfolge, zwei Leerzeichen Einrückung, LF.

@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::section_defaults;
+
 /// SERP-Metriken je Gerät (ONPAGE-194).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
@@ -35,8 +37,10 @@ pub struct SerpConfig {
     /// Desktop-Vorschau, standardmäßig an allgemeine Textgrenzen gekoppelt (ONPAGE-194).
     pub desktop: SerpDeviceConfig,
     /// Mobil-Vorschau mit eigenen Pixelgrenzen (ONPAGE-194).
+    #[serde(deserialize_with = "section_defaults::serp_mobile")]
     pub mobile: SerpDeviceConfig,
     /// Tablet-Vorschau mit eigenen Pixelgrenzen (ONPAGE-194).
+    #[serde(deserialize_with = "section_defaults::serp_tablet")]
     pub tablet: SerpDeviceConfig,
 }
 impl Default for SerpConfig {
