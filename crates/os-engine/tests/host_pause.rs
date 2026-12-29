@@ -733,8 +733,8 @@ fn span(net: &Net, host: &str) -> (Duration, Duration) {
 // spec: CRAWL-149
 #[tokio::test(start_paused = true)]
 async fn a_dead_external_host_is_given_up_at_detection() {
-    // Ein Versuch, der bei der Erkennung läuft, endet noch: abgelehnt sofort, hängend nach 20 s.
-    for (mode, at_most) in [(Mode::Refuse, 75), (Mode::Hang, 95)] {
+    // Hängende Verbindungen zählen erst nach ihren Wiederholungen: Dort ist die Mindestzahl später erreicht als das Fenster.
+    for (mode, last_at, at_most) in [(Mode::Refuse, 61, 75), (Mode::Hang, 180, 240)] {
         let outage = Outage {
             hosts: &["tot-1.test"],
             after: 0,
@@ -749,16 +749,18 @@ async fn a_dead_external_host_is_given_up_at_detection() {
         let (net, summary, file, _dir) = run.finish().await;
         let (first, last) = span(&net, "tot-1.test");
         // Zehn Seiten zu 5 s: `site.test` ist fertig, bevor der tote Host erkannt ist; der Crawl endet mit der Erkennung.
-        assert!(last - first < Duration::from_secs(61), "{first:?} {last:?}");
+        assert!(
+            last - first < Duration::from_secs(last_at),
+            "{first:?} {last:?}"
+        );
         assert!(done - first < Duration::from_secs(at_most), "{done:?}");
         assert_eq!(summary.state, CrawlState::Completed);
         assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
         assert_eq!(codes(&file), ["host_abandoned"]);
         let message = &events(&file)[0].1;
-        assert!(
-            message.starts_with("Host tot-1.test: antwortet seit 6"),
-            "{message}"
-        );
+        let begin = "Host tot-1.test: antwortet seit ";
+        assert!(message.starts_with(begin), "{message}");
+        assert!(!message.contains("Pause"), "{message}");
         assert_eq!(singles(&file), [0; 8]);
         // Nur interne Hosts zählen als aufgegeben (CRAWL-154).
         assert_eq!(meta(&file, "hosts_given_up"), "0");

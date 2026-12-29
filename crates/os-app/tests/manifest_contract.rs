@@ -45,6 +45,7 @@ const CATALOG_4_4: &[&str] = &[
     "crawl.errorRecheckPreview", // CRAWL-131, UI-114 (Nachtrag 27.12.2026)
     "crawl.errorRecheck",
     "crawl.addUrls",
+    "crawl.hostAction", // CRAWL-149
     "crawl.path",
     "analysis.start",
     "analysis.status",

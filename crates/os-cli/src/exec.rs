@@ -967,6 +967,8 @@ async fn monitor(
                 _ = tick.tick() => {
                     let snapshot = handle.progress();
                     let errors = count_errors.then(|| error_count(&mut error_reader, path));
+                    // Die Zeile zum Ereignis steht vor dem Fortschritt, der seine Folge zeigt.
+                    report_notices(&handle, rep);
                     rep.progress("crawl", &snapshot, errors.flatten());
                 }
                 _ = ai_tick.tick() => {
