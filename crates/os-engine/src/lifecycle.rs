@@ -116,16 +116,17 @@ fn join_err(e: tokio::task::JoinError) -> EngineError {
 
 /// Ob ein Prozess den Crawl gerade abarbeitet (Zustand „Running“ mit frischem Heartbeat) oder ein anderer Prozess
 /// ihn als aktiver Besitzer führt (08 AI-020 [M4], Wirkung b: z. B. ein KI-Lauf auf einem abgeschlossenen oder
-/// pausierten Crawl). Ein aktiver Besitzer mit der eigenen PID hält den eigenen Prozess nicht auf.
+/// pausierten Crawl). Ein aktiver Besitzer mit der eigenen PID hält den eigenen Prozess nicht auf, außer seine Engine
+/// wartet gerade auf pausierte Hosts (CRAWL-149: `Paused` mit laufender Engine).
 pub(crate) fn ensure_not_running(
     file: &CrawlFile,
     deps: &EngineDeps,
 ) -> Result<CrawlState, EngineError> {
     let state = file.effective_state(&*deps.clock)?;
+    let occupancy = file.occupancy(&*deps.clock)?;
     if state == CrawlState::Running
-        || file
-            .occupancy(&*deps.clock)?
-            .foreign_active_owner(std::process::id())
+        || occupancy.foreign_active_owner(std::process::id())
+        || waits_for_hosts(file, &occupancy)?
     {
         let pid = file.get_meta("owner_pid")?.unwrap_or_default();
         let who = if pid.is_empty() {
@@ -138,6 +139,16 @@ pub(crate) fn ensure_not_running(
         )));
     }
     Ok(state)
+}
+
+/// Ob eine laufende Engine auf pausierte Hosts wartet.
+fn waits_for_hosts(
+    file: &CrawlFile,
+    occupancy: &os_store::owner::Occupancy,
+) -> Result<bool, EngineError> {
+    Ok(occupancy.active_owner
+        && file.meta()?.state == CrawlState::Paused
+        && file.get_meta("pause_reason")?.as_deref() == Some(crate::host_pause::PAUSE_REASON))
 }
 
 /// Verwirft Warteschlangeneinträge, die die Regeln in `cfg` ausschließen; die Start-URL ist ausgenommen.
@@ -694,7 +705,7 @@ pub fn add_urls_to_file_for(
     ensure_protection(file, run_protection(protection))?;
     // 08 AI-020 [M4] (Wirkung b, „URLs hinzufügen“): ein anderer Prozess führt den Crawl als aktiver Besitzer.
     let occupancy = file.occupancy(&os_model::SystemClock)?;
-    if occupancy.foreign_active_owner(std::process::id()) {
+    if occupancy.foreign_active_owner(std::process::id()) || waits_for_hosts(file, &occupancy)? {
         return Err(EngineError::Invalid(format!(
             "Der Crawl läuft noch (Prozess {}) – pausieren oder beenden, dann URLs hinzufügen",
             occupancy.owner_pid.as_deref().unwrap_or_default()

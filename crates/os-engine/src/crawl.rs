@@ -152,10 +152,16 @@ impl CrawlHandle {
         self.pause();
     }
 
-    /// „Fortsetzen“ aus einem anderen Prozess (OUT-286), solange die Engine noch arbeitet. `false`: Eine Pause oder ein
-    /// Stopp ist schon angefordert, der Lauf endet gleich; fortsetzen muss dann, wer auf sein Ende wartet.
+    /// „Fortsetzen“ aus einem anderen Prozess (OUT-286), solange die Engine noch arbeitet: Steht der Crawl nur wegen
+    /// pausierter Hosts (CRAWL-149), enden alle Host-Pausen. `false`: Eine Pause oder ein Stopp ist schon angefordert,
+    /// der Lauf endet gleich; fortsetzen muss dann, wer auf sein Ende wartet.
     pub fn resume_request(&self) -> bool {
-        self.control.stop.load(Ordering::SeqCst) == STOP_NONE
+        if self.control.stop.load(Ordering::SeqCst) != STOP_NONE {
+            return false;
+        }
+        self.control.resume_hosts.store(true, Ordering::SeqCst);
+        self.control.notify.notify_one();
+        true
     }
 
     /// Beendet den Crawl; die Warteschlange bleibt erhalten. Laufende Abrufe werden noch gespeichert.
@@ -806,6 +812,7 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         stop: AtomicU8::new(STOP_NONE),
         reason: Mutex::new(None),
         host_actions: Mutex::default(),
+        resume_hosts: Default::default(),
         hold: Default::default(),
     });
     let render_session = crate::render_glue::Session::new(

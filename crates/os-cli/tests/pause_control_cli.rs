@@ -26,7 +26,7 @@ use os_sched::tasks::{
 use os_store::control::{self, ControlError, Request};
 use os_store::{registry, CrawlFile, OpenMode};
 use os_testsite::mocks::smtp::{Config, SmtpMock};
-use os_testsite::TestSite;
+use os_testsite::{SiteOptions, TestSite};
 
 const PATIENCE: Duration = Duration::from_secs(60);
 const EXPORT: &str = "internal_all.csv";
@@ -226,9 +226,15 @@ async fn a_signal_during_the_pause_ends_the_process_and_leaves_an_ordinary_pause
 // spec: OUT-286
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_killed_waiting_owner_leaves_a_crawl_that_can_be_resumed_elsewhere() {
-    let mut run = Paused::new(&[]).await;
-    run.child.kill().unwrap();
-    let (env, crawl, _) = run.end().await;
+    // Die Site bleibt bis zum Ende: Ein toter Host hielte den fortgesetzten Lauf an (CRAWL-149).
+    let Paused {
+        env,
+        site: _site,
+        mut child,
+        crawl,
+    } = Paused::new(&[]).await;
+    child.kill().unwrap();
+    child.wait().unwrap();
     // Nach Ablauf des Heartbeats steht `Paused` ohne wartenden Besitzer da.
     let later = SystemClock.now().plus(Duration::from_secs(11));
     let l = listing(&env);
@@ -249,6 +255,79 @@ async fn a_killed_waiting_owner_leaves_a_crawl_that_can_be_resumed_elsewhere() {
         .await;
     assert_eq!(resumed.code, 0, "{}", resumed.dump());
     assert_eq!(state(&crawl), CrawlState::Completed);
+}
+
+// Der einzige Host fällt aus, der Crawl wartet mit laufender Engine. Ohne automatisches Fortsetzen gibt es keine
+// Prüfabrufe: Nur „Fortsetzen“ aus dem anderen Prozess kann die Pause beenden.
+// spec: OUT-286
+// spec: CRAWL-149
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn resume_from_another_process_lifts_the_host_pause_of_a_cli_run() {
+    let site = site("out-basic-site").await;
+    let (base, port) = (site.base_url(), site.port());
+    let env = Env::new();
+    let mut args = crawl_args(&base, &env.out(), true);
+    args.extend(["--progress", "json"].map(String::from));
+    for set in ["after_s=10", "min_failures=1", "auto_resume=false"] {
+        args.extend(["--set".to_string(), format!("speed.unresponsive.{set}")]);
+    }
+    let mut child = env
+        .command()
+        .args(&args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    until("Crawl läuft", || {
+        site.total_requests() >= 4 && env.crawl_files().len() == 1
+    })
+    .await;
+    let crawl = env.crawl_files().remove(0);
+    drop(site);
+    until("alle Hosts pausiert", || {
+        meta(&crawl, "pause_reason").as_deref() == Some("no_response")
+    })
+    .await;
+    assert_eq!(state(&crawl), CrawlState::Paused);
+
+    let options = SiteOptions {
+        port,
+        log_requests: true,
+    };
+    let dir = os_testsite::fixtures_root().join("out-basic-site");
+    let site = TestSite::start_dir_with(dir, options).await.unwrap();
+    // Länger als die Grenze der Erreichbarkeit: Der Heartbeat läuft weiter, Abrufe gibt es keine.
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert!(child.try_wait().unwrap().is_none());
+    assert_eq!(meta(&crawl, "owner_pid"), Some(child.id().to_string()));
+    let l = listing(&env);
+    let now = SystemClock.now();
+    assert!(l.controllable(now) && l.waits_for_resume(now));
+    assert_eq!(site.total_requests(), 0);
+
+    ask(&crawl, Request::Resume).await.unwrap();
+    let output = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
+        .await
+        .unwrap();
+    let ended = Run::from_output(output);
+    assert_eq!(ended.code, 0, "{}", ended.dump());
+    assert!(ended.stderr.contains(r#""phase":"paused""#));
+    // Die Engine lief durch: weder angehalten noch neu gestartet.
+    assert!(!ended.stderr.contains("Pausiert (ID"), "{}", ended.dump());
+    assert_eq!(state(&crawl), CrawlState::Completed);
+    for key in ["owner_pid", "control", "pause_reason"] {
+        assert_eq!(meta(&crawl, key), None, "{key}");
+    }
+
+    let reference = Env::new();
+    let whole = reference
+        .run_async(crawl_args(&base, &reference.out(), false))
+        .await;
+    assert_eq!(whole.code, 0, "{}", whole.dump());
+    assert_eq!(
+        pages(&env.out().join(EXPORT)),
+        pages(&reference.out().join(EXPORT))
+    );
 }
 
 /// Legt eine Anforderung so ab, wie die App sie schreibt.

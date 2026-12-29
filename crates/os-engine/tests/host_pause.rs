@@ -11,6 +11,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use os_engine::control::{waits, Listener};
 use os_engine::host_pause::HostAction;
 use os_engine::testing::{SimFetcher, SimPage, SimSite, TokioClock};
 use os_engine::{start_crawl, CrawlHandle, CrawlRequest, CrawlSource, CrawlSummary};
@@ -442,6 +443,91 @@ async fn without_any_answering_host_the_crawl_waits_saved_and_continues_by_itsel
     assert_eq!(meta(&file, "state"), "Completed");
     assert_eq!(meta(&file, "pause_reason"), "");
     assert!(meta(&file, "paused_total_ms").parse::<u64>().unwrap() > 60_000);
+}
+
+/// Alle Hosts fallen für `lasts` aus; schon der erste Fehlschlag zählt, damit beide pausieren.
+fn total_outage(lasts: u64) -> (CrawlConfig, Outage) {
+    let mut cfg = config();
+    cfg.speed.unresponsive.min_failures = 1;
+    let outage = Outage {
+        hosts: &[DOWN, HOST],
+        after: 14,
+        ..Outage::of_down(Some(Duration::from_secs(lasts)))
+    };
+    (cfg, outage)
+}
+
+/// Annahme von Anforderungen für den Lauf; kehrt zurück, sobald sie in der Datei gemeldet ist. Ihr Thread rechnet in
+/// echter Zeit, die simulierte Uhr steht so lange.
+fn listen(run: &Run) -> (Listener, os_model::CrawlId) {
+    let id = open_ro(&run.file).meta().unwrap().crawl_id;
+    let clock = Arc::new(os_model::SystemClock);
+    let listener = Listener::start(&run.file, id, clock, |_| {}).unwrap();
+    let reported = (0..200).any(|_| {
+        std::thread::sleep(Duration::from_millis(50));
+        meta(&run.file, "control") == "1"
+    });
+    assert!(reported, "Steuerkanal nicht gemeldet");
+    (listener, id)
+}
+
+// Ohne „Fortsetzen“: Der Host erholt sich, der Lauf geht von selbst weiter und gibt den Crawl am Ende frei.
+// spec: OUT-286
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn a_controllable_crawl_waiting_for_hosts_recovers_without_a_request() {
+    let expected = undisturbed().await;
+    let (cfg, outage) = total_outage(200);
+    let run = launch(cfg, Some(outage)).await;
+    run.until("erste Seiten", |p| p.crawled >= 3).await;
+    let (listener, id) = listen(&run);
+    run.until("Crawl-Pause", |p| p.waiting_for_hosts).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(meta(&run.file, "state"), "Paused");
+    assert!(
+        waits(&run.file, &id).unwrap(),
+        "für andere Prozesse wartend"
+    );
+    // Die Engine läuft: Im selben Prozess fasst niemand sonst den Crawl an.
+    let refused = os_engine::lifecycle::stop_unowned(&run.file, &deps()).unwrap_err();
+    assert!(refused.to_string().contains("läuft noch"), "{refused}");
+    // Mindestens ein Durchgang der Annahme fällt in die Pause: Er lässt Zustand und Besitzer stehen.
+    std::thread::sleep(Duration::from_millis(1_200));
+    assert_eq!(meta(&run.file, "state"), "Paused");
+    assert_eq!(meta(&run.file, "owner_pid"), std::process::id().to_string());
+
+    let (_, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.state, CrawlState::Completed);
+    assert_eq!(result(&file), expected);
+    assert!(!waits(&file, &id).unwrap());
+    drop(listener);
+    for key in ["owner_pid", "control", "pause_reason"] {
+        assert_eq!(meta(&file, key), "", "{key}");
+    }
+}
+
+// spec: OUT-286
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn a_resume_request_lifts_the_pause_of_every_host() {
+    let expected = undisturbed().await;
+    let (mut cfg, outage) = total_outage(300);
+    cfg.speed.unresponsive.auto_resume = false;
+    let run = launch(cfg, Some(outage)).await;
+    let p = run.until("Crawl-Pause", |p| p.waiting_for_hosts).await;
+    assert_eq!(p.paused_hosts.len(), 2);
+    let at = run.net.now();
+    tokio::time::sleep(Duration::from_secs(600)).await;
+    for host in [DOWN, HOST] {
+        assert!(run.net.since(host, at).is_empty(), "{host}: kein Abruf");
+    }
+    assert!(run.handle.resume_request());
+    let (_, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.state, CrawlState::Completed);
+    assert_eq!(result(&file), expected);
+    let codes = codes(&file);
+    let resumed = codes.iter().filter(|c| *c == "host_resumed").count();
+    assert_eq!((codes.len(), resumed), (4, 2), "{codes:?}");
 }
 
 // spec: CRAWL-149

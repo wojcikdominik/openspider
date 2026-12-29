@@ -23,6 +23,7 @@
 //! Gemessen wird je Hostname (mit ausdrücklich genanntem Port); http und https zählen zusammen.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -869,6 +870,7 @@ pub(crate) fn step<F: Fetch>(sh: &Shared<F>, threads: usize) -> Step {
             .lock()
             .unwrap_or_else(|p| p.into_inner()),
     );
+    let resume_all = sh.ctl.resume_hosts.swap(false, Ordering::SeqCst);
     let mut core = sh.lock_core();
     // Der Normalfall fragt die Uhr nicht: Mit fester Uhr bleibt die Crawl-Datei so wiederholbar (CRAWL-124).
     if core
@@ -881,6 +883,11 @@ pub(crate) fn step<F: Fetch>(sh: &Shared<F>, threads: usize) -> Step {
     let now = sh.clock_mono();
     for (host, action) in actions {
         core.host_action(&host, action, now);
+    }
+    if resume_all {
+        for paused in core.paused_hosts(now) {
+            core.host_action(&paused.host, HostAction::Resume, now);
+        }
     }
     let free = threads.saturating_sub(core.active);
     let step = core.host_step(now, free);
