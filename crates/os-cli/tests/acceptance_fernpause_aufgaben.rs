@@ -132,15 +132,16 @@ impl Planner {
         })
     }
 
-    /// Wartet auf den laufenden Crawl der Aufgabe mit mindestens `n` Abrufen.
+    /// Wartet auf den laufenden Crawl der Aufgabe mit mindestens `n` Abrufen und gespeicherter robots.txt.
     fn await_crawl(&self, site: &TestSite, n: usize) -> PathBuf {
         wait_until("Crawl der Aufgabe läuft", || {
             page_requests(site).len() >= n
                 && self.crawls().first().is_some_and(|f| {
-                    try_meta(f).is_some_and(|m| {
-                        m.get("control").map(String::as_str) == Some("1")
-                            && m.get("state").map(String::as_str) == Some("Running")
-                    })
+                    robots_stored(f, site)
+                        && try_meta(f).is_some_and(|m| {
+                            m.get("control").map(String::as_str) == Some("1")
+                                && m.get("state").map(String::as_str) == Some("Running")
+                        })
                 })
         });
         self.crawls().remove(0)
@@ -334,7 +335,7 @@ async fn a_scheduled_run_is_paused_in_the_history_and_exports_and_mails_exactly_
     assert!(common::is_completed(&record), "{record:?}");
     assert_eq!(planner.history().list(Some(TASK), 0, 10).len(), 1);
     assert_released(&crawl, "Completed");
-    assert!(duplicated(&site).is_empty());
+    assert_nothing_twice(&site);
 
     let files = exported(&planner.out());
     assert_eq!(files.len(), 1, "genau ein Export: {files:?}");

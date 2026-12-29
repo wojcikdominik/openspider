@@ -114,3 +114,31 @@ async fn opening_a_missing_path_reports_not_found_with_the_path() {
     assert_eq!(error.args["path"], json!(path.display().to_string()));
     assert!(app.sessions().current(&window()).is_none());
 }
+
+// spec: CRAWL-127
+// Eine im Dateimanager kopierte Crawl-Datei trägt dieselbe Crawl-Kennung. Beide müssen sich nacheinander öffnen und lesen lassen.
+#[tokio::test]
+async fn a_copied_file_with_the_same_crawl_id_opens_after_the_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path());
+    let original = dir.path().join("original.ospider");
+    let f = create(&original, cfg());
+    f.set_meta("state", "Paused").unwrap();
+    insert(&f, 1, 1);
+    let copy = dir.path().join("kopie.ospider");
+    f.conn()
+        .execute("VACUUM INTO ?1", [copy.to_str().unwrap()])
+        .unwrap();
+    drop(f);
+
+    let first = open(&app, &original).await;
+    for path in [&copy, &original] {
+        let summary = open(&app, path).await;
+        assert_eq!(summary.crawl_id, first.crawl_id);
+        assert_eq!(
+            app.sessions().current(&window()).unwrap().path,
+            std::fs::canonicalize(path).unwrap()
+        );
+        call(&app, "sidebar.overview", json!({})).await;
+    }
+}

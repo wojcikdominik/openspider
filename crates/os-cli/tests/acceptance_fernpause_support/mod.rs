@@ -97,12 +97,29 @@ pub fn page_requests(site: &TestSite) -> Vec<String> {
         .collect()
 }
 
-pub fn duplicated(site: &TestSite) -> BTreeSet<String> {
-    let mut seen = BTreeSet::new();
-    page_requests(site)
-        .into_iter()
-        .filter(|p| !seen.insert(p.clone()))
-        .collect()
+/// Kein Abruf doppelt, auch nicht die robots.txt: Beim Fortsetzen gilt die gespeicherte Datei bekannter Hosts (CRAWL-126,
+/// OS-Festlegung vom 07.11.2026). Setzt voraus, dass sie vor der Pause gespeichert war ([`robots_stored`]).
+pub fn assert_nothing_twice(site: &TestSite) {
+    let mut fetched = BTreeMap::<String, usize>::new();
+    for r in site.requests().into_iter().filter(|r| r.method == "GET") {
+        *fetched.entry(r.path_and_query).or_default() += 1;
+    }
+    fetched.retain(|path, count| *count > 1 && !path.starts_with("/__testsite"));
+    assert!(fetched.is_empty(), "mehrfach abgerufen: {fetched:?}");
+}
+
+/// Die robots.txt des Hosts steht in der Crawl-Datei.
+pub fn robots_stored(crawl: &Path, site: &TestSite) -> bool {
+    let origin = site.url("/").trim_end_matches('/').to_owned();
+    CrawlFile::open(crawl, OpenMode::ReadOnly).is_ok_and(|file| {
+        file.conn()
+            .query_row(
+                "SELECT COUNT(*) FROM q_robots_files WHERE origin = ?1",
+                [origin],
+                |r| r.get::<_, i64>(0),
+            )
+            .is_ok_and(|n| n > 0)
+    })
 }
 
 pub fn wait_until(what: &str, mut f: impl FnMut() -> bool) {
