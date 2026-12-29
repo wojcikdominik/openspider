@@ -2,6 +2,7 @@
 //! Schema-Beschreibung (AI-100).
 use rusqlite::{params, Connection};
 
+use crate::owner::immediate;
 use crate::StoreError;
 
 pub const TABLE: &str = "ai_queries";
@@ -121,7 +122,7 @@ fn list(conn: &Connection, condition: &str) -> Result<Vec<StoredQuery>, StoreErr
 
 /// Nimmt eine beantwortete Frage in den Verlauf auf und kürzt ihn auf [`HISTORY_LEN`].
 pub fn remember(conn: &Connection, question: &str, sql: &str, now: &str) -> Result<(), StoreError> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = immediate(conn)?;
     tx.execute(
         "INSERT INTO ai_queries(name, question, sql, created_at, status) \
          VALUES('history:' || (SELECT coalesce(max(id), 0) + 1 FROM ai_queries), ?1, ?2, ?3, ?4)",

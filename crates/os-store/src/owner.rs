@@ -209,6 +209,31 @@ pub fn immediate(conn: &Connection) -> Result<Transaction<'_>, StoreError> {
     )?)
 }
 
+/// Führt `work` ganz oder gar nicht aus. Ohne laufende Transaktion unter `BEGIN IMMEDIATE` (siehe [`immediate`]): Ein
+/// äußerster `SAVEPOINT` wäre eine verzögerte Transaktion, und liest `work` zuerst, ginge das Schreiben sofort mit
+/// `SQLITE_BUSY` verloren, solange eine andere Verbindung schreibt. Innerhalb einer Transaktion des Aufrufers schützt ein
+/// Savepoint; sie muss dann selbst `BEGIN IMMEDIATE` sein oder bereits geschrieben haben.
+pub fn atomic<T, E: From<StoreError>>(
+    conn: &Connection,
+    work: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
+    let batch = |sql: &str| conn.execute_batch(sql).map_err(StoreError::from);
+    if conn.is_autocommit() {
+        let tx = immediate(conn)?;
+        let done = work()?;
+        tx.commit().map_err(StoreError::from)?;
+        return Ok(done);
+    }
+    batch("SAVEPOINT os_atomic")?;
+    let result = work();
+    batch(if result.is_ok() {
+        "RELEASE os_atomic"
+    } else {
+        "ROLLBACK TO os_atomic; RELEASE os_atomic"
+    })?;
+    result
+}
+
 /// Trägt den Prozess `own_pid` als Besitzer ein (Beginn eines KI-Laufs, AI-020): ein Commit unter
 /// `BEGIN IMMEDIATE`, der zuerst „fremd geführt“ prüft.
 ///
@@ -344,5 +369,97 @@ mod tests {
     fn heartbeat_interval_is_two_seconds() {
         assert_eq!(HEARTBEAT_INTERVAL, Duration::from_secs(2));
         assert_eq!(HEARTBEAT_TIMEOUT_MS, 10_000);
+    }
+
+    /// Führt `work` aus, während eine zweite Verbindung noch rund 200 ms lang schreibt.
+    fn while_another_connection_writes<T>(work: impl FnOnce(&Connection) -> T) -> T {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("belegt.db");
+        let open = || {
+            let conn = Connection::open(&path).unwrap();
+            conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+            conn.busy_timeout(Duration::from_secs(5)).unwrap();
+            conn
+        };
+        let mut conn = open();
+        crate::schema::migrate(&mut conn, 0, crate::schema::MIGRATIONS).unwrap();
+        for id in 1..=2 {
+            conn.execute(
+                "INSERT INTO urls(id,url,address,origin,is_internal,state,discovered_via,folder_depth,url_length,content_class,status_code,indexability) \
+                 VALUES (?1,?2,?2,'https://example.com',1,'done','link',1,20,'HTML',200,'Indexable')",
+                rusqlite::params![id, format!("https://example.com/{id}")],
+            )
+            .unwrap();
+        }
+        let (locked, wait) = std::sync::mpsc::channel();
+        std::thread::scope(|threads| {
+            let other = open();
+            threads.spawn(move || {
+                let tx = immediate(&other).unwrap();
+                set_meta(&tx, "fremd", "1").unwrap();
+                locked.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(200));
+                tx.commit().unwrap();
+            });
+            wait.recv().unwrap();
+            work(&conn)
+        })
+    }
+
+    // Lesen und Schreiben in einem Zug wartet auf eine andere schreibende Verbindung, statt das Ergebnis zu verlieren.
+    // spec: AI-020
+    #[test]
+    fn ai_results_wait_for_another_writer() {
+        use crate::ai::{link_suggestions as links, suggestions};
+        while_another_connection_writes(|c| {
+            suggestions::mark_pending(c, suggestions::ELEMENT_TITLE, &[1, 2], None).unwrap();
+        });
+        let pair = links::Pair {
+            source: 1,
+            target: 2,
+            similarity: 0.9,
+            rank: 0.9,
+        };
+        let rows = while_another_connection_writes(|c| links::begin(c, &[pair], "{}").unwrap());
+        let status = while_another_connection_writes(|c| {
+            // Zeile ohne eigene Protokollzeile, zum Beispiel „Budget exceeded“: liest zuerst.
+            c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+            let row = links::Suggestion {
+                status: "Budget exceeded".into(),
+                ..rows[0].clone()
+            };
+            let commit = links::LinkCommit {
+                row: Some(row),
+                ..links::LinkCommit::default()
+            };
+            links::commit(c, &commit)
+        });
+        // Die frische Datei kennt die Zeile nicht; gescheitert ist sie daran und nicht an der Sperre.
+        assert!(!status.unwrap_err().to_string().contains("locked"));
+    }
+
+    // spec: AI-020
+    #[test]
+    fn atomic_undoes_only_its_own_part_of_a_callers_transaction() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE t(v)").unwrap();
+        let add = |v: i64| conn.execute("INSERT INTO t VALUES (?1)", [v]).unwrap();
+        let fail = || {
+            atomic(&conn, || {
+                add(9);
+                Err::<(), _>(StoreError::InvalidInput("Test".into()))
+            })
+        };
+        assert!(fail().is_err());
+        assert!(conn.is_autocommit(), "keine offene Transaktion");
+        let tx = immediate(&conn).unwrap();
+        add(1);
+        assert!(fail().is_err());
+        atomic::<_, StoreError>(&conn, || Ok(add(2))).unwrap();
+        tx.commit().unwrap();
+        let sum: i64 = conn
+            .query_row("SELECT sum(v) FROM t", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(sum, 3);
     }
 }

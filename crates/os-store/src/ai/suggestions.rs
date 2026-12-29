@@ -23,6 +23,7 @@ use serde_json::Value;
 
 use crate::ai::cache::{self, CacheRow};
 use crate::ai::requests::{insert_with_details, RequestDetails, RequestRecord};
+use crate::owner::atomic;
 use crate::StoreError;
 
 pub const TABLE: &str = "ai_suggestions";
@@ -569,8 +570,7 @@ pub struct SuggestionCommit {
 /// Schreibt `c` atomar (eine Transaktion bzw. ein Savepoint innerhalb einer laufenden Transaktion). Liefert die
 /// Kennungen der neuen Protokollzeilen in Reihenfolge (für `BudgetLedger::settle`).
 pub fn commit(conn: &Connection, c: &SuggestionCommit) -> Result<Vec<i64>, StoreError> {
-    conn.execute_batch("SAVEPOINT v01_commit")?;
-    let result = (|| {
+    atomic(conn, || {
         let mut ids = Vec::with_capacity(c.requests.len());
         for (record, details) in &c.requests {
             ids.push(insert_with_details(conn, record, details)?);
@@ -596,17 +596,7 @@ pub fn commit(conn: &Connection, c: &SuggestionCommit) -> Result<Vec<i64>, Store
         save(conn, &record)?;
         mark_changed(conn, &[record.url_id])?;
         Ok(ids)
-    })();
-    match result {
-        Ok(ids) => {
-            conn.execute_batch("RELEASE v01_commit")?;
-            Ok(ids)
-        }
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK TO v01_commit; RELEASE v01_commit");
-            Err(e)
-        }
-    }
+    })
 }
 
 /// Legt Einträge `Pending` für die URLs des Geltungsbereichs an (vor dem Senden, AI-020: offen). Vorhandene
@@ -617,8 +607,7 @@ pub fn mark_pending(
     url_ids: &[i64],
     run_id: Option<i64>,
 ) -> Result<(), StoreError> {
-    conn.execute_batch("SAVEPOINT v01_pending")?;
-    let result = (|| {
+    atomic(conn, || {
         let focus = focus_map(conn)?;
         for &url_id in url_ids {
             let old = load(conn, url_id, element)?;
@@ -633,39 +622,16 @@ pub fn mark_pending(
             save(conn, &r)?;
         }
         mark_changed(conn, url_ids)
-    })();
-    match result {
-        Ok(()) => {
-            conn.execute_batch("RELEASE v01_pending")?;
-            Ok(())
-        }
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK TO v01_pending; RELEASE v01_pending");
-            Err(e)
-        }
-    }
+    })
 }
 
 /// Schreibt mehrere Einträge in einer Transaktion (Nachlauf, Neuprüfung, Massenaktionen).
 pub fn save_all(conn: &Connection, records: &[ElementRecord]) -> Result<(), StoreError> {
-    conn.execute_batch("SAVEPOINT v01_save_all")?;
-    let result = records
-        .iter()
-        .try_for_each(|r| save(conn, r))
-        .and_then(|()| {
-            let ids: Vec<i64> = records.iter().map(|r| r.url_id).collect();
-            mark_changed(conn, &ids)
-        });
-    match result {
-        Ok(()) => {
-            conn.execute_batch("RELEASE v01_save_all")?;
-            Ok(())
-        }
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK TO v01_save_all; RELEASE v01_save_all");
-            Err(e)
-        }
-    }
+    atomic(conn, || {
+        records.iter().try_for_each(|r| save(conn, r))?;
+        let ids: Vec<i64> = records.iter().map(|r| r.url_id).collect();
+        mark_changed(conn, &ids)
+    })
 }
 
 /// Fokus-Begriffe je URL-ID.
@@ -682,8 +648,7 @@ pub fn focus_map(conn: &Connection) -> Result<std::collections::BTreeMap<i64, St
 /// Ersetzt alle Fokus-Begriffe (Import einer Datei `Address,Keyword`, AI-070) und überträgt sie auf vorhandene
 /// Elementeinträge.
 pub fn replace_focus(conn: &Connection, entries: &[(i64, String)]) -> Result<(), StoreError> {
-    conn.execute_batch("SAVEPOINT v01_focus")?;
-    let result = (|| {
+    atomic(conn, || {
         conn.execute("DELETE FROM ai_suggestions WHERE element = 'focus'", [])?;
         let mut insert = conn.prepare_cached(
             "INSERT INTO ai_suggestions(url_id, element, candidate, value, status) VALUES (?1, 'focus', 0, ?2, 'Imported')",
@@ -706,17 +671,7 @@ pub fn replace_focus(conn: &Connection, entries: &[(i64, String)]) -> Result<(),
         }
         let ids: Vec<i64> = entries.iter().map(|(id, _)| *id).collect();
         mark_changed(conn, &ids)
-    })();
-    match result {
-        Ok(()) => {
-            conn.execute_batch("RELEASE v01_focus")?;
-            Ok(())
-        }
-        Err(e) => {
-            let _ = conn.execute_batch("ROLLBACK TO v01_focus; RELEASE v01_focus");
-            Err(e)
-        }
-    }
+    })
 }
 
 /// Neuer KI-Lauf in `ai_runs` (Protokollzeilen verweisen darauf).
