@@ -568,6 +568,10 @@ fn random_config(
         rendering: RenderingConfig {
             mode: pick!(RenderingMode::Text, RenderingMode::JavaScript),
             ajax_timeout_s: f64::from(n!()),
+            wait_strategy: pick!(RenderWaitStrategy::Fixed, RenderWaitStrategy::NetworkIdle),
+            idle_window_ms: n!(),
+            idle_max_s: n!(),
+            idle_ignore_open_s: n!(),
             js_error_reporting: b!(),
             viewport: ViewportConfig {
                 preset: s!(),
@@ -790,6 +794,15 @@ fn random_config(
                 .map(|_| LinkPositionRule {
                     position: s!(),
                     contains: list!(),
+                })
+                .collect(),
+            exclude: (0..(l.next().unwrap() % 3))
+                .map(|_| LinkPositionExclude {
+                    name: s!(),
+                    positions: list!(),
+                    path_contains: list!(),
+                    allow_url: s!(),
+                    scope: pick!(LinkPositionScope::Internal, LinkPositionScope::All),
                 })
                 .collect(),
         },

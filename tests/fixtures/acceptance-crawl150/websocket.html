@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>roh</title></head>
+<body><h1>websocket</h1><p id="out"></p>
+<script>
+const seen = [];
+function mark(name) { seen.push(name); document.title = seen.join(" "); document.getElementById("out").textContent = seen.join(" "); }
+const get = (url) => fetch(url).then((r) => r.text());
+addEventListener("load", () => {
+  const q = new URLSearchParams(location.search);
+  const socket = new WebSocket("ws://127.0.0.1:" + q.get("side") + "/ws" + (q.get("takt") || ""));
+  let n = 0;
+  socket.onopen = () => mark("offen");
+  socket.onmessage = () => { n += 1; };
+});
+</script></body></html>

@@ -46,3 +46,4 @@ notify-reason-connection_timeout = Connection timeout
 notify-reason-response_timeout = Response timeout
 notify-reason-connection_error = Connection error
 notify-reason-tls_error = TLS error
+notice-crawl-resumed-without-task = The crawl now continues in the app. The exports and notifications of the task “{ $task }” are not created.

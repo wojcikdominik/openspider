@@ -234,7 +234,7 @@ fn export_bulk_snapshot_with_options(
                         format.extension(),
                     )?);
                     let mut writer = crate::output::open_writer(&path, format, &canonical, opts)?;
-                    writer.header(&crate::links_export::link_header())?;
+                    writer.header(&crate::links_export::link_header_of(file)?)?;
                     let predicate = format!(
                         "l.source_id IN (SELECT u.id FROM urls u WHERE {})",
                         scope.population_sql()
@@ -244,7 +244,7 @@ fn export_bulk_snapshot_with_options(
                         &predicate,
                         &[],
                         entry.order,
-                        &crate::links_export::link_kinds(),
+                        &crate::links_export::link_kinds_of(file)?,
                         writer.as_mut(),
                     )?;
                     return Ok(vec![writer.finish()?]);
@@ -292,6 +292,7 @@ fn export_bulk_snapshot_with_options(
                 Some(make) => make(&job)?,
                 None => entry.header.iter().map(|s| s.to_string()).collect(),
             };
+            let header = crate::links_export::header_for(file, header)?;
             let mut info = write_scoped_table_with_options(
                 &job,
                 scope,
@@ -315,13 +316,14 @@ fn export_bulk_snapshot_with_options(
             .into_iter()
             .find(|e| e.name == canonical)
         {
+            let header = crate::links_export::header_for(file, entry.header.clone())?;
             let info = write_scoped_table_with_options(
                 &job,
                 scope,
                 directory,
                 format,
                 &entry.file_stem,
-                &entry.header,
+                &header,
                 |writer| (entry.run)(&job, writer),
                 opts,
             )?;

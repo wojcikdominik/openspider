@@ -154,6 +154,16 @@ pub struct RuleTrace {
     pub steps: Vec<RuleStep>,
 }
 
+/// Ergebnis von `config.positionRulePreview` (INTEG-085).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionRulePreview {
+    /// Getroffene Links je Regel in der Reihenfolge des Entwurfs; `null` ohne geöffneten Crawl oder ohne gespeicherte
+    /// Link-Pfade.
+    #[ts(type = "Array<number> | null")]
+    pub links: Option<Vec<u64>>,
+}
+
 /// Ein gespeichertes Konfigurationsprofil (OUT-220).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -194,14 +204,18 @@ pub struct SetDefaultProfileArgs {
     pub name: Option<String>,
 }
 
-/// Argument von `profile.export` (OUT-221).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// Argument von `profile.export` (OUT-221, OUT-288).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ProfileExportArgs {
-    /// Profilname.
+    /// Profilname; ohne Bedeutung, wenn `config` gesetzt ist.
     pub name: String,
-    /// Zieldatei (`.osconfig`).
+    /// Zieldatei (`.osconfig` oder `.osconfig.json`).
     pub path: String,
+    /// Diese Konfiguration statt eines gespeicherten Profils schreiben.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub config: Option<CrawlConfigDto>,
     /// Geheimnisse in die verschlüsselte Ausgabe aufnehmen.
     #[serde(default)]
     #[ts(optional = nullable)]

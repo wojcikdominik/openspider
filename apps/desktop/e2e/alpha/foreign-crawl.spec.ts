@@ -31,7 +31,7 @@ async function startForeignCrawl(alpha: Alpha) {
 }
 
 // spec: UI-013
-test("a crawl started by the CLI appears live in the app and cannot be controlled from it", async ({ alpha }) => {
+test("a crawl started by the CLI appears live in the app and can only be paused from it", async ({ alpha }) => {
   test.setTimeout(120_000);
   const { page } = alpha;
   const cli = await startForeignCrawl(alpha);
@@ -43,10 +43,11 @@ test("a crawl started by the CLI appears live in the app and cannot be controlle
     await expect(status(page)).toContainText(/Current: [\d.,]+ URL\/s/);
     await expect(status(page)).toContainText(/Threads: 1/);
 
-    // nur lesend: alle Steuerelemente gesperrt, Hinweis auf den fremden Prozess, Befehle werden vom Kern abgelehnt
+    // nur lesend bis auf „Pause“: Die gibt die App seit OUT-286 an den Besitzerprozess weiter (vorher fehlte die Funktion, der Knopf war
+    // gesperrt; Ja des Nutzers vom 23.12.2026 für Tests auf fehlende Funktionen). Die Befehle der eigenen Steuerung lehnt der Kern weiter ab.
     // K2-63/K2-77: primary control is Pause for a running crawl.
     await expect(page.getByRole("button", { name: "Start", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeEnabled();
     await expect(page.getByRole("button", { name: "Clear", exact: true })).toBeDisabled();
     await expect(page.getByText("This crawl is controlled by another process.")).toBeVisible();
     for (const [cmd, args] of [["crawl.pause", undefined], ["crawl.stop", undefined], ["crawl.resume", undefined], ["crawl.remove", { selection: { kind: "ids", ids: [1] } }]] as const) {

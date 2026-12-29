@@ -86,3 +86,35 @@ Set-Cookie = "resource4=present; Path=/; HttpOnly; SameSite=Lax"
 path = "/late-document.html"
 delay_ms = 5000
 body = '<!doctype html><link rel="icon" href="data:,"><title>late document</title>'
+
+# Warten auf Netzwerkruhe (CRAWL-150)
+[[route]]
+path = "/after-2000"
+content_type = "text/plain"
+delay_ms = 2000
+body = "arrived"
+[[route]]
+path = "/chain-1"
+content_type = "text/plain"
+delay_ms = 400
+body = "eins"
+[[route]]
+path = "/chain-2"
+content_type = "text/plain"
+delay_ms = 400
+body = "zwei"
+[[route]]
+path = "/chain-3"
+content_type = "text/plain"
+delay_ms = 400
+body = "drei"
+[[route]]
+path = "/poll"
+content_type = "text/plain"
+body = "ok"
+[[route]]
+path = "/long-poll"
+hang = true
+[[route]]
+path = "/events"
+hang = true

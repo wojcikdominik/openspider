@@ -346,6 +346,7 @@ JavaScript:Pages With Blocked Resources
 JavaScript:Pages With JavaScript Errors
 JavaScript:Pages With JavaScript Errors Inlinks
 JavaScript:Pages With JavaScript Issues
+JavaScript:Render Wait Limit Reached
 Link Metrics:All
 Link Metrics:All Inlinks
 Links:All
@@ -701,6 +702,7 @@ Validation:Resource Over XMB Inlinks
 Web:All Cookies
 Web:All HTTP Request Headers
 Web:All HTTP Response Headers
+Web:All Page Markdown
 Web:All Page Source
 Web:All Page Text
 Web:All Rendered Page Source

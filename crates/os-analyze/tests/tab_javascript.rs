@@ -63,7 +63,7 @@ fn population_columns_signed_word_change_percentage_and_unique_js_counts() {
         ["http", "mutate", "prefix", "removed", "spa", "static", "zero"]
     );
     let p = page(&file, &cfg, "All");
-    assert_eq!(p.columns.len(), 25);
+    assert_eq!(p.columns.len(), 27);
     for (name, column, value) in [
         ("spa", "Word Count Change", Value::Int(120)),
         ("spa", "JS Word Count %", Value::Float(100.0)),

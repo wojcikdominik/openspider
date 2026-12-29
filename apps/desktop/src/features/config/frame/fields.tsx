@@ -1,9 +1,9 @@
 // Generische Feldsteuerelemente der Konfigurationsseiten. Typ, Grenzen und Aufzählungen kommen aus dem Schema des Kerns
 // (`config.schema`); ob der Wert gültig ist, entscheidet `config.validate` – die Oberfläche zeigt nur dessen Meldungen je Pfad.
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useContext, useEffect, useId, useState, type ReactNode } from "react";
 import { Label, Radio, RadioGroup as RacRadioGroup, TextArea, TextField as RacTextField } from "react-aria-components";
 import { useT } from "../../../i18n";
-import { Checkbox, Select, Switch, TextField } from "../../../ui/primitives";
+import { Checkbox, FieldTitleContext, Select, Switch, TextField } from "../../../ui/primitives";
 import { issueText, useConfig, useConfigValue } from "./context";
 import { firstPerPath, lineIndexOf } from "./model";
 import type { FieldMeta } from "./schema";
@@ -37,13 +37,14 @@ function useLocalText<T>(value: T, parse: (text: string) => T | undefined, forma
 }
 
 /** Rahmen eines Feldes: Anker für Sprungziele, Sperre mit Tooltip, Hinweis und Meldungen des Kerns. */
-export function FieldFrame({ path, hint, children, showIssues = true }: { path: string; hint?: string; children: ReactNode; showIssues?: boolean }) {
+export function FieldFrame({ path, hint, disabledHint, children, showIssues = true }: { path: string; hint?: string; disabledHint?: string; children: ReactNode; showIssues?: boolean }) {
   const t = useT();
   const { lock, issues } = useConfigValue(path);
   const hintId = useId();
+  const title = lock ? t(`config-lock-${lock}`) : disabledHint;
   return (
-    <div className="os-cfg-field" data-setting-anchor={path} data-lock={lock ?? undefined} title={lock ? t(`config-lock-${lock}`) : undefined}>
-      {children}
+    <div className="os-cfg-field" data-setting-anchor={path} data-lock={lock ?? undefined} title={title}>
+      <FieldTitleContext.Provider value={title}>{children}</FieldTitleContext.Provider>
       {hint && (
         <p className="os-hint" id={hintId}>
           {hint}
@@ -59,6 +60,9 @@ export function FieldFrame({ path, hint, children, showIssues = true }: { path: 
   );
 }
 
+/** `enabledWhen` ist nicht erfüllt: Das Feld bleibt sichtbar, ist aber ausgegraut. */
+export const isOff = (draft: { get(path: string): unknown }, def: FieldDef): boolean => def.enabledWhen !== undefined && draft.get(def.enabledWhen.path) !== def.enabledWhen.equals;
+
 function rangeHint(t: ReturnType<typeof useT>, meta: FieldMeta | null): string | undefined {
   if (!meta) return undefined;
   if (meta.minimum !== undefined && meta.maximum !== undefined && meta.maximum < 1e9) return t("config-range", { min: meta.minimum, max: meta.maximum });
@@ -69,6 +73,8 @@ function rangeHint(t: ReturnType<typeof useT>, meta: FieldMeta | null): string |
 export function NumberInput({ def, meta }: { def: FieldDef; meta: FieldMeta }) {
   const t = useT();
   const { value, set, lock, issues } = useConfigValue<number | null>(def.path);
+  const { draft } = useConfig();
+  const off = isOff(draft, def);
   const integer = meta.type === "integer";
   const unsigned = meta.unsigned === true;
   const [text, setText] = useLocalText<number | null>(value ?? null, (s) => (s.trim() === "" ? undefined : (parseNumber(s, integer, unsigned) ?? undefined)), (v) => (v === null ? "" : String(v)));
@@ -107,7 +113,7 @@ export function NumberInput({ def, meta }: { def: FieldDef; meta: FieldMeta }) {
         label={label}
         value={text}
         onChange={onText}
-        isDisabled={lock !== null || (nullable && unset)}
+        isDisabled={lock !== null || off || (nullable && unset)}
         inputMode={integer ? "numeric" : "decimal"}
         error={localError ?? (apiError ? issueText(t, apiError) : null)}
         description={def.hintKey ? t(def.hintKey) : rangeHint(t, meta)}
@@ -152,6 +158,7 @@ export function TextInput({ def, meta }: { def: FieldDef; meta: FieldMeta }) {
 export function LinesInput({ def, rows = 6, mono = false }: { def: FieldDef; rows?: number; mono?: boolean }) {
   const t = useT();
   const { value, set, lock, issues } = useConfigValue<string[] | null>(def.path);
+  const title = useContext(FieldTitleContext);
   const list = value ?? [];
   const [text, setText] = useLocalText<string[]>(list, (s) => parseLines(s), (v) => v.join("\n"));
   const ownIssues = firstPerPath(issues.filter((i) => !i.warning));
@@ -162,7 +169,7 @@ export function LinesInput({ def, rows = 6, mono = false }: { def: FieldDef; row
       set(parseLines(s));
     }}>
       <Label className="os-label">{t(def.labelKey ?? fieldLabelKey(def.path))}</Label>
-      <TextArea className={`os-input os-cfg-textarea${mono ? " os-mono" : ""}`} rows={rows} spellCheck={false} />
+      <TextArea className={`os-input os-cfg-textarea${mono ? " os-mono" : ""}`} rows={rows} spellCheck={false} title={title} />
       {def.hintKey && <p className="os-hint">{t(def.hintKey)}</p>}
       {lines.length > 0 && (
         <ul className="os-cfg-line-errors" role="alert">
@@ -226,7 +233,7 @@ export function BoolInput({ def }: { def: FieldDef }) {
   const t = useT();
   const { draft } = useConfig();
   const { value, set, lock } = useConfigValue<boolean>(def.path);
-  const disabled = lock !== null || (def.enabledWhen ? draft.get(def.enabledWhen.path) !== def.enabledWhen.equals : false);
+  const disabled = lock !== null || isOff(draft, def);
   return (
     <Switch isSelected={value === true} onChange={set} isDisabled={disabled}>
       {t(def.labelKey ?? fieldLabelKey(def.path))}
@@ -288,7 +295,7 @@ export function ConfigField({ def }: { def: FieldDef }) {
     control = null;
   }
   return (
-    <FieldFrame path={def.path} showIssues={!ownIssues} hint={kind === "bool" || kind === "enum" || kind === "radio" || kind === "storeCrawl" || meta?.choices ? (def.hintKey ? t(def.hintKey) : undefined) : undefined}>
+    <FieldFrame path={def.path} disabledHint={def.disabledHintKey && isOff(draft, def) ? t(def.disabledHintKey) : undefined} showIssues={!ownIssues} hint={kind === "bool" || kind === "enum" || kind === "radio" || kind === "storeCrawl" || meta?.choices ? (def.hintKey ? t(def.hintKey) : undefined) : undefined}>
       {control}
     </FieldFrame>
   );

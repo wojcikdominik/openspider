@@ -99,17 +99,18 @@ export function fachFixtureCore(initial: Partial<FachOptions> = {}) {
   core.handlers.set("detail.serpReset", raw => { edits.delete((raw as SerpEditArgs).urlId); });
   const document = (which: string, mode: string): string[] => {
     if (options.largeLines > 0 && mode === "html") return Array.from({ length: options.largeLines }, (_, i) => `<div class="row-${which}">line ${i + 1}</div>`);
+    if (mode === "markdown") return which === "original" ? data.ORIGINAL_MARKDOWN : data.RENDERED_MARKDOWN;
     return mode === "text" ? (which === "original" ? data.ORIGINAL_TEXT : data.RENDERED_TEXT) : which === "original" ? data.ORIGINAL_HTML : data.RENDERED_HTML;
   };
   core.handlers.set("detail.sourceOpen", raw => {
-    const a = raw as SourceOpenArgs; const lines = document(a.which, a.mode); const docId = `${a.which}:${a.mode}:${a.pretty}`; docs.set(docId, lines);
+    const a = raw as SourceOpenArgs; const lines = a.markdown?.frontMatter ? ["---", 'url: "https://site.test/"', "---", "", ...document(a.which, a.mode)] : document(a.which, a.mode); const docId = `${a.which}:${a.mode}:${a.pretty}`; docs.set(docId, lines);
     return { docId, lines: lines.length, bytes: lines.join("\n").length };
   });
   core.handlers.set("detail.sourceLines", raw => { const a = raw as SourceLinesArgs; return (docs.get(a.docId) ?? []).slice(a.from, a.from + a.count); });
   core.handlers.set("detail.sourceDiff", raw => {
     const a = raw as SourceDiffArgs; const opId = `diff-${++op}`;
-    const html = a.mode === "lines";
-    const left = html ? document("original", "html") : data.ORIGINAL_TEXT.join(" ").split(/\s+/); const right = html ? document("rendered", "html") : data.RENDERED_TEXT.join(" ").split(/\s+/);
+    const html = a.mode === "lines"; const lines = a.markdown ? "markdown" : "html";
+    const left = html ? document("original", lines) : data.ORIGINAL_TEXT.join(" ").split(/\s+/); const right = html ? document("rendered", lines) : data.RENDERED_TEXT.join(" ").split(/\s+/);
     const result = mockHunks(left, right);
     setTimeout(() => useSession.getState().applyTick({ seq: ++seq, at: "2026-10-21T10:00:00Z", views: [], countsVersion: 0, issuesVersion: 0, sidebarVersion: 0, notices: [],
       ops: [{ opId, labelKey: "detail-diff", done: 1, total: 1, state: "done", result: result as never }] }), options.diffDelay);

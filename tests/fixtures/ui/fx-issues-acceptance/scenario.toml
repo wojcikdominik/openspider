@@ -1,0 +1,22 @@
+# Unabhängige Abnahme UI-151. Befunde: zwei gleiche Titel (/a, /b), ein Bild mit leerem `alt` und ohne `title` (/logo.png),
+# ein Bild mit beidem (/hero.png), ein interner 404 (/missing). Kein Titel fehlt.
+
+[[route]]
+path = "/"
+body = '''<!doctype html><html lang="en"><head><title>Acceptance start page of the shop</title><meta name="description" content="Start page of the acceptance site."></head><body><h1>Start</h1><a href="/a">A</a><a href="/b">B</a><a href="/missing">Gone</a><img src="/logo.png" alt=""><img src="/hero.png" alt="Hero" title="Source: archive"></body></html>'''
+
+[[route]]
+path = "/a"
+body = '''<!doctype html><html lang="en"><head><title>Twin title of two different pages</title><meta name="description" content="First of the two pages."></head><body><h1>Page A</h1><a href="/">Home</a></body></html>'''
+
+[[route]]
+path = "/b"
+body = '''<!doctype html><html lang="en"><head><title>Twin title of two different pages</title><meta name="description" content="Second of the two pages."></head><body><h1>Page B</h1><a href="/">Home</a></body></html>'''
+
+[[route]]
+path = "/logo.png"
+png_size = 200
+
+[[route]]
+path = "/hero.png"
+png_size = 300

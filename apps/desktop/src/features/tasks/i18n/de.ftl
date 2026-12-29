@@ -118,3 +118,8 @@ tasks-result-skipped = Übersprungen
 tasks-auth-profile = Auth-Profil (Name oder .osauth-Datei; leer = keines)
 tasks-urls-crawled = Gecrawlte URLs
 tasks-open-log = Lauf-Log öffnen
+tasks-pause = Lauf pausieren
+tasks-resume = Lauf fortsetzen
+tasks-result-paused = Pausiert
+tasks-max-pause = Pausierte Läufe beenden nach (h)
+tasks-max-pause-note = 0 = unbegrenzt. Danach endet der Lauf ohne Exporte; der Crawl bleibt pausiert und lässt sich in der App fortsetzen.

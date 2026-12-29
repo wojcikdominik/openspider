@@ -1091,6 +1091,12 @@ Summe: 154 Funktionen (P0: 28, P1: 102, P2: 24). Davon sind 6 Einträge Verweis-
   - Im Rendering-Modus gilt die Position im gerenderten DOM.
   - Änderungen während einer Pause wirken auf Seiten, die nach dem Fortsetzen geparst werden; bereits eingereihte URLs bleiben in der Warteschlange (ihre Herkunft ist dort nicht mehr zuzuordnen). Die nachträgliche Neuberechnung der Positionen ohne Neucrawl (INTEG-082) ändert keine Crawl-Entscheidung; der Dialog weist darauf hin.
 - **Ausgabe:** In Inlinks/Outlinks und den zugehörigen Bulk-Exporten Spalte `Position Rule` (leer, wenn keine Regel trifft); Filteroption „Durch Positionsregel nicht verfolgt“. Crawl-Übersicht/Report „Crawl Overview“: Zähler „Durch Positionsregel nicht verfolgt (Links)“. Im Konfigurationsdialog je Regel die Trefferzahl des geöffneten Crawls (sofern Link-Pfade gespeichert sind) als Vorschau.
+- **Klarstellung 29.12.2026 (Festlegung des Orchestrators):**
+  - Spalte `Position Rule` und der Zähler in der Übersicht erscheinen nur bei Crawls mit mindestens einer Regel; ohne Regeln bleibt jede Ausgabe byte-gleich.
+  - `path_contains` ist ein Teilstring-Vergleich mit dem gespeicherten Pfad; ein Geschwisterindex vor Attributen (`div[2][@id='x']`) wird dabei übergangen. Bei Elementen mit ID und Klasse stehen beide hintereinander; `[@class='x']` allein trifft auch sie.
+  - Wird ein Link schon aus einem anderen Grund nicht verfolgt (Include/Exclude, Schalter), behält dieser Vorrang. Bei `nofollow` nennt die Spalte trotzdem die Regel.
+  - Die Spalte steht in allen Bulk-Exporten im Standard-Linkformat, auch wenn dort weitere Spalten folgen, nicht in Vergleichsexporten.
+  - Treffen mehrere Regeln denselben Link, gilt die erste in der Reihenfolge der Liste; auch die Vorschau zählt ihn nur dort. Bereits gespeicherte Regelnamen bleiben stehen, wenn eine Regel später geändert oder entfernt wird.
 - **Akzeptanzkriterien:**
   - [ ] Regel `positions = ["Footer"]`: Ein Ziel, das nur im Footer verlinkt ist, wird nicht angefragt (Request-Log) und fehlt in Internal; ein Ziel, das im Footer und im Content verlinkt ist, wird gecrawlt.
   - [ ] Eigene Position `Facets` (INTEG-082, Teilstring `facets`) plus Regel `positions = ["Facets"]`: Keine der 40 Filter-URLs der Fixture wird angefragt; die Kategorieseiten mit denselben URL-Formen aus der Navigation werden gecrawlt.

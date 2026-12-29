@@ -109,6 +109,22 @@ pub fn tab() -> TabDef {
     ] {
         columns.push(ColumnDef::new(key, intern(&sql), Int, true));
     }
+    // CRAWL-150: Ohne Fakt galt die feste Wartezeit.
+    columns.push(ColumnDef::new(
+        "Render Wait (ms)",
+        "(SELECT wait_ms FROM render_pages WHERE url_id=u.id)",
+        Int,
+        true,
+    ));
+    columns.push(ColumnDef::new(
+        "Render Wait Result",
+        intern(&format!(
+            "COALESCE({}, 'Fixed')",
+            fact("wait_result", false)
+        )),
+        Text,
+        true,
+    ));
     let mut filters = vec![
         filter("All", "1"),
         filter(
@@ -166,6 +182,10 @@ pub fn tab() -> TabDef {
         .requires
         .push(Requirement::Config("rendering.js_error_reporting"));
     filters.push(errors);
+    filters.push(filter(
+        "Render Wait Limit Reached",
+        &format!("{}='Max Reached'", text("wait_result")),
+    ));
     TabDef {
         id: "JavaScript",
         population: POPULATION,

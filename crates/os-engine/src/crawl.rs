@@ -39,6 +39,7 @@ use crate::diag;
 use crate::error::EngineError;
 use crate::frontier::{Cand, Core, CrawlScope, FoundVia, Pop, Purpose};
 use crate::list_input::{self, ListOutcome};
+use crate::position_rules::PositionRules;
 use crate::progress::ProgressTracker;
 use crate::sitemaps::{RejectedSitemap, SitemapSeed};
 use crate::social::Next;
@@ -143,6 +144,19 @@ impl CrawlHandle {
         self.control.stop.store(STOP_PAUSE, Ordering::SeqCst);
         self.network_waits.cancel();
         self.control.notify.notify_one();
+    }
+
+    /// Wie [`pause`](Self::pause), aber der Prozess bleibt Besitzer und wartet auf das Fortsetzen (OUT-286): `owner_pid`
+    /// bleibt gesetzt; Heartbeat und Freigabe übernimmt danach [`crate::control::Listener`].
+    pub fn pause_and_wait(&self) {
+        self.control.hold.store(true, Ordering::SeqCst);
+        self.pause();
+    }
+
+    /// „Fortsetzen“ aus einem anderen Prozess (OUT-286), solange die Engine noch arbeitet. `false`: Eine Pause oder ein
+    /// Stopp ist schon angefordert, der Lauf endet gleich; fortsetzen muss dann, wer auf sein Ende wartet.
+    pub fn resume_request(&self) -> bool {
+        self.control.stop.load(Ordering::SeqCst) == STOP_NONE
     }
 
     /// Beendet den Crawl; die Warteschlange bleibt erhalten. Laufende Abrufe werden noch gespeichert.
@@ -320,6 +334,7 @@ fn prepare_fresh(
         cfg.scope.regex_partial_match,
     )
     .map_err(|e| EngineError::Invalid(e.to_string()))?;
+    PositionRules::compile(&cfg)?;
     let now = deps.clock.now();
     Ok(Fresh {
         cfg: Arc::new(cfg),
@@ -782,6 +797,7 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         memory_threads: AtomicU32::new(u32::MAX),
         stop: AtomicU8::new(STOP_NONE),
         reason: Mutex::new(None),
+        hold: Default::default(),
     });
     let render_session = crate::render_glue::Session::new(
         &init.cfg,
@@ -789,6 +805,11 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         init.fetcher.target_protection(),
         init.fetcher.target_guard(),
     );
+    // Start, Fortsetzen, Übernehmen und „Neu crawlen“ weisen ungültige Regeln vorher ab; hier endet der Lauf sofort.
+    let (position_rules, rule_error) = match PositionRules::compile(&init.cfg) {
+        Ok(rules) => (rules, None),
+        Err(e) => (PositionRules::default(), Some(e)),
+    };
     let sh = Arc::new(Shared {
         render_session,
         sitemap_ingest_lock: Default::default(),
@@ -799,12 +820,13 @@ pub(crate) fn make_shared<F: Fetch>(mut init: SharedInit<F>) -> (Arc<Shared<F>>,
         clock: init.clock,
         scope: init.scope,
         rules: init.rules,
+        position_rules,
         core: Mutex::new(init.core),
         ctl: Arc::clone(&control),
         writer: init.writer,
         progress: Mutex::new(init.tracker),
-        abort: AtomicBool::new(false),
-        error: Mutex::new(None),
+        abort: AtomicBool::new(rule_error.is_some()),
+        error: Mutex::new(rule_error),
         host_pacer: crate::host_pace::HostPacer::new(init.cfg.speed.max_per_host),
         start_url: init.start_encoded,
         cfg: init.cfg,
@@ -1397,11 +1419,19 @@ async fn run<F: Fetch>(parts: RunParts<F>) -> Result<CrawlSummary, EngineError> 
     ));
     let at = clock.now().to_db();
     last.meta.push(("heartbeat_at".to_string(), at.clone()));
-    // Der Prozess besitzt den Crawl nicht mehr (F-14 des M2-Konzepts); der Determinismus-Test bleibt gültig.
-    last.meta.push(("owner_pid".to_string(), String::new()));
+    let reason_code = (state == CrawlState::Paused)
+        .then(|| ctl.reason.lock().unwrap_or_else(|p| p.into_inner()).take())
+        .flatten();
+    // OUT-286: Eine angeforderte Pause mit wartendem Prozess behält den Besitzer; eine Pause, die die Engine selbst auslöst
+    // (Speicherplatz, Arbeitsspeicher), nicht.
+    let held =
+        state == CrawlState::Paused && reason_code.is_none() && ctl.hold.load(Ordering::SeqCst);
+    if !held {
+        // Der Prozess besitzt den Crawl nicht mehr (F-14 des M2-Konzepts); der Determinismus-Test bleibt gültig.
+        last.meta.push(("owner_pid".to_string(), String::new()));
+    }
     if state == CrawlState::Paused {
         last.meta.push(("paused_at".to_string(), at));
-        let reason_code = ctl.reason.lock().unwrap_or_else(|p| p.into_inner()).take();
         last.meta.push((
             "pause_reason".to_string(),
             reason_code

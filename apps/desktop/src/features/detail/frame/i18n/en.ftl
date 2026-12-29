@@ -58,6 +58,7 @@ detail-filter-Internal = Internal
 detail-filter-External = External
 detail-filter-EmptyAnchor = Empty link element
 detail-filter-Uncrawlable = Uncrawlable only
+detail-filter-PositionRule = Not followed by position rule
 detail-filter-Blocked = Blocked only
 detail-tab-urlDetails = URL Details
 detail-tab-inlinks = Inlinks
