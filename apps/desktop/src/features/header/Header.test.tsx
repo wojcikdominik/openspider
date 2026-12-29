@@ -369,7 +369,9 @@ it("starts without the credentials of the address and reports that once", async 
   await waitFor(() => expect(calls("uistate.save")).toHaveLength(1));
   expect(calls("crawl.start")[0]?.args).toEqual({ source: { kind: "spider", url: "https://site.test/a@b" }, scope: "domain" });
   expect(screen.getByLabelText("Start URL")).toHaveValue("https://site.test/a@b");
-  expect(JSON.stringify([core.calls, core.uiState.state])).not.toContain("secret");
+  // Only the check in the core sees the address as entered; it alone reports the credentials.
+  expect(calls("crawl.validateStartUrl")[0]?.args).toEqual({ input: "https://name:secret@site.test/a@b" });
+  expect(JSON.stringify([core.calls.filter((c) => c.cmd !== "crawl.validateStartUrl"), core.uiState.state])).not.toContain("secret");
   expect(removed()).toEqual([{ level: "warning", code: "start-credentials-removed", args: {} }]);
   fireEvent.click(start());
   await waitFor(() => expect(calls("crawl.start")).toHaveLength(2));
@@ -387,4 +389,12 @@ it("starts a sitemap of the list mode without the credentials of its address", a
   await waitFor(() => expect(useSession.getState().notices.map((n) => n.code)).toEqual(["start-credentials-removed"]));
   expect(calls("crawl.start")[0]?.args).toMatchObject({ source: { kind: "list", items: ["https://site.test/s.xml"] } });
   expect(screen.getByLabelText("Sitemap URL")).toHaveValue("https://site.test/s.xml");
+});
+
+// spec: CRAWL-001
+it("takes the notice about credentials only from the answer of the core", async () => {
+  core.handlers.set("crawl.validateStartUrl", () => ({ normalized: "https://site.test/", credentialsRemoved: true }));
+  render(<Header />);
+  enterUrl("https://site.test/"); fireEvent.click(start());
+  await waitFor(() => expect(useSession.getState().notices.map((n) => n.code)).toEqual(["start-credentials-removed"]));
 });

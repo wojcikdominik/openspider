@@ -8,14 +8,18 @@ export function normalizeInput(input: string): string | null {
   return url && !url.username && !url.password ? url.href : null;
 }
 
-/** CRAWL-001 (clarified 29.12.2026): a start URL is used without its credentials; `credentials` tells the user once. */
-export function startInput(input: string): { url: string | null; credentials: boolean } {
+/** CRAWL-001 (clarified 29.12.2026): the address a crawl uses, without its credentials; for display and comparison. */
+export function startInput(input: string): string | null {
   const url = parseInput(input);
-  if (!url) return { url: null, credentials: false };
-  const credentials = !!(url.username || url.password);
+  if (!url) return null;
   url.username = "";
   url.password = "";
-  return { url: url.href, credentials };
+  return url.href;
+}
+
+/** The input of `crawl.validateStartUrl`, as entered: only the core removes credentials and says so. */
+export function validationInput(input: string): string | null {
+  return parseInput(input)?.href ?? null;
 }
 
 function parseInput(input: string): URL | null {
@@ -67,7 +71,7 @@ export function enterStartsCrawl(e: StartKey, browsingSuggestions: boolean): boo
  */
 export function startUrlDiffers(field: string | null, crawlStartUrl: string | null): boolean {
   if (!field || !crawlStartUrl) return false;
-  const saved = startInput(crawlStartUrl).url;
+  const saved = startInput(crawlStartUrl);
   return !!saved && saved !== field;
 }
 

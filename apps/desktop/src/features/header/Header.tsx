@@ -25,7 +25,7 @@ import brandLight from "../../assets/brand/mark-light.svg";
 import brandDark from "../../assets/brand/mark-dark.svg";
 import { eventBus } from "../../ipc/events";
 import { reportError } from "../notifications/controller";
-import { enterStartsCrawl, missingFolderSlash, normalizeInput, rememberUrl, startInput, startUrlDiffers, useHeader } from "./model";
+import { enterStartsCrawl, missingFolderSlash, normalizeInput, rememberUrl, startInput, startUrlDiffers, useHeader, validationInput } from "./model";
 import { closeComparison, useComparison } from "../compare/model";
 import "./header.css";
 
@@ -57,10 +57,10 @@ export function Header() {
   const input = useRef<HTMLInputElement>(null);
   // B4-ENTER: the arrow keys moved into the suggestion list; the next Enter adopts an entry instead of starting.
   const browsingSuggestions = useRef(false);
-  const { url: normalized, credentials } = startInput(url);
-  // CRAWL-001: the field loses the credentials before the crawl starts; the notice follows with that start.
+  const normalized = startInput(url);
+  // CRAWL-001: the check in the core removed credentials; the notice follows with the start of the crawl.
   const credentialsRemoved = useRef(false);
-  const { url: normalizedSitemap, credentials: sitemapCredentials } = startInput(sitemap);
+  const normalizedSitemap = startInput(sitemap);
   const sitemapMode = mode === "list" && listKind === "sitemap";
   const validSitemap = normalizedSitemap && /\.xml(?:\.gz)?$/i.test(new URL(normalizedSitemap).pathname);
   const running = status?.phase === "running";
@@ -181,15 +181,18 @@ export function Header() {
       let request = null as StartRequest | null;
       await perform(async () => {
         if (mode === "spider") {
-          if (!normalized) return;
-          credentialsRemoved.current ||= credentials;
-          const validated = await crawl.validateStartUrl({ input: normalized });
+          const input = validationInput(url);
+          if (!input) return;
+          const validated = await crawl.validateStartUrl({ input });
+          credentialsRemoved.current ||= validated.credentialsRemoved;
           useHeader.setState({ url: validated.normalized });
           request = { source: { kind: "spider", url: validated.normalized }, scope };
-        } else if (sitemapMode && normalizedSitemap) {
-          credentialsRemoved.current ||= sitemapCredentials;
-          const validated = await crawl.validateStartUrl({ input: normalizedSitemap });
-          if (sitemapCredentials) setSitemap(validated.normalized);
+        } else if (sitemapMode) {
+          const input = validationInput(sitemap);
+          if (!input) return;
+          const validated = await crawl.validateStartUrl({ input });
+          credentialsRemoved.current ||= validated.credentialsRemoved;
+          if (validated.credentialsRemoved) setSitemap(validated.normalized);
           request = { source: { kind: "list", items: [validated.normalized], label: t("header-sitemap") }, scope: "domain" };
         } else {
           const items = list.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
