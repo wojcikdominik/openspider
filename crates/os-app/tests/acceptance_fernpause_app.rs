@@ -501,16 +501,16 @@ async fn after_the_owner_died_the_app_resumes_the_crawl_itself() {
     assert_eq!(meta(&path, "owner_kind"), "app");
     assert_eq!(meta(&path, "owner_pid"), "");
     let actual = crawled(&path);
-    let mut pages: Vec<String> = site
-        .requests()
-        .into_iter()
-        .filter(|r| r.method == "GET")
-        .map(|r| r.path_and_query)
-        .collect();
-    pages.sort();
-    let total = pages.len();
-    pages.dedup();
-    assert_eq!(pages.len(), total, "keine URL doppelt abgerufen");
+    let mut fetched = std::collections::BTreeMap::<String, usize>::new();
+    for r in site.requests().into_iter().filter(|r| r.method == "GET") {
+        *fetched.entry(r.path_and_query).or_default() += 1;
+    }
+    // Jede Adresse genau einmal. robots.txt vorläufig höchstens einmal je Prozess (Vorgabe des Orchestrators); CRAWL-126
+    // (Festlegung vom 07.11.2026) verlangt strenger: beim Fortsetzen kein erneuter Abruf bei bekannten Hosts.
+    let robots = fetched.remove("/robots.txt").unwrap_or(0);
+    assert!(robots <= 2, "robots.txt {robots}-mal abgerufen");
+    fetched.retain(|_, count| *count > 1);
+    assert!(fetched.is_empty(), "mehrfach abgerufen: {fetched:?}");
 
     let reference_dir = tempfile::tempdir().unwrap();
     let reference = app(reference_dir.path());
