@@ -581,7 +581,7 @@ mod zeitbudget {
              CASE i % 10 WHEN 0 THEN 'connection_timeout' END, 'HTML' FROM n",
         );
         let id = env.write(site, 1);
-        for args in [json!({}), json!({"host": "h7.diag.test"})] {
+        for args in [json!({}), json!({"host": "h10.diag.test"})] {
             let started = std::time::Instant::now();
             let diag = env.diagnose(&id, args.clone());
             let took = started.elapsed();
