@@ -1577,7 +1577,9 @@ async fn assemble<F: Fetch>(
             let mut decision = decide::decide(&ext, scope, cfg, page_follow);
             let position_rule = norm.and_then(|i| {
                 let (target, internal) = &targets.list[i];
-                sh.position_rules.find(&ext, &target.encoded, *internal)
+                sh.position_rules
+                    .find(&ext, &target.encoded, *internal)
+                    .filter(|_| crate::position_rules::governs(&decision))
             });
             if position_rule.is_some() {
                 decision = crate::position_rules::apply(decision);
@@ -1732,6 +1734,8 @@ async fn assemble<F: Fetch>(
     let mut ids: Vec<Option<UrlId>> = Vec::with_capacity(refs.len());
     // Referenzen ohne Linkzeile: nur per hreflang bekannte Ziele ohne Tabellen-Sichtbarkeit (K-62)
     let mut hidden_rows = vec![false; refs.len()];
+    // INTEG-085: Regel je Referenz, sofern kein anderer Grund Vorrang hat.
+    let mut position_rules: Vec<Option<usize>> = refs.iter().map(|r| r.position_rule).collect();
     let mut image_ids: Vec<Option<UrlId>> = Vec::new();
     let mut redirect_id: Option<UrlId> = None;
     // Weiterleitungs-Flags (CRAWL-017, CRAWL-072) gehen mit der Seite in den Writer (M1.md 3.11).
@@ -1823,6 +1827,12 @@ async fn assemble<F: Fetch>(
                 0
             };
             let id = core.discover(&cand, depth, hops, item.session, &sh.rules, &mut disc);
+            if r.position_rule.is_some()
+                && (cand.reason == Some(NotCrawledReason::OutsideScope)
+                    || core.rejects_target(norm))
+            {
+                position_rules[ri] = None;
+            }
             if hreflang_only
                 && !core
                     .lookup(&norm.encoded)
@@ -1980,10 +1990,11 @@ async fn assemble<F: Fetch>(
     let mut position = 0u32;
     // INTEG-085: Hyperlink-Zeilen mit ihrer Regel „Nicht verfolgen“.
     let mut marks: Vec<(u32, Option<usize>)> = Vec::new();
-    let mut push_row = |links: &mut Vec<LinkRow>, r: &Ref, id: Option<UrlId>, follow: bool| {
+    let mut push_row = |links: &mut Vec<LinkRow>, i: usize, follow: bool| {
+        let r = &refs[i];
         let e = &r.ext;
         links.push(LinkRow {
-            target_id: id,
+            target_id: ids[i],
             // K-37: der Rohwert wie im Markup; das aufgelöste Ziel steht über `target_id`.
             target_raw: e.href_raw.clone(),
             link_type: e.link_type,
@@ -2006,7 +2017,7 @@ async fn assemble<F: Fetch>(
             pdf_page: e.pdf_page,
         });
         if e.link_type == LinkType::Hyperlink && !sh.position_rules.is_empty() {
-            marks.push((position, r.position_rule));
+            marks.push((position, position_rules[i]));
         }
         position += 1;
     };
@@ -2024,7 +2035,7 @@ async fn assemble<F: Fetch>(
     for &i in ordered_links {
         let r = &refs[i];
         if r.row && r.decision.store && !hidden_rows[i] {
-            push_row(&mut links, r, ids[i], page_follow && !r.ext.nofollow_rel);
+            push_row(&mut links, i, page_follow && !r.ext.nofollow_rel);
         }
     }
     for &i in map
@@ -2035,7 +2046,7 @@ async fn assemble<F: Fetch>(
     {
         let r = &refs[i];
         if r.row && r.decision.store && !hidden_rows[i] {
-            push_row(&mut links, r, ids[i], true);
+            push_row(&mut links, i, true);
         }
     }
     if let (Some((r, _)), Some(id)) = (&redirect_plan, redirect_id) {
