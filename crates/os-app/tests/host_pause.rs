@@ -17,6 +17,8 @@ fn running() -> os_model::Progress {
 fn status(p: &os_model::Progress) -> serde_json::Value {
     let mode = os_app::session::feed::mode(CrawlMode::Spider);
     let owner = CrawlOwner {
+        reachable: None,
+        waiting: None,
         kind: OwnerKind::App,
         pid: None,
         live: true,
@@ -65,7 +67,10 @@ async fn host_actions_need_a_running_crawl() {
     assert_eq!(error.code, ErrorCode::NoCrawl);
 
     let path = home.path().join("fertig.ospider");
-    drop(create(&path, cfg()));
+    // Eine neue Datei steht auf `Running` und gälte als fremder laufender Crawl.
+    let file = create(&path, cfg());
+    file.set_meta("state", "Paused").unwrap();
+    drop(file);
     open(&app, &path).await;
     let error = app
         .dispatch(ctx(), "crawl.hostAction", args)
