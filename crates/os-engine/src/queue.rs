@@ -514,10 +514,20 @@ impl Frontier {
         }
     }
 
-    /// Nächster zurückgestellter Eintrag des Hosts (für einen Prüfabruf).
-    pub(crate) fn pop_parked(&mut self, host: &str) -> Option<QueueItem> {
+    /// Kennung und Rang des zurückgestellten Eintrags mit dem kleinsten Rang, bei gleichem Rang des vordersten.
+    pub(crate) fn next_parked(
+        &self,
+        host: &str,
+        rank: impl Fn(&QueueItem) -> u64,
+    ) -> Option<(u64, i64)> {
+        let items = self.parked.get(host)?.items.values();
+        let (rank, key) = items.map(|i| (rank(i), Key::of(i))).min()?;
+        Some((rank, key.id))
+    }
+
+    /// Nimmt einen zurückgestellten Eintrag des Hosts (für einen Prüfabruf).
+    pub(crate) fn pop_parked(&mut self, host: &str, id: i64) -> Option<QueueItem> {
         let parked = self.parked.get_mut(host)?;
-        let id = parked.items.values().map(Key::of).min()?.id;
         let item = parked.items.remove(&id);
         self.parked_ids.clear(id);
         if parked.items.is_empty() && parked.disk.len() == 0 {
@@ -1402,7 +1412,10 @@ mod tests {
             assert_eq!((rig.f.len(), rig.f.ready_len()), (400, 200));
             assert!(rig.f.contains(UrlId(5)) && !rig.f.is_empty());
             // Ein Prüfabruf nimmt den ersten Eintrag und stellt ihn wieder zurück.
-            let probe = rig.f.pop_parked("site.test").unwrap();
+            let probe = {
+                let (_, id) = rig.f.next_parked("site.test", |_| 0).unwrap();
+                rig.f.pop_parked("site.test", id).unwrap()
+            };
             assert_eq!(probe.id.0, expected[0].1);
             rig.f.park("site.test", probe);
             // Ein kürzerer Weg gilt auch für einen zurückgestellten Eintrag.

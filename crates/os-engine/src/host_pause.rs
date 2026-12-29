@@ -22,7 +22,7 @@
 //!
 //! Gemessen wird je Hostname (mit ausdrücklich genanntem Port); http und https zählen zusammen.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,7 +35,7 @@ use url::Url;
 
 use crate::frontier::{Core, QueueItem};
 use crate::retry::{self, RetryDecision};
-use crate::worker::{Failure, Shared};
+use crate::worker::{Failure, Shared, STOP_NONE};
 use crate::writer_thread::WriterThread;
 
 /// Wert von `crawl_meta.pause_reason`, solange der ganze Crawl auf Hosts wartet.
@@ -169,19 +169,37 @@ fn started(result: &FetchResult, now: Duration) -> Duration {
 struct Settings {
     after: Duration,
     min_failures: usize,
-    /// Obergrenze zurückgehaltener Fehlschläge: `min_failures` + Threads.
-    max_held: usize,
     auto_resume: bool,
     probe_first: Duration,
     max_pause: Option<Duration>,
+}
+
+/// Letzter Fehler je URL, in der Reihenfolge der Versuche nummeriert (ab 1).
+type Failures = HashMap<i64, (u64, FetchResult)>;
+
+/// Nach dem Ende einer Pause durch eine Antwort: URLs, die davor gescheitert sind, haben noch einen Versuch.
+struct Resumed {
+    last: Failures,
+    /// Ist der Host nachweislich da? Dann gilt das Scheitern des zweiten Versuchs der URL und nicht dem Host.
+    alive: bool,
+}
+
+/// Wodurch eine Pause endet.
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    /// Antwort auf eine wartende URL.
+    Answer,
+    /// Antwort auf den erneuten Abruf einer schon beantworteten URL.
+    Repeated,
+    User,
 }
 
 struct Pause {
     since: Duration,
     next_probe: Option<Duration>,
     step: Duration,
-    /// Letzter Fehler je erneut wartender URL.
-    last: HashMap<i64, FetchResult>,
+    /// Gescheiterte, erneut wartende URLs.
+    last: Failures,
 }
 
 struct Watch {
@@ -233,7 +251,12 @@ pub(crate) struct HostPauses {
     held: usize,
     /// Aufgegebene Hosts mit den letzten Fehlern ihrer URLs. Sie gelten bis zum Ende des Laufs als aufgegeben, sonst
     /// hielte jede später gefundene URL den Crawl erneut auf.
-    given_up: BTreeMap<String, HashMap<i64, FetchResult>>,
+    given_up: BTreeMap<String, Failures>,
+    resumed: HashMap<String, Resumed>,
+    /// Zahl der Fehlschläge, für die Reihenfolge in [`Failures`].
+    tries: u64,
+    /// Prüfabrufe schon beantworteter URLs: Ihr Ergebnis wird weder gespeichert noch gezählt.
+    repeated: HashSet<i64>,
     /// Endgültige Fehlschläge, die noch gespeichert werden.
     settled: VecDeque<(QueueItem, FetchResult)>,
     /// Ergebnisse, die ein Worker gerade speichert.
@@ -260,7 +283,6 @@ impl HostPauses {
             settings: Settings {
                 after: Duration::from_secs(u64::from(c.after_s)),
                 min_failures,
-                max_held: min_failures + cfg.speed.threads.max(1) as usize,
                 auto_resume: c.auto_resume,
                 probe_first: Duration::from_secs(u64::from(c.probe_interval_s.max(1)))
                     .min(PROBE_MAX),
@@ -276,6 +298,9 @@ impl HostPauses {
             probing: HashMap::new(),
             held: 0,
             given_up: BTreeMap::new(),
+            resumed: HashMap::new(),
+            tries: 0,
+            repeated: HashSet::new(),
             settled: VecDeque::new(),
             storing: HashMap::new(),
             events: Vec::new(),
@@ -300,8 +325,7 @@ impl HostPauses {
             }
             None => {
                 let detected = watch.since + self.settings.after;
-                let trial = idle && watch.held.len() < self.settings.max_held;
-                Some(if trial {
+                Some(if idle {
                     detected.min(watch.next_trial)
                 } else {
                     detected
@@ -360,6 +384,20 @@ impl HostPauses {
         (watch.probe != Some(item.id.0) && self.blocks(watch)).then_some(host)
     }
 
+    /// Entnimmt die URL den zweiten Versuchen nach einer Pause; `true`, wenn ihr Scheitern gespeichert wird, ohne für die
+    /// Erkennung zu zählen.
+    fn second_try(&mut self, host: &str, id: i64) -> bool {
+        let Some(resumed) = self.resumed.get_mut(host) else {
+            return false;
+        };
+        let found = resumed.last.remove(&id).is_some();
+        let alive = resumed.alive;
+        if resumed.last.is_empty() {
+            self.resumed.remove(host);
+        }
+        found && alive
+    }
+
     fn held(&self) -> usize {
         self.held + self.settled.len()
     }
@@ -376,8 +414,13 @@ impl HostPauses {
     }
 }
 
-/// Ist der Host dieser URL, der seit dem Zeitpunkt nicht antwortet, ein toter externer Host?
-pub(crate) type IsDead<'a> = &'a dyn Fn(&str, Duration) -> bool;
+/// Was der Lauf über seine Hosts weiß.
+pub(crate) trait Hosts {
+    /// Ist der Host dieser URL, der seit `since` nicht antwortet, ein toter externer Host?
+    fn is_dead(&self, url: &str, since: Duration) -> bool;
+    /// Eintrag der URL, die der Host in diesem Lauf zuletzt beantwortet hat.
+    fn last_answered(&self, host: &str) -> Option<QueueItem>;
+}
 
 /// Nächste Schritte der Steuerschleife.
 #[derive(Default)]
@@ -434,9 +477,13 @@ impl Core {
                 // Abruf schon vor dem ersten Fehlschlag, sagt seine Antwort nichts über die Zeit danach.
                 let watched = pauses.watches.get(host).map(|w| w.since);
                 let since = watched.or_else(|| pauses.quiet.get(host).map(|q| q.0));
-                if since.is_some_and(|since| since < started(result, now)) {
-                    self.answered(&mut pauses, host, now);
+                if let Some(resumed) = pauses.resumed.get_mut(host) {
+                    resumed.alive = true;
                 }
+                if since.is_some_and(|since| since < started(result, now)) {
+                    self.answered(&mut pauses, host, End::Answer, now);
+                }
+                pauses.second_try(host, item.id.0);
                 false
             }
             Some(elapsed_ms) => {
@@ -465,6 +512,9 @@ impl Core {
         if !paused && retry::decide(result, item.attempt, cfg) != RetryDecision::Done {
             return false;
         }
+        if !paused && pauses.second_try(host, item.id.0) {
+            return false;
+        }
         let mut watch = pauses.detach(host).unwrap_or_else(|| {
             let begin = now.saturating_sub(Duration::from_millis(u64::from(elapsed_ms)));
             let (since, failures) = pauses.quiet.remove(host).unwrap_or((begin, 0));
@@ -476,7 +526,8 @@ impl Core {
                 pause.step = (pause.step * 2).min(PROBE_MAX);
                 pause.next_probe = pauses.settings.auto_resume.then(|| now + pause.step);
             }
-            pause.last.insert(item.id.0, result.clone());
+            pauses.tries += 1;
+            pause.last.insert(item.id.0, (pauses.tries, result.clone()));
             self.refund();
             self.frontier.park(host, fresh(item));
         } else {
@@ -491,11 +542,11 @@ impl Core {
     }
 
     /// Der Host hat geantwortet: zurückgehaltene Fehlschläge gelten, eine Pause endet.
-    fn answered(&mut self, pauses: &mut HostPauses, host: &str, now: Duration) {
+    fn answered(&mut self, pauses: &mut HostPauses, host: &str, end: End, now: Duration) {
         pauses.quiet.remove(host);
         if let Some(watch) = pauses.detach(host) {
             pauses.settled.extend(watch.held);
-            self.end_pause(pauses, host, watch.pause, now);
+            self.end_pause(pauses, host, watch.pause, end, now);
         }
     }
 
@@ -504,9 +555,17 @@ impl Core {
         pauses: &mut HostPauses,
         host: &str,
         pause: Option<Pause>,
+        end: End,
         now: Duration,
     ) {
         if let Some(pause) = pause {
+            if end != End::User && !pause.last.is_empty() {
+                let resumed = Resumed {
+                    last: pause.last,
+                    alive: end == End::Repeated,
+                };
+                pauses.resumed.insert(host.to_string(), resumed);
+            }
             pauses.events.push(HostEvent {
                 kind: HostEventKind::Resumed,
                 host: host.to_string(),
@@ -556,7 +615,7 @@ impl Core {
                         pauses.attach(host.to_string(), watch);
                     }
                 }
-                HostAction::Resume => self.answered(&mut pauses, host, now),
+                HostAction::Resume => self.answered(&mut pauses, host, End::User, now),
                 HostAction::GiveUp => self.give_up(&mut pauses, host, now),
             }
         }
@@ -582,14 +641,13 @@ impl Core {
     }
 
     /// Erkennung, Prüfabrufe, Höchstdauer und das Speichern entschiedener Fehlschläge; höchstens `free` neue Worker.
-    /// `dead` sagt für die URL eines Hosts und den Beginn seiner Nichtantwort, ob er ein toter externer Host ist.
-    pub(crate) fn host_step(&mut self, now: Duration, free: usize, dead: IsDead) -> Step {
+    pub(crate) fn host_step(&mut self, now: Duration, free: usize, hosts: &dyn Hosts) -> Step {
         let mut step = Step::default();
         let Some(mut pauses) = self.host_pauses.take() else {
             return step;
         };
         if !pauses.watches.is_empty() {
-            self.advance_hosts(&mut pauses, now, free, dead, &mut step);
+            self.advance_hosts(&mut pauses, now, free, hosts, &mut step);
         }
         while step.start.len() < free {
             let Some((item, result)) = pauses.settled.pop_front() else {
@@ -608,7 +666,7 @@ impl Core {
         pauses: &mut HostPauses,
         now: Duration,
         free: usize,
-        dead: IsDead,
+        hosts: &dyn Hosts,
         step: &mut Step,
     ) {
         while let Some((_, host)) = pauses
@@ -619,7 +677,7 @@ impl Core {
         {
             step.examined += 1;
             // Ohne freien Worker geht es weiter, sobald einer fertig ist.
-            if !self.advance_host(pauses, host, now, free, dead, step) {
+            if !self.advance_host(pauses, host, now, free, hosts, step) {
                 break;
             }
         }
@@ -654,7 +712,7 @@ impl Core {
         host: String,
         now: Duration,
         free: usize,
-        dead: IsDead,
+        hosts: &dyn Hosts,
         step: &mut Step,
     ) -> bool {
         let Some(mut watch) = pauses.detach(&host) else {
@@ -665,10 +723,14 @@ impl Core {
             let given_up = watch
                 .held
                 .last()
-                .is_some_and(|(item, _)| dead(&item.url, watch.since));
-            let mut last = HashMap::new();
+                .is_some_and(|(item, _)| hosts.is_dead(&item.url, watch.since));
+            let mut last = pauses
+                .resumed
+                .remove(&host)
+                .map_or_else(HashMap::new, |r| r.last);
             for (item, result) in std::mem::take(&mut watch.held) {
-                last.insert(item.id.0, result);
+                pauses.tries += 1;
+                last.insert(item.id.0, (pauses.tries, result));
                 self.refund();
                 self.frontier.park(&host, fresh(&item));
             }
@@ -712,7 +774,7 @@ impl Core {
             pauses.attach(host, watch);
             return false;
         }
-        let started = self.start_probe(&host, &mut watch, step);
+        let started = self.start_probe(pauses, &host, &mut watch, hosts, step);
         match &mut watch.pause {
             Some(pause) => pause.next_probe = (!started).then(|| now + TRIAL_FIRST),
             None => {
@@ -726,12 +788,35 @@ impl Core {
         true
     }
 
-    /// Startet den Abruf der nächsten wartenden URL des Hosts, wenn das URL-Limit es zulässt.
-    fn start_probe(&mut self, host: &str, watch: &mut Watch, step: &mut Step) -> bool {
+    /// Startet den Abruf einer noch nicht versuchten URL des Hosts, wenn das URL-Limit es zulässt. Gibt es keine, prüft in
+    /// der Pause die zuletzt beantwortete URL, ob der Host da ist: An lauter toten URLs wäre das nie zu erkennen.
+    fn start_probe(
+        &mut self,
+        pauses: &mut HostPauses,
+        host: &str,
+        watch: &mut Watch,
+        hosts: &dyn Hosts,
+        step: &mut Step,
+    ) -> bool {
         if self.started >= self.max_urls {
             return false;
         }
-        let Some(item) = self.frontier.pop_parked(host) else {
+        let tried = watch.pause.as_ref().map(|p| &p.last);
+        let next = self.frontier.next_parked(host, |item| {
+            let failed = tried.and_then(|t| t.get(&item.id.0)).map(|(n, _)| *n);
+            failed.unwrap_or(u64::from(item.attempt > 0))
+        });
+        if watch.pause.is_some() && next.is_none_or(|(tried, _)| tried > 0) {
+            if let Some(item) = hosts.last_answered(host) {
+                watch.probe = Some(item.id.0);
+                pauses.repeated.insert(item.id.0);
+                self.start_worker(item.priority == 0);
+                step.start.push(item);
+                return true;
+            }
+        }
+        let popped = next.and_then(|(_, id)| self.frontier.pop_parked(host, id));
+        let Some(item) = popped else {
             // Alle Einträge im RAM sind verbraucht: neu einreihen, beim nächsten Durchlauf stehen wieder welche bereit.
             self.frontier.unpark(host);
             return false;
@@ -741,6 +826,31 @@ impl Core {
         self.start_worker(item.priority == 0);
         step.start.push(item);
         true
+    }
+
+    /// Ergebnis des Prüfabrufs einer schon beantworteten URL.
+    fn judge_repeated(&mut self, id: i64, host: &str, answered: bool, now: Duration) {
+        let Some(mut pauses) = self.host_pauses.take() else {
+            return;
+        };
+        // Hat der Nutzer die Pause inzwischen beendet, hat das Ergebnis keine Bedeutung mehr.
+        if pauses
+            .watches
+            .get(host)
+            .is_some_and(|w| w.probe == Some(id))
+        {
+            if answered {
+                self.answered(&mut pauses, host, End::Repeated, now);
+            } else if let Some(mut watch) = pauses.detach(host) {
+                watch.probe = None;
+                if let Some(pause) = &mut watch.pause {
+                    pause.step = (pause.step * 2).min(PROBE_MAX);
+                    pause.next_probe = pauses.settings.auto_resume.then(|| now + pause.step);
+                }
+                pauses.attach(host.to_string(), watch);
+            }
+        }
+        self.host_pauses = Some(pauses);
     }
 
     /// Wartet der ganze Crawl nur noch auf pausierte Hosts?
@@ -754,6 +864,12 @@ impl Core {
             && self.active == pauses.probing.len()
             && self.deferred.is_empty()
             && self.frontier.ready_len() == 0
+    }
+
+    /// Hosts, die seit dem letzten Aufruf langsam neu beginnen.
+    fn take_restarted(&mut self) -> Vec<String> {
+        let pauses = self.host_pauses.as_mut();
+        pauses.map_or_else(Vec::new, |p| std::mem::take(&mut p.restarted))
     }
 
     /// Pausierte Hosts für die Fortschrittsanzeige.
@@ -794,6 +910,9 @@ impl Core {
     /// Ergebnis einer URL, die ohne Abruf gespeichert wird: ein entschiedener Fehlschlag oder ein aufgegebener Host.
     fn stored_failure(&mut self, item: &QueueItem) -> Option<Stored> {
         let pauses = self.host_pauses.as_mut()?;
+        if pauses.repeated.remove(&item.id.0) {
+            return Some(Stored::Repeat);
+        }
         if let Some(result) = pauses.storing.remove(&item.id.0) {
             return Some(Stored::Settled(result));
         }
@@ -801,11 +920,13 @@ impl Core {
             return None;
         }
         let last = pauses.given_up.get_mut(host_of(&item.url))?;
-        Some(Stored::GivenUp(last.remove(&item.id.0)))
+        Some(Stored::GivenUp(last.remove(&item.id.0).map(|(_, r)| r)))
     }
 }
 
 enum Stored {
+    /// Nichts zu speichern: Prüfabruf einer schon beantworteten URL.
+    Repeat,
     /// Der Abruf fand statt, sein Ergebnis wurde zurückgehalten.
     Settled(FetchResult),
     /// Der Host ist aufgegeben; letzter Fehler der URL, wenn es einen gab.
@@ -822,15 +943,20 @@ fn fresh(item: &QueueItem) -> QueueItem {
 // ---------------------------------------------------------------------------------------------------
 // Einhängestellen des Workers
 
-/// Speichert eine URL ohne Abruf, wenn ihr Fehlschlag schon feststeht oder ihr Host aufgegeben ist.
-pub(crate) async fn record_without_fetch<F: Fetch>(
+/// Speichert eine URL ohne Abruf, wenn ihr Fehlschlag schon feststeht oder ihr Host aufgegeben ist, oder führt einen
+/// Prüfabruf aus, dessen Antwort nicht gespeichert wird. `None`: Die URL wird regulär abgerufen, sonst wie `run_item`.
+pub(crate) async fn without_regular_fetch<F: Fetch>(
     sh: &Arc<Shared<F>>,
     item: &QueueItem,
     url: &Url,
-) -> Result<bool, Failure> {
+) -> Result<Option<bool>, Failure> {
     let stored = sh.lock_core().stored_failure(item);
     let (result, robots) = match stored {
-        None => return Ok(false),
+        None => return Ok(None),
+        Some(Stored::Repeat) => {
+            repeat(sh, item, url).await;
+            return Ok(Some(false));
+        }
         // Die robots.txt ist seit dem Abruf bekannt; „Ignorieren, aber melden“ braucht ihre Entscheidung.
         Some(Stored::Settled(result)) => {
             let check = crate::heap(|| crate::robots_glue::check_robots(sh, url)).await;
@@ -850,7 +976,40 @@ pub(crate) async fn record_without_fetch<F: Fetch>(
         }
     };
     crate::worker::record_result(sh, item, url, &result, robots.as_ref()).await?;
-    Ok(true)
+    Ok(Some(true))
+}
+
+/// Ruft eine schon beantwortete URL erneut ab, nur um zu erfahren, ob ihr Host da ist.
+async fn repeat<F: Fetch>(sh: &Shared<F>, item: &QueueItem, url: &Url) {
+    let stopped = || sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE;
+    let _host = sh.host_pacer.acquire(url).await;
+    let delay = sh.gate.crawl_delay(&url.origin().ascii_serialization());
+    if stopped() {
+        return;
+    }
+    sh.host_pacer
+        .before_fetch(url, delay, &sh.cfg, &*sh.clock)
+        .await;
+    if stopped() {
+        return;
+    }
+    let start_delay = sh.fetcher.start_delay();
+    if !start_delay.is_zero() {
+        sh.host_pacer.sleep_unless_cancelled(start_delay).await;
+        if stopped() {
+            return;
+        }
+    }
+    let result = crate::worker::send(sh, item, url).await;
+    sh.host_pacer
+        .on_item_result(url, Some(item), &result, &sh.cfg, &*sh.clock);
+    let answered = unanswered(&result).is_none();
+    let now = sh.clock_mono();
+    let mut core = sh.lock_core();
+    core.judge_repeated(item.id.0, host_of(&item.url), answered, now);
+    let restarted = core.take_restarted();
+    drop(core);
+    restart(sh, restarted);
 }
 
 /// Unmittelbar vor dem Abruf: Pausiert der Host inzwischen, geht die URL zurück.
@@ -864,17 +1023,13 @@ pub(crate) fn withhold<F: Fetch>(sh: &Shared<F>, item: &QueueItem, result: &Fetc
     let quiet = core
         .host_pauses
         .as_ref()
-        .is_none_or(|p| p.watches.is_empty() && p.quiet.is_empty());
+        .is_none_or(|p| p.watches.is_empty() && p.quiet.is_empty() && p.resumed.is_empty());
     if quiet && unanswered(result).is_none() {
         return false;
     }
     let now = sh.clock_mono();
     let kept = core.judge(item, result, &sh.cfg, now);
-    let restarted = core
-        .host_pauses
-        .as_mut()
-        .map(|p| std::mem::take(&mut p.restarted))
-        .unwrap_or_default();
+    let restarted = core.take_restarted();
     drop(core);
     // Vor dem nächsten Abruf dieses Hosts, nicht erst in der Steuerschleife.
     restart(sh, restarted);
@@ -890,10 +1045,18 @@ fn restart<F: Fetch>(sh: &Shared<F>, hosts: Vec<String>) {
 // ---------------------------------------------------------------------------------------------------
 // Einhängestellen der Steuerschleife
 
-/// Externer Host, der in diesem Lauf nie geantwortet hat, während seit `since` ein anderer Host antwortete.
-fn dead_external<F: Fetch>(sh: &Shared<F>, url: &str, since: Duration) -> bool {
-    Url::parse(url).is_ok_and(|u| crate::robots_glue::foreign(sh, &u))
-        && sh.host_pacer.only_this_host_is_silent(host_of(url), since)
+impl<F: Fetch> Hosts for Shared<F> {
+    /// Externer Host, der in diesem Lauf nie geantwortet hat, während seit `since` ein anderer Host antwortete.
+    fn is_dead(&self, url: &str, since: Duration) -> bool {
+        Url::parse(url).is_ok_and(|u| crate::robots_glue::foreign(self, &u))
+            && self
+                .host_pacer
+                .only_this_host_is_silent(host_of(url), since)
+    }
+
+    fn last_answered(&self, host: &str) -> Option<QueueItem> {
+        self.host_pacer.last_answered(host)
+    }
 }
 
 /// Ein Durchlauf der Steuerschleife: Eingriffe des Nutzers, dann die fälligen Schritte.
@@ -925,12 +1088,8 @@ pub(crate) fn step<F: Fetch>(sh: &Shared<F>, threads: usize) -> Step {
         }
     }
     let free = threads.saturating_sub(core.active);
-    let step = core.host_step(now, free, &|url, since| dead_external(sh, url, since));
-    let restarted = core
-        .host_pauses
-        .as_mut()
-        .map(|p| std::mem::take(&mut p.restarted))
-        .unwrap_or_default();
+    let step = core.host_step(now, free, sh);
+    let restarted = core.take_restarted();
     drop(core);
     restart(sh, restarted);
     step
@@ -1000,6 +1159,16 @@ mod tests {
     use crate::frontier::{Pop, Purpose};
     use os_model::UrlId;
 
+    struct Unknown;
+    impl Hosts for Unknown {
+        fn is_dead(&self, _: &str, _: Duration) -> bool {
+            false
+        }
+        fn last_answered(&self, _: &str) -> Option<QueueItem> {
+            None
+        }
+    }
+
     fn item(id: i64, url: &str) -> QueueItem {
         QueueItem {
             attempt: 0,
@@ -1057,18 +1226,18 @@ mod tests {
         for hosts in [10, 900] {
             let mut core = core_with_dead_hosts(hosts, &cfg);
             let at = |s: u64, ms: u64| Duration::from_millis(s * 1_000 + ms);
-            let step = core.host_step(at(30, 0), 4, &|_, _| false);
+            let step = core.host_step(at(30, 0), 4, &Unknown);
             assert_eq!((step.examined, step.start.len()), (0, 0), "{hosts}");
             assert_eq!(step.due, Some(at(60, 1)), "der erste Host");
             // Genau die zwei fälligen Hosts, unabhängig von der Gesamtzahl.
-            let step = core.host_step(at(60, 2), 4, &|_, _| false);
+            let step = core.host_step(at(60, 2), 4, &Unknown);
             assert_eq!((step.examined, step.start.len()), (2, 2), "{hosts}");
             // Nach dem Speichern bleibt je Host nur der Zähler.
-            core.host_step(at(120, 0), usize::MAX, &|_, _| false);
+            core.host_step(at(120, 0), usize::MAX, &Unknown);
             let pauses = core.host_pauses.as_ref().unwrap();
             assert_eq!((pauses.watches.len(), pauses.held()), (0, 0));
             assert_eq!(pauses.quiet.len() as i64, hosts);
-            assert_eq!(core.host_step(at(200, 0), 4, &|_, _| false).examined, 0);
+            assert_eq!(core.host_step(at(200, 0), 4, &Unknown).examined, 0);
         }
     }
 
@@ -1086,13 +1255,13 @@ mod tests {
                 &cfg,
             );
         }
-        let step = core.host_step(Duration::from_secs(3), usize::MAX, &|_, _| false);
+        let step = core.host_step(Duration::from_secs(3), usize::MAX, &Unknown);
         let ids: Vec<i64> = step.start.iter().map(|i| i.id.0).collect();
         assert_eq!(ids, (1..=100).collect::<Vec<_>>(), "die ältesten");
         // Die übrigen warten auch über ihr Fenster hinaus auf den anderen Host.
-        let step = core.host_step(Duration::from_secs(61), usize::MAX, &|_, _| false);
+        let step = core.host_step(Duration::from_secs(61), usize::MAX, &Unknown);
         assert!(step.start.is_empty());
-        let step = core.host_step(Duration::from_secs(62), usize::MAX, &|_, _| false);
+        let step = core.host_step(Duration::from_secs(62), usize::MAX, &Unknown);
         assert!(step.start.is_empty());
         assert_eq!(core.paused_hosts(Duration::from_secs(62)).len(), 1);
         assert_eq!(core.waiting(), 1_005);
@@ -1119,7 +1288,7 @@ mod tests {
             if let FetchOutcome::NoResponse { reason, .. } = &mut tls.outcome {
                 *reason = NoResponseReason::TlsError;
             }
-            pacer.on_result(&url(s), &tls, &cfg, &clock);
+            pacer.on_item_result(&url(s), Some(&item(1, s)), &tls, &cfg, &clock);
         };
         result("http://tot.test/");
         assert!(!pacer.only_this_host_is_silent("tot.test", Duration::ZERO));
@@ -1142,9 +1311,7 @@ mod tests {
         for n in 0..5 {
             let ms = n as u64 * 100_000;
             fail(&mut core, n + 1, &format!("http://down.test/{n}"), ms, &cfg);
-            core.host_step(Duration::from_millis(ms + 90_000), usize::MAX, &|_, _| {
-                false
-            });
+            core.host_step(Duration::from_millis(ms + 90_000), usize::MAX, &Unknown);
         }
         let paused = core.paused_hosts(Duration::from_secs(500));
         assert_eq!(
@@ -1206,5 +1373,115 @@ mod tests {
             assert!(text.starts_with("Host down.site.test: "), "{text}");
             assert!(text.contains("61 s") && text.contains("12 URLs"), "{text}");
         }
+    }
+
+    /// `Hosts` eines Laufs, in dem `host.test` zuletzt `/da` beantwortet hat.
+    struct Answered;
+    impl Hosts for Answered {
+        fn is_dead(&self, _: &str, _: Duration) -> bool {
+            false
+        }
+        fn last_answered(&self, _: &str) -> Option<QueueItem> {
+            Some(item(99, "http://host.test/da"))
+        }
+    }
+
+    fn answer(core: &mut Core, id: i64, url: &str, s: u64, cfg: &CrawlConfig) {
+        let mut tls = refused(url);
+        if let FetchOutcome::NoResponse { reason, .. } = &mut tls.outcome {
+            *reason = NoResponseReason::TlsError;
+        }
+        assert!(!core.judge(&item(id, url), &tls, cfg, Duration::from_secs(s)));
+    }
+
+    /// Fünf gescheiterte URLs von `host`, die erste zu Sekunde `s`.
+    fn five_failures(core: &mut Core, host: &str, first: i64, s: u64, cfg: &CrawlConfig) {
+        for id in first..first + 5 {
+            fail(core, id, &format!("http://{host}/{id}"), s * 1_000, cfg);
+        }
+    }
+
+    // Einzelheit 11.
+    // spec: CRAWL-149
+    #[test]
+    fn a_suspected_host_is_untouched_by_the_end_of_another_pause() {
+        let cfg = CrawlConfig::default();
+        let mut core = core_with_dead_hosts(0, &cfg);
+        five_failures(&mut core, "pause.test", 1, 0, &cfg);
+        five_failures(&mut core, "verdacht.test", 11, 40, &cfg);
+        core.host_step(Duration::from_secs(60), usize::MAX, &Unknown);
+        assert_eq!(core.paused_hosts(Duration::from_secs(60)).len(), 1);
+        answer(&mut core, 1, "http://pause.test/1", 70, &cfg);
+        assert!(core.paused_hosts(Duration::from_secs(70)).is_empty());
+        let held = |core: &Core| {
+            core.host_pauses.as_ref().unwrap().watches["verdacht.test"]
+                .held
+                .len()
+        };
+        assert_eq!(held(&core), 5, "weder gespeichert noch neu eingereiht");
+        assert!(core
+            .host_pauses
+            .as_ref()
+            .unwrap()
+            .blocked
+            .contains("verdacht.test"));
+        // Antwortet er vor Ablauf des Fensters, gelten seine Fehlschläge.
+        answer(&mut core, 20, "http://verdacht.test/20", 80, &cfg);
+        let pauses = core.host_pauses.as_ref().unwrap();
+        let ids: Vec<_> = pauses.settled.iter().map(|(i, _)| i.id.0).collect();
+        assert_eq!(ids, [11, 12, 13, 14, 15]);
+        assert!(pauses.blocked.is_empty());
+    }
+
+    // spec: CRAWL-149
+    #[test]
+    fn probes_of_a_host_that_never_answered_take_turns() {
+        let cfg = CrawlConfig::default();
+        let mut core = core_with_dead_hosts(0, &cfg);
+        five_failures(&mut core, "host.test", 1, 0, &cfg);
+        core.host_step(Duration::from_secs(60), usize::MAX, &Unknown);
+        let mut asked = Vec::new();
+        for s in (0..8).map(|n| 100 + n * 700) {
+            let step = core.host_step(Duration::from_secs(s), usize::MAX, &Unknown);
+            let [probe] = &step.start[..] else {
+                panic!("ein Prüfabruf: {}", step.start.len());
+            };
+            asked.push(probe.id.0);
+            assert!(core.judge(probe, &refused(&probe.url), &cfg, Duration::from_secs(s)));
+            core.finish_worker(probe.priority == 0);
+            // Die Höchstdauer ist hier nicht das Thema.
+            core.host_pauses.as_mut().unwrap().settings.max_pause = None;
+        }
+        assert_eq!(asked, [1, 2, 3, 4, 5, 1, 2, 3]);
+    }
+
+    // spec: CRAWL-149
+    #[test]
+    fn a_repeated_answer_lets_every_dead_url_fail_once_more_without_a_new_pause() {
+        let cfg = CrawlConfig::default();
+        let mut core = core_with_dead_hosts(0, &cfg);
+        five_failures(&mut core, "host.test", 1, 0, &cfg);
+        core.host_step(Duration::from_secs(60), usize::MAX, &Answered);
+        let started = core.started;
+        let step = core.host_step(Duration::from_secs(90), usize::MAX, &Answered);
+        assert_eq!(step.start[0].id.0, 99);
+        assert_eq!(core.started, started, "zählt nicht zum URL-Limit");
+        assert!(matches!(
+            core.stored_failure(&step.start[0]),
+            Some(Stored::Repeat)
+        ));
+        core.judge_repeated(99, "host.test", true, Duration::from_secs(91));
+        core.finish_probe(99);
+        assert_eq!(core.frontier.ready_len(), 5);
+        for id in 1..=5 {
+            let url = format!("http://host.test/{id}");
+            let now = Duration::from_secs(91 + id as u64);
+            assert!(
+                !core.judge(&item(id, &url), &refused(&url), &cfg, now),
+                "gespeichert"
+            );
+        }
+        let pauses = core.host_pauses.as_ref().unwrap();
+        assert!(pauses.watches.is_empty() && pauses.quiet.is_empty() && pauses.resumed.is_empty());
     }
 }

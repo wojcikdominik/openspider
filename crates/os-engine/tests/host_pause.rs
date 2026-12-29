@@ -89,7 +89,8 @@ impl Net {
     fn begin(&self, req: &FetchRequest) -> Option<Mode> {
         let host = req.url.host_str().unwrap().to_string();
         let mut state = self.state.lock().unwrap();
-        let mut mode = None;
+        // Einzelne tote Adressen eines sonst gesunden Hosts.
+        let mut mode = req.url.path().starts_with("/tot-").then_some(Mode::Refuse);
         if let Some(o) = self.outage.as_ref().filter(|o| o.hosts.contains(&&*host)) {
             if state.answers >= o.after {
                 let began = *state.began.get_or_insert_with(Instant::now);
@@ -818,4 +819,61 @@ async fn an_answered_external_and_a_never_reached_internal_host_are_paused() {
         let (_, _, file, _dir) = run.finish().await;
         assert_eq!(codes(&file), ["host_paused"], "{host}");
     }
+}
+
+/// Adressen `/tot-*` ohne Antwort in der Datei.
+fn dead_rows(file: &Path) -> i64 {
+    count(
+        file,
+        "SELECT COUNT(*) FROM urls WHERE state = 'done' AND status_code = 0 AND url LIKE 'http://site.test/tot-%'",
+    )
+}
+
+fn without_retries() -> CrawlConfig {
+    let mut cfg = config();
+    cfg.http.retries_network = 0;
+    cfg
+}
+
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn five_dead_urls_at_the_end_of_a_healthy_host_cost_one_probe() {
+    let run = launch_at(without_retries(), None, "/tote-am-ende.html").await;
+    let (net, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+    assert_eq!(codes(&file), ["host_paused", "host_resumed"]);
+    assert_eq!(dead_rows(&file), 5);
+    let requests = net.requests(HOST);
+    let of = |path: &str| requests.iter().filter(|r| r.0.ends_with(path)).count();
+    assert_eq!(of("/tote-am-ende.html"), 2, "einmal zum Prüfen");
+    for n in 1..=5 {
+        assert_eq!(of(&format!("/tot-{n:02}")), 2, "genau ein weiterer Versuch");
+    }
+    assert_eq!(requests.len(), 12);
+    // 5 s Startseite, 60 s Erkennung, 30 s bis zum Prüfabruf (5 s), dann je 1 s Abstand.
+    let last = requests[11].1;
+    assert!(last < Duration::from_secs(115), "{last:?}");
+    // Der Prüfabruf hinterlässt keine zweite Zeile und zählt nicht.
+    assert_eq!(result(&file).len(), 6);
+    assert_eq!(count(&file, "SELECT COUNT(*) FROM queue"), 0);
+}
+
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn a_probe_finds_the_living_urls_behind_dead_ones() {
+    let run = launch_at(without_retries(), None, "/tote-vorn.html").await;
+    let p = run.paused().await;
+    assert_eq!(p.paused_hosts[0].host, HOST);
+    let at = run.net.now();
+    let (net, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+    assert!(!codes(&file).contains(&"host_abandoned".to_string()));
+    assert_eq!(dead_rows(&file), 14);
+    let living = "SELECT COUNT(*) FROM urls WHERE status_code = 200 AND url LIKE '%/seite-%'";
+    assert_eq!(count(&file, living), 5);
+    let requests = net.requests(HOST);
+    let of = |path: &str| requests.iter().filter(|r| r.0.contains(path)).count();
+    assert_eq!(of("/seite-"), 5, "jede lebende URL genau einmal");
+    let found = requests.iter().find(|r| r.0.contains("/seite-")).unwrap().1;
+    assert!(found - at < Duration::from_secs(100), "{found:?}");
 }
