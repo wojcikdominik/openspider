@@ -723,3 +723,97 @@ async fn a_slowly_failing_host_is_paused_although_its_first_failures_are_stored(
     assert!((1..5).contains(&stored), "{stored} gespeichert");
     assert_eq!(codes(&file), ["host_paused"]);
 }
+
+/// Erster und letzter Abruf eines Hosts.
+fn span(net: &Net, host: &str) -> (Duration, Duration) {
+    let times = net.since(host, Duration::ZERO);
+    (times[0], times[times.len() - 1])
+}
+
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn a_dead_external_host_is_given_up_at_detection() {
+    // Ein Versuch, der bei der Erkennung läuft, endet noch: abgelehnt sofort, hängend nach 20 s.
+    for (mode, at_most) in [(Mode::Refuse, 75), (Mode::Hang, 95)] {
+        let outage = Outage {
+            hosts: &["tot-1.test"],
+            after: 0,
+            lasts: None,
+            mode,
+        };
+        let run = launch_at(config_ignoring_robots(), Some(outage), "/fremd.html").await;
+        run.until("alle URLs fertig", |p| p.crawled > 10 && p.queued == 0)
+            .await;
+        // Vor dem Abschluss gemessen: Auf den echten Writer-Thread wartet die simulierte Uhr nicht.
+        let done = run.net.now();
+        let (net, summary, file, _dir) = run.finish().await;
+        let (first, last) = span(&net, "tot-1.test");
+        // Zehn Seiten zu 5 s: `site.test` ist fertig, bevor der tote Host erkannt ist; der Crawl endet mit der Erkennung.
+        assert!(last - first < Duration::from_secs(61), "{first:?} {last:?}");
+        assert!(done - first < Duration::from_secs(at_most), "{done:?}");
+        assert_eq!(summary.state, CrawlState::Completed);
+        assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+        assert_eq!(codes(&file), ["host_abandoned"]);
+        let message = &events(&file)[0].1;
+        assert!(
+            message.starts_with("Host tot-1.test: antwortet seit 6"),
+            "{message}"
+        );
+        assert_eq!(singles(&file), [0; 8]);
+        // Nur interne Hosts zählen als aufgegeben (CRAWL-154).
+        assert_eq!(meta(&file, "hosts_given_up"), "0");
+        assert_eq!(count(&file, "SELECT COUNT(*) FROM queue"), 0);
+    }
+}
+
+// Der fremde Host war nie erreichbar, aber seit seinem ersten Fehlschlag antwortet auch sonst niemand.
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn an_outage_of_every_host_pauses_a_never_reached_external_host() {
+    let outage = Outage {
+        hosts: &[HOST, "tot-1.test"],
+        after: 1,
+        lasts: Some(Duration::from_secs(200)),
+        mode: Mode::Refuse,
+    };
+    let mut cfg = config_ignoring_robots();
+    cfg.speed.unresponsive.min_failures = 1;
+    let run = launch_at(cfg, Some(outage), "/fremd.html").await;
+    let p = run.until("Crawl-Pause", |p| p.waiting_for_hosts).await;
+    let hosts: Vec<_> = p.paused_hosts.iter().map(|h| h.host.as_str()).collect();
+    assert_eq!(hosts, [HOST, "tot-1.test"]);
+    let (_, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.state, CrawlState::Completed);
+    let codes = codes(&file);
+    assert!(!codes.contains(&"host_abandoned".to_string()), "{codes:?}");
+    assert_eq!(singles(&file), [404; 8], "neu versucht und beantwortet");
+}
+
+// Ein externer Host mit früherer Antwort und ein interner ohne jede Antwort pausieren.
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn an_answered_external_and_a_never_reached_internal_host_are_paused() {
+    let external = |after| Outage {
+        hosts: &["tot-1.test"],
+        after,
+        ..Outage::of_down(None)
+    };
+    let internal = Outage {
+        after: 0,
+        ..Outage::of_down(None)
+    };
+    let mut few = config_ignoring_robots();
+    few.speed.unresponsive.min_failures = 1;
+    for (cfg, outage, start) in [
+        (config_ignoring_robots(), external(1), "/fremd.html"),
+        (few, internal, "/"),
+    ] {
+        let host = outage.hosts[0];
+        let run = launch_at(cfg, Some(outage), start).await;
+        let p = run.paused().await;
+        assert_eq!(p.paused_hosts[0].host, host);
+        run.handle.stop();
+        let (_, _, file, _dir) = run.finish().await;
+        assert_eq!(codes(&file), ["host_paused"], "{host}");
+    }
+}

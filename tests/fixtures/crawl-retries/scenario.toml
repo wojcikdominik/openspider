@@ -1,7 +1,7 @@
 # CRAWL-097, CRAWL-149: Zwei Hosts. `site.test` ist eine Kette aus 30 Seiten; `down.site.test` verlinkt 20 Seiten, von
 # denen 10 je eine tiefere haben. Den Ausfall von `down.site.test` (annehmen, ablehnen, hängen lassen) steuert der Test
 # über seinen Abrufer in simulierter Zeit (`crates/os-engine/tests/host_pause.rs`).
-# `/tot.html` verlinkt zusätzlich je eine Adresse auf vier fremden Hosts.
+# `/tot.html` verlinkt zusätzlich je eine Adresse auf vier fremden Hosts, `/fremd.html` acht Adressen eines einzigen.
 [[route]]
 host = "down.site.test"
 path = "/fehlt.html"

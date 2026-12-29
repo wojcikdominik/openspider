@@ -27,6 +27,8 @@ struct State {
     timer_anchor: Option<(Duration, tokio::time::Instant)>,
     /// Neustart nach einer Host-Pause (CRAWL-149): ein Abruf zur Zeit, bis der Mindestabstand wieder entfällt.
     restarting: bool,
+    /// Letzte Antwort auf den Abruf einer URL des Crawls (CRAWL-149); die robots.txt zählt nicht.
+    answered_at: Option<Duration>,
 }
 impl Default for State {
     fn default() -> Self {
@@ -47,6 +49,7 @@ impl Default for State {
             delay_cap_reported: false,
             timer_anchor: None,
             restarting: false,
+            answered_at: None,
         }
     }
 }
@@ -203,6 +206,23 @@ impl HostPacer {
             s.fast = 0;
         }
     }
+    /// CRAWL-149: Hat `host` in diesem Lauf nie geantwortet, ein anderer Host aber nach `since`? Geht alle Hosts durch und
+    /// wird nur gefragt, wenn ein nicht antwortender Host erkannt ist; die Merker liegen im ohnehin geführten Zustand.
+    pub(crate) fn only_this_host_is_silent(&self, host: &str, since: Duration) -> bool {
+        let hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        let mut others_answer = false;
+        for (key, pace) in hosts.iter() {
+            let s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
+            if pace.name == host || key == host {
+                if s.answered_at.is_some() {
+                    return false;
+                }
+            } else {
+                others_answer |= s.answered_at.is_some_and(|at| at > since);
+            }
+        }
+        others_answer
+    }
     pub fn new(cap: Option<u32>) -> Self {
         Self {
             notices: Arc::default(),
@@ -344,6 +364,9 @@ impl HostPacer {
         let host = self.host(url);
         let mut s = host.state.lock().unwrap_or_else(|p| p.into_inner());
         let now = s.now(clock);
+        if crate::host_pause::unanswered(result).is_none() {
+            s.answered_at = Some(now);
+        }
         let (status, elapsed, timeout, retry) = match &result.outcome {
             FetchOutcome::Response(r) => (
                 r.status,
