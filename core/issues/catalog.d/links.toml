@@ -87,3 +87,14 @@ type_rule = "T-W2"
 priority_rule = "P-H2"
 needs_crawl_analysis = false
 doc_key = "links-pages-with-uncrawlable-internal-outlinks"
+
+[[issue]]
+id = "links-pages-with-empty-anchor-tags"
+tab = "Links"
+filter = "Pages With Empty Anchor Tags"
+type = "Opportunity"
+priority = "Low"
+type_rule = "T-O2"
+priority_rule = "P-L1"
+needs_crawl_analysis = false
+doc_key = "links-pages-with-empty-anchor-tags"

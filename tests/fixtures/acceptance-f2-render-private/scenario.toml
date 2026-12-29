@@ -1,0 +1,32 @@
+# Unabhängige Abnahmetests F2 (CRAWL-078, Nachtrag 14.12.2026): Seiten auf Loopback-Hostnamen.
+# Alle Hosts (alpha.test, beta.test, intra.test, public.test) zeigen im Test auf 127.0.0.1.
+
+# Start-URL: Weiterleitung mit Cookie. Nur die Engine sieht diese Antwort; der Browser rendert erst das Ziel.
+# Trägt eine Browser-Anfrage das Cookie, stammt es aus der Cookie-Verwaltung der Engine.
+[[route]]
+path = "/start"
+status = 302
+location = "/page.html"
+set_cookie = "f2_cookie=from-engine; Path=/"
+
+# fetch()-Ziele: Antworten lesbar auch für andere Ursprünge (anderer Port, anderer Hostname).
+[[route]]
+path = "/dyn/fetch-same.txt"
+content_type = "text/plain; charset=utf-8"
+[route.headers]
+Access-Control-Allow-Origin = "*"
+Access-Control-Allow-Headers = "*"
+
+[[route]]
+path = "/dyn/fetch-port.txt"
+content_type = "text/plain; charset=utf-8"
+[route.headers]
+Access-Control-Allow-Origin = "*"
+Access-Control-Allow-Headers = "*"
+
+[[route]]
+path = "/dyn/fetch-host.txt"
+content_type = "text/plain; charset=utf-8"
+[route.headers]
+Access-Control-Allow-Origin = "*"
+Access-Control-Allow-Headers = "*"

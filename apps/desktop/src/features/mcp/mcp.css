@@ -25,6 +25,10 @@
 /* N04: keep catalogue headings and tool identifiers readable while scrolling. */
 .os-mcp-tools-table th { white-space: nowrap; overflow-wrap: normal; }
 .os-mcp-tools-table td:nth-child(2) code { white-space: nowrap; }
+/* Columns follow their headings (any language and font); the description takes the rest and the table fits the dialog. */
+.os-mcp-tools-table { table-layout: auto; min-width: 0; }
+.os-mcp-tools-table th:nth-child(-n + 3) { width: var(--os-line); }
+.os-mcp-tools-table th:nth-child(4) { width: auto; }
 
 /* B3-MCP (AGENT-043): one-click connection dialog. */
 .os-mcp-connect-grant { display:flex; flex-direction:column; gap:var(--os-size-4); }

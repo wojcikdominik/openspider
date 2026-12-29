@@ -8,7 +8,9 @@
 // os-testsite (als Image-Benutzer 10001), Vergleich mit dem vorherigen Crawl samt Report „Crawl Changes“ (mit
 // `--user` des Aufrufers und gemountetem /config), JavaScript-Rendering mit dem Chromium des Images, Fehler statt Hänger
 // bei fehlendem Geheimnis, MCP über STDIO (`initialize` → `tools/list`, Standard nur lesend, `--allow read,crawl`,
-// `list_crawls` liest das Volume) und die Lizenzhinweise im Image.
+// `list_crawls` liest das Volume), die Lizenzhinweise im Image und die Vorgabe des Zielschutzes (OUT-275): Ohne Angabe
+// endet ein Crawl auf Loopback als „Blocked (private target)“ ohne Request; die übrigen Smoke-Crawls gegen os-testsite
+// auf Loopback setzen deshalb `OPENSPIDER_PRIVATE_TARGETS=allow` ausdrücklich.
 // Alle Prüfungen laufen durch; am Ende eine Tabelle (stdout, $GITHUB_STEP_SUMMARY, --report) und Exit 1 bei Fehlern.
 // Der Crawl braucht `docker run --network host` (os-testsite lauscht auf 127.0.0.1), also Linux bzw. Docker mit Host-Netz.
 // Nur Node-Standardbibliothek.
@@ -22,6 +24,11 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 export const IMAGE_USER = '10001:10001';
+/** OUT-275 (Nachtrag OUT-274): Das Image setzt den Zielschutz als Vorgabe; Crawls gegen os-testsite auf Loopback schalten
+ *  ihn ausdrücklich ab. Nur die Umgebungsvariable hebt die Vorgabe auf, der Schalter `--private-targets allow` nicht. */
+export const ALLOW_PRIVATE_TARGETS = ['-e', 'OPENSPIDER_PRIVATE_TARGETS=allow'];
+/** Status einer vom Zielschutz abgelehnten URL (OUT-275, AGENT-020). */
+export const BLOCKED_PRIVATE_TARGET = 'Blocked (private target)';
 const MINUTE = 60_000;
 
 // ---- reine Hilfsfunktionen (Vertragstest packaging/docker/docker.test.mjs) ------------------------------------------
@@ -113,6 +120,31 @@ export function mcpRequests(extra = []) {
   ];
 }
 
+/** Request-Zähler von os-testsite (`--log-requests`, Antwort von `/__testsite/requests`): Gesamtzahl. */
+export function requestTotal(json) {
+  const total = JSON.parse(json)?.total;
+  if (!Number.isInteger(total)) throw new Error(`Request-Zähler ohne Gesamtzahl: ${json}`);
+  return total;
+}
+
+/**
+ * Vorgabe des Zielschutzes im Image (OUT-275): Der Export `Internal:All` eines Crawls von `start` hat genau die Start-URL
+ * mit Statuscode 0 und „Blocked (private target)“, und der Fixture-Server zählt 0 Requests. Liefert die gefundenen
+ * Abweichungen (leer = erfüllt).
+ */
+export function blockedByDefault(rows, start, requests) {
+  const problems = [];
+  const addresses = column(rows, 'Address');
+  if (addresses.length !== 1 || addresses[0] !== start) problems.push(`URLs im Export: ${addresses.join(', ') || 'keine'} statt nur ${start}`);
+  else {
+    const code = cell(rows, start, 'Status Code');
+    const status = cell(rows, start, 'Status');
+    if (code !== '0' || status !== BLOCKED_PRIVATE_TARGET) problems.push(`Start-URL: ${code} ${status} statt 0 ${BLOCKED_PRIVATE_TARGET}`);
+  }
+  if (requests !== 0) problems.push(`Fixture-Server zählt ${requests} Requests statt 0`);
+  return problems;
+}
+
 /** Markdown-Tabelle der Ergebnisse. */
 export function summaryTable(results, title) {
   const escape = s => String(s).replace(/\|/g, '\\|').replace(/\n/g, ' ');
@@ -137,8 +169,8 @@ function expectExit(result, code, what) {
   if (result.code !== code) throw new Error(`${what}: Exit ${result.code} statt ${code}\n${tail(result.stdout)}\n${tail(result.stderr)}`);
 }
 
-async function startTestsite(binary, scenario) {
-  const child = spawn(binary, [scenario], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+async function startTestsite(binary, scenario, extra = []) {
+  const child = spawn(binary, [scenario, ...extra], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
   const exited = new Promise(r => child.on('exit', r));
   let output = '';
   const port = await new Promise((resolvePort, reject) => {
@@ -245,7 +277,7 @@ async function main() {
     if (JSON.stringify(config.Cmd) !== JSON.stringify(['--help'])) problems.push(`Cmd ${JSON.stringify(config.Cmd)}`);
     if (config.WorkingDir !== '/data') problems.push(`WorkingDir ${config.WorkingDir}`);
     if (!Object.hasOwn(config.Volumes ?? {}, '/config')) problems.push('Volume /config fehlt');
-    for (const env of ['OPENSPIDER_HOME=/config', 'OPENSPIDER_CHROMIUM=/usr/local/bin/openspider-chromium', 'OPENSPIDER_SECRET_STORE=memory']) {
+    for (const env of ['OPENSPIDER_HOME=/config', 'OPENSPIDER_CHROMIUM=/usr/local/bin/openspider-chromium', 'OPENSPIDER_SECRET_STORE=memory', 'OPENSPIDER_PRIVATE_TARGETS=block']) {
       if (!config.Env.includes(env)) problems.push(`Env ${env} fehlt`);
     }
     if (problems.length) throw new Error(problems.join('; '));
@@ -295,7 +327,7 @@ async function main() {
     const site = await startTestsite(testsite, 'out-basic-site');
     try {
       const out = openDir('basic');
-      const result = run('docker', ['run', '--rm', '--network', 'host', '-v', `${out}:/data`, image,
+      const result = run('docker', ['run', '--rm', ...ALLOW_PRIVATE_TARGETS, '--network', 'host', '-v', `${out}:/data`, image,
         '--headless', '--crawl', 'http://site.test/', '--resolve', `*.test=127.0.0.1:${site.port}`,
         '--export-tabs', 'Internal:All', '--save-report', 'Crawl Overview', '--save-crawl', '--output-folder', '/data'], { timeout: 10 * MINUTE });
       expectExit(result, 0, 'Crawl');
@@ -317,7 +349,7 @@ async function main() {
       const site = await startTestsite(testsite, scenario);
       try {
         const out = ownDir(folder);
-        const result = run('docker', ['run', '--rm', ...asCaller(), '--network', 'host', '-v', `${out}:/data`, '-v', `${config}:/config`, image,
+        const result = run('docker', ['run', '--rm', ...ALLOW_PRIVATE_TARGETS, ...asCaller(), '--network', 'host', '-v', `${out}:/data`, '-v', `${config}:/config`, image,
           '--crawl', 'http://www.site.test/', '--resolve', `*.test=127.0.0.1:${site.port}`, '--set', 'robots.retries=0',
           '--project-name', 'docker-smoke', '--compare-with-previous', '--save-report', 'Crawl Changes', '--output-folder', '/data'], { timeout: 10 * MINUTE });
         expectExit(result, 0, `Crawl ${scenario}`);
@@ -338,7 +370,7 @@ async function main() {
     const site = await startTestsite(testsite, 'crawl-m2-render');
     try {
       const out = openDir('render');
-      const result = run('docker', ['run', '--rm', '--network', 'host', '-v', `${out}:/data`, image,
+      const result = run('docker', ['run', '--rm', ...ALLOW_PRIVATE_TARGETS, '--network', 'host', '-v', `${out}:/data`, image,
         '--crawl', 'http://site.test/', '--resolve', `*.test=127.0.0.1:${site.port}`, '--set', 'robots.retries=0',
         '--set', 'rendering.mode=javascript', '--set', 'limits.max_depth=1', '--max-urls', '20',
         '--export-tabs', 'Internal:All', '--output-folder', '/data'], { timeout: 10 * MINUTE });
@@ -357,11 +389,41 @@ async function main() {
     const out = ownDir('secret');
     writeFileSync(join(out, 'secret.osconfig'), 'schema_version = 1\n\n[[auth.basic]]\nprefix = "http://127.0.0.1:1/"\nusername = "tester"\nsecret_ref = "docker-smoke-missing"\n');
     const started = Date.now();
-    const result = run('docker', ['run', '--rm', ...asCaller(), '-v', `${out}:/data`, '-v', `${config}:/config`, image,
+    const result = run('docker', ['run', '--rm', ...ALLOW_PRIVATE_TARGETS, ...asCaller(), '-v', `${out}:/data`, '-v', `${config}:/config`, image,
       '--crawl', 'http://127.0.0.1:1/', '--config', '/data/secret.osconfig'], { timeout: MINUTE });
     if (result.code === 0) throw new Error('Exit 0 trotz fehlendem Geheimnis');
     if (!(result.stderr.includes('nicht verfügbar') && result.stderr.includes('docker-smoke-missing'))) throw new Error(tail(result.stderr));
     return `Exit ${result.code} nach ${Math.round((Date.now() - started) / 1000)} s`;
+  });
+
+  // OUT-275 / OUT-274 (Nachtrag 14.12.2026): Vorgabe des Images ohne weitere Angabe, Abschalten über die Variable, der
+  // Schalter `--private-targets allow` allein hebt die Vorgabe nicht auf (Hinweis nennt die Variable).
+  await check('Zielschutz: Vorgabe block, Abschalten nur mit OPENSPIDER_PRIVATE_TARGETS=allow', async () => {
+    const site = await startTestsite(testsite, 'out-basic-site', ['--log-requests']);
+    try {
+      const start = `http://127.0.0.1:${site.port}/`;
+      const requests = async () => requestTotal(await (await fetch(`${start}__testsite/requests`)).text());
+      const crawl = (folder, extra, args = []) => {
+        const out = openDir(folder);
+        const result = run('docker', ['run', '--rm', ...extra, '--network', 'host', '-v', `${out}:/data`, image,
+          '--crawl', start, ...args, '--set', 'robots.retries=0', '--export-tabs', 'Internal:All', '--output-folder', '/data'], { timeout: 10 * MINUTE });
+        expectExit(result, 0, `Crawl ${folder}`);
+        return { result, rows: parseCsv(readFileSync(join(out, 'internal_all.csv'), 'utf8')) };
+      };
+      const plain = crawl('protect-default', []);
+      const problems = blockedByDefault(plain.rows, start, await requests());
+      if (problems.length) throw new Error(`ohne Angabe: ${problems.join('; ')}`);
+      const flag = crawl('protect-flag', [], ['--private-targets', 'allow']);
+      const flagProblems = blockedByDefault(flag.rows, start, await requests());
+      if (flagProblems.length) throw new Error(`mit --private-targets allow: ${flagProblems.join('; ')}`);
+      if (!flag.result.stderr.includes('OPENSPIDER_PRIVATE_TARGETS=allow')) throw new Error(`Hinweis ohne die Variable: ${tail(flag.result.stderr)}`);
+      const allowed = crawl('protect-allow', ALLOW_PRIVATE_TARGETS);
+      if (cell(allowed.rows, start, 'Status Code') !== '200') throw new Error(`mit ${ALLOW_PRIVATE_TARGETS[1]}: Start-URL ${cell(allowed.rows, start, 'Status Code')}`);
+      if (await requests() === 0) throw new Error(`mit ${ALLOW_PRIVATE_TARGETS[1]}: keine Requests`);
+      return `ohne Angabe und mit --private-targets allow: ${BLOCKED_PRIVATE_TARGET}, 0 Requests; mit der Variable ${allowed.rows.length - 1} URLs`;
+    } finally {
+      await site.stop();
+    }
   });
 
   const mcpBase = ['run', '-i', '--rm', ...(uid ? ['--user', uid] : []), '-v', `${config}:/config`, image, 'mcp'];

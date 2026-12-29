@@ -1,0 +1,3 @@
+<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" href="data:,"><title>late-task</title><body><h1>Eine lange Aufgabe 2 s nach load, ohne DOM-Änderung</h1><script>
+addEventListener('load', () => setTimeout(() => { const end = performance.now() + 300; while (performance.now() < end); }, 2000));
+</script></body>

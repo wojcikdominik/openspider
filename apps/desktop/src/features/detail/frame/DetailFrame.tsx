@@ -66,7 +66,7 @@ function RegularDetailFrame(props: DetailFrameProps) {
   const aiOn = useAiPreview();
   const [active, setActive] = useState<DetailTabId>("urlDetails"); const [error, setError] = useState<unknown>();
   const [showCrawlPath, setShowCrawlPath] = useState(false);
-  const [features, setFeatures] = useState({ rendering: false, htmlStored: false, storeUncrawlable: false, positions: DEFAULT_POSITIONS });
+  const [features, setFeatures] = useState({ rendering: false, htmlStored: false, storeUncrawlable: false, positionRules: false, positions: DEFAULT_POSITIONS });
   const [preferences, savePreferences, loaded] = useDetailPreferences(setError);
   const preferencesRef = useRef(preferences); preferencesRef.current = preferences;
   const savePreferencesRef = useRef(savePreferences); savePreferencesRef.current = savePreferences;
@@ -89,8 +89,9 @@ function RegularDetailFrame(props: DetailFrameProps) {
   useEffect(() => {
     const controller = new AbortController();
     void config.get(controller.signal).then(dto => {
-      const cfg = dto.config as { rendering?: { mode?: string }; extraction?: { store_html?: boolean }; spider?: { store_uncrawlable_links?: boolean }; link_positions?: { rules?: { position: string }[] } };
+      const cfg = dto.config as { rendering?: { mode?: string }; extraction?: { store_html?: boolean }; spider?: { store_uncrawlable_links?: boolean }; link_positions?: { rules?: { position: string }[]; exclude?: unknown[] } };
       if (!controller.signal.aborted) setFeatures({ rendering: cfg.rendering?.mode === "javascript", htmlStored: cfg.extraction?.store_html === true, storeUncrawlable: cfg.spider?.store_uncrawlable_links === true,
+        positionRules: (cfg.link_positions?.exclude?.length ?? 0) > 0,
         positions: [...new Set([...DEFAULT_POSITIONS, ...(cfg.link_positions?.rules ?? []).map(p => p.position)])] });
     }).catch(() => undefined);
     return () => controller.abort();
@@ -122,10 +123,10 @@ function RegularDetailFrame(props: DetailFrameProps) {
   const Panel = panels[tab];
   const effectiveSelection = useMemo(() => ({ ...selection, crawlId: selection.crawlId ?? crawlId }), [selection, crawlId]);
   const rendering = props.rendering ?? features.rendering; const htmlStored = props.htmlStored ?? features.htmlStored;
-  const storeUncrawlable = props.storeUncrawlable ?? features.storeUncrawlable; const positions = props.positions ?? features.positions;
+  const storeUncrawlable = props.storeUncrawlable ?? features.storeUncrawlable; const positions = props.positions ?? features.positions; const positionRules = features.positionRules;
   const listMode = props.listMode ?? crawlMode === "list";
-  const panelProps: DetailPanelProps = useMemo(() => ({ selection: effectiveSelection, actions, rendering, htmlStored, storeUncrawlable, positions, listMode }),
-    [effectiveSelection, actions, rendering, htmlStored, storeUncrawlable, positions, listMode]);
+  const panelProps: DetailPanelProps = useMemo(() => ({ selection: effectiveSelection, actions, rendering, htmlStored, storeUncrawlable, positions, positionRules, listMode }),
+    [effectiveSelection, actions, rendering, htmlStored, storeUncrawlable, positions, positionRules, listMode]);
   const [configure, setConfigure] = useState(false);
   // M4-D02a (AI-039): KI-Abschnitte nur mit Schalter „KI (Vorschau)“ (E-2 b).
   const order: DetailTabId[] = aiOn ? [...preferences.order, ...AI_DETAIL_TABS.filter(id => !preferences.order.includes(id))] : preferences.order;

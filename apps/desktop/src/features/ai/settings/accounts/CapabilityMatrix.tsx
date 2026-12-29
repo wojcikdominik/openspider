@@ -4,6 +4,7 @@
 import "../ai.css";
 import "./accounts.css";
 import { useT } from "../../../../i18n";
+import { CLOUD_MARK } from "../api";
 import type { CapabilitiesView, ModelView } from "./api";
 import { PROVIDER_NAME } from "./status";
 
@@ -37,13 +38,13 @@ export function CapabilityMatrix({ models }: { models: ModelView[] }) {
           {models.map((m) => (
             <tr key={`${m.provider}|${m.model}|${m.endpoint}`} data-model={`${m.provider}|${m.model}|${m.endpoint}`}>
               <td>{PROVIDER_NAME[m.provider] ?? m.provider}</td>
-              <th scope="row">{m.model} <span className="os-ai-acc-group">{m.endpoint}</span></th>
+              <th scope="row">{m.model} <span className="os-ai-acc-group">{m.endpoint}</span>{m.cloud && <span className="os-ai-acc-group" data-ai-cloud> {CLOUD_MARK}</span>}</th>
               {CAPABILITY_COLUMNS.map(([c, k]) => (
                 <td key={c} data-col={c}>
-                  {m.capabilitiesKnown ? (m.capabilities[k] ? t("ai-acc-yes") : t("ai-acc-no")) : t("ai-acc-unknown")}
+                  {k === "structuredOutput" && m.structuredMode && m.structuredMode !== "schema" ? t("ai-ep-checked-json") : m.capabilitiesKnown ? (m.capabilities[k] ? t("ai-acc-yes") : t("ai-acc-no")) : t("ai-acc-unknown")}
                 </td>
               ))}
-              <td data-col="Source">{m.capabilitySource === "live" ? t("ai-acc-source-live") : t("ai-acc-source-catalog")}</td>
+              <td data-col="Source">{t(m.capabilitySource === "live" ? "ai-acc-source-live" : m.capabilitySource === "custom" ? "ai-ep-source" : "ai-acc-source-catalog")}</td>
             </tr>
           ))}
         </tbody>

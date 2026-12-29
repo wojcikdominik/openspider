@@ -60,6 +60,9 @@ async fn results_arrive_during_the_crawl() {
     let home = tempfile::tempdir().unwrap();
     let app = app_for(&mock, home.path(), true).await;
     let mut cfg = CrawlConfig::default();
+    // Der Crawl der 25 Seiten dauert ungebremst rund 0,15 s, kaum länger als der Start des KI-Laufs. Mit 20 URLs/s läuft
+    // er deutlich länger; eine erst am Ende gesendete Warteschlange fiele weiterhin auf.
+    cfg.speed.max_urls_per_sec = Some(20.0);
     with_questions(&mut cfg, &[page_type()]);
     let fx = crawl_fixture_with("ai/site", "http://ai.test/", cfg, deps(&app)).await;
     let path = fx.dir.path().join("crawl.ospider");

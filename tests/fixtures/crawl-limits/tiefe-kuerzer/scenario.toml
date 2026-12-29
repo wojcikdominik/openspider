@@ -1,0 +1,31 @@
+# Szenario crawl-limits/tiefe-kuerzer (CRAWL-005, CRAWL-067, CRAWL-154): /ziel ist über / → /a → /b → /ziel
+# (Tiefe 3) und über / → /langsam → /ziel (Tiefe 2) verlinkt. /langsam antwortet erst nach 3 s; mit „Max. Crawl-Tiefe“
+# 2 und zwei Threads wird /ziel zuerst über /b gefunden und an der Tiefe abgewiesen, später über /langsam doch
+# abgerufen.
+
+[[route]]
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Start</title></head><body><h1>Start</h1><a href=\"/a\">/a</a><a href=\"/langsam\">/langsam</a></body></html>"
+
+[[route]]
+path = "/a"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>A</title></head><body><h1>A</h1><a href=\"/b\">/b</a></body></html>"
+
+[[route]]
+path = "/b"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>B</title></head><body><h1>B</h1><a href=\"/ziel\">/ziel</a></body></html>"
+
+[[route]]
+path = "/langsam"
+delay_ms = 3000
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Langsam</title></head><body><h1>Langsam</h1><a href=\"/ziel\">/ziel</a></body></html>"
+
+[[route]]
+path = "/ziel"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Ziel</title></head><body><h1>Ziel</h1></body></html>"
+

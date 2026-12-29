@@ -117,3 +117,57 @@ async fn clearing_an_opened_crawl_releases_every_handle_on_its_file() {
     assert_no_open_fds(&file, "clear after reopening").await;
     assert_deletable(&file).await;
 }
+
+// The table is still being built when the crawl is cleared. The late view must not come back: its data keeps a
+// connection to the crawl file, which on Windows could then not be deleted.
+// spec: UI-003
+// spec: OUT-228
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_view_still_opening_while_the_crawl_is_cleared_keeps_no_handle() {
+    let site = os_testsite::TestSite::start_dir(fixture(), 0)
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path());
+    cfg().save_default(&app.config().paths.settings).unwrap();
+    call(
+        &app,
+        "crawl.start",
+        serde_json::to_value(request(site.url("/"))).unwrap(),
+    )
+    .await;
+    completed(&app).await;
+    let session = app.sessions().current(&window()).unwrap();
+
+    // The build waits for its read connection until the guard is released, i.e. until after the crawl was cleared.
+    let readers = app.read_pool().exclusive(&session.key).await;
+    let opening = {
+        let app = app.clone();
+        tokio::spawn(async move {
+            call(
+                &app,
+                "view.open",
+                json!({"spec":{"kind":"tab","tab":"Internal","filter":"All","search":null,"sort":[]},"columns":["Address"]}),
+            )
+            .await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!opening.is_finished(), "the view must still be opening");
+    os_app::session::close(&app, &window(), true);
+    drop(readers);
+    let view = opening.await.unwrap();
+    app.write_queue().flush().await;
+
+    #[cfg(target_os = "linux")]
+    assert_no_open_fds(&session.path, "clear while a view was opening").await;
+    assert_deletable(&session.path).await;
+    let closed = app
+        .dispatch(ctx(), "view.close", json!({ "viewId": view["viewId"] }))
+        .await;
+    assert_eq!(
+        closed.unwrap_err().code,
+        os_app::dto::ErrorCode::NotFound,
+        "the view of a cleared crawl must be gone"
+    );
+}

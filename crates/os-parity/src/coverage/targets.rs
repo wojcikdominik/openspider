@@ -199,16 +199,20 @@ fn module_dir(file: &str, is_root: bool) -> String {
     }
 }
 
+/// Schutz vor Kreisen aus `#[path]` (rustc lehnt sie ab, der Tag-Scan nicht).
+const MAX_MODULE_DEPTH: usize = 32;
+
 /// Erreichbare Dateien eines Ziels mit ihrem Modulpfad (Wurzel = leer).
 pub fn reachable_files(
     target: &Target,
     scans: &BTreeMap<String, FileScan>,
 ) -> Vec<(String, Vec<String>)> {
     let mut out: Vec<(String, Vec<String>)> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
+    // Dieselbe Datei kann unter mehreren Modulpfaden stehen (Hilfsdateien in den Sammelprogrammen der Integrationstests).
+    let mut seen: HashSet<(String, Vec<String>)> = HashSet::new();
     let mut stack: Vec<(String, Vec<String>, bool)> = vec![(target.root.clone(), Vec::new(), true)];
     while let Some((file, modpath, is_root)) = stack.pop() {
-        if !seen.insert(file.clone()) {
+        if modpath.len() > MAX_MODULE_DEPTH || !seen.insert((file.clone(), modpath.clone())) {
             continue;
         }
         let Some(scan) = scans.get(&file) else {
@@ -231,7 +235,8 @@ pub fn reachable_files(
                 ],
             };
             if let Some(c) = candidates.into_iter().find(|c| scans.contains_key(c)) {
-                stack.push((c, sub, false));
+                // Eine per `#[path]` geladene Datei sucht ihre Module wie `mod.rs` im eigenen Verzeichnis.
+                stack.push((c, sub, m.path_attr.is_some()));
             }
         }
         out.push((file, modpath));
@@ -412,6 +417,50 @@ mod tests {
         assert_eq!(join_norm("crates/a", "src/lib.rs"), "crates/a/src/lib.rs");
         assert_eq!(join_norm("crates/a", "../../tests/x.rs"), "tests/x.rs");
         assert_eq!(join_norm("", "./a//b"), "a/b");
+    }
+
+    #[test]
+    fn bundled_files_reach_their_helpers_under_every_module_path() {
+        let files = [
+            (
+                "crates/a/tests/a_buendel_1/main.rs",
+                "#[path = \"../x.rs\"]\npub mod x;\n#[path = \"../y.rs\"]\npub mod y;\n",
+            ),
+            (
+                "crates/a/tests/x.rs",
+                "mod support;\n// spec: CRAWL-001\n#[test]\nfn t() {}\n",
+            ),
+            (
+                "crates/a/tests/y.rs",
+                "mod support;\nmod zeitbudget {\n#[test]\nfn t() {}\n}\n",
+            ),
+            (
+                "crates/a/tests/support/mod.rs",
+                "// spec: CRAWL-002\n#[test]\nfn h() {}\n",
+            ),
+        ];
+        let scans: BTreeMap<String, FileScan> = files
+            .iter()
+            .map(|(f, src)| (f.to_string(), crate::coverage::scan::scan_source(f, src)))
+            .collect();
+        let target = Target {
+            package: "a".into(),
+            name: "a_buendel_1".into(),
+            raw_name: "a_buendel_1".into(),
+            kind: TargetKind::Test,
+            root: "crates/a/tests/a_buendel_1/main.rs".into(),
+            crate_dir: "crates/a".into(),
+        };
+        let tests: Vec<TestFn> = scans.values().flat_map(|s| s.tests.clone()).collect();
+        let index = build_index(vec![target], &scans, &tests);
+        let file_of = |path: &str| match index.resolve(&[0], path) {
+            Resolved::One(i) => tests[i].file.clone(),
+            other => panic!("{path}: {other:?}"),
+        };
+        assert_eq!(file_of("x::t"), "crates/a/tests/x.rs");
+        assert_eq!(file_of("y::zeitbudget::t"), "crates/a/tests/y.rs");
+        assert_eq!(file_of("x::support::h"), "crates/a/tests/support/mod.rs");
+        assert!(index.by_path[0].contains_key("y::support::h"));
     }
 
     #[test]

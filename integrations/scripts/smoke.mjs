@@ -90,7 +90,8 @@ try {
   client = new McpClient(binary, ['mcp', '--allow', 'read,crawl,write,cost'], env);
   await client.initialize();
   for (const tool of (await client.request('tools/list')).tools) schemas.set(tool.name, tool.inputSchema);
-  assert.deepEqual([...schemas.keys()].sort(), Object.keys(registry()).sort());
+  // The AI switch is on by default, so the AI tools of the cost class belong to the full register.
+  assert.deepEqual([...schemas.keys()].sort(), Object.keys(registry(undefined, { preview: true })).sort());
   const examples = readFileSync(join(root, 'skills/openspider/references/tools.md'), 'utf8').replaceAll('\r\n', '\n').match(/```json\n([\s\S]*?)\n```/)[1];
   for (const line of examples.split('\n')) {
     const example = JSON.parse(line);

@@ -21,7 +21,9 @@ pub use choice::{
     TaskPlan, TaskSettings,
 };
 pub use limits::ProviderLimitsFile;
-pub use pricing::{PriceCatalog, PriceEntry, PriceKey, PriceOverride, PriceTable, ResolvedPrice};
+pub use pricing::{
+    ImageTokens, PriceCatalog, PriceEntry, PriceKey, PriceOverride, PriceTable, ResolvedPrice,
+};
 pub use reasoning::{
     chat_prompt_max_tokens, choose_reasoning, decision_answer_tokens, default_max_tokens,
     reasoning_reserve, AnswerTokens, OutputLimit, ReasoningChoice, ReasoningWarning,

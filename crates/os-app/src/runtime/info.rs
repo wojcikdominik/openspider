@@ -70,5 +70,6 @@ pub fn app_info(config: &AppConfig, settings: &AppSettings) -> AppInfo {
             )),
             home_override: config.home_override.clone(),
         },
+        whats_new: None,
     }
 }

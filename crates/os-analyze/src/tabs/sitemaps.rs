@@ -21,9 +21,10 @@ const POPULATION: &str = "u.is_internal = 1 AND u.in_tables = 1 \
 // hidden_population nimmt Sitemap-Dateien trotz in_tables = 0 auf. Alle Seitenfilter schließen
 // dieselben Dateien aus, auch wenn sie zuvor als Seite entdeckt wurden: Nur die beiden
 // Grenzfilter dürfen Sitemap-Dateien zeigen (TECH-217/218).
+// UI-145 (Nachtrag 11.12.2026): unkorrelierte Menge statt korreliertem `EXISTS` (ohne Index ein Lauf je Zeile).
 macro_rules! page {
     () => {
-        "u.in_tables = 1 AND u.is_internal = 1 AND NOT EXISTS (SELECT 1 FROM sitemaps sm WHERE sm.url_id = u.id AND sm.kind IN ('urlset', 'index'))"
+        "u.in_tables = 1 AND u.is_internal = 1 AND u.id NOT IN (SELECT sm.url_id FROM sitemaps sm WHERE sm.url_id IS NOT NULL AND sm.kind IN ('urlset', 'index'))"
     };
 }
 const PAGE: &str = page!();
@@ -107,7 +108,7 @@ fn no_params(_: &CrawlConfig) -> Vec<(&'static str, Value)> {
 pub fn tab() -> TabDef {
     TabDef {
         hidden_population: Some(
-            "EXISTS (SELECT 1 FROM sitemaps s WHERE s.url_id = u.id AND s.kind IN ('urlset', 'index'))",
+            "u.id IN (SELECT s.url_id FROM sitemaps s WHERE s.url_id IS NOT NULL AND s.kind IN ('urlset', 'index'))",
         ),
         id: "Sitemaps",
         population: POPULATION,
@@ -160,11 +161,11 @@ pub fn tab() -> TabDef {
             ),
             live(
                 "XML Sitemap With Over 50k URLs",
-                "EXISTS (SELECT 1 FROM sitemaps s WHERE s.url_id = u.id AND s.kind IN ('urlset', 'index') AND s.entries > 50000)",
+                "u.id IN (SELECT s.url_id FROM sitemaps s WHERE s.url_id IS NOT NULL AND s.kind IN ('urlset', 'index') AND s.entries > 50000)",
             ),
             live(
                 "XML Sitemap With Over 50MB",
-                "EXISTS (SELECT 1 FROM sitemaps s WHERE s.url_id = u.id AND s.kind IN ('urlset', 'index') AND s.size_bytes > 52428800)",
+                "u.id IN (SELECT s.url_id FROM sitemaps s WHERE s.url_id IS NOT NULL AND s.kind IN ('urlset', 'index') AND s.size_bytes > 52428800)",
             ),
         ],
         default_sort: vec![SortKey {

@@ -187,7 +187,12 @@ pub fn report_tables() -> Vec<&'static TableEntry> {
         cookies::entries(),
         sidebar::entries(),
     ];
-    groups.iter().flat_map(|g| g.iter()).collect()
+    let prepared = crate::catalog::prepared::built(crate::catalog::prepared::REPORTS);
+    groups
+        .iter()
+        .flat_map(|g| g.iter())
+        .chain(prepared)
+        .collect()
 }
 
 /// Report in einen bereits geöffneten Writer (OUT-010/075).

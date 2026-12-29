@@ -59,6 +59,8 @@ fn reopen_cache(app: &App) {
 /// file, waited for within the rest of the quit budget. A merge still running at the end is logged; the file stays
 /// consistent and is merged when it is opened next.
 async fn drain(app: &App, started: std::time::Instant) {
+    // CLOUD-012: laufende Uploads enden hier ohne Abbruchmeldung; Kopie und Journal bleiben zum Fortsetzen.
+    crate::evnxt::stop_for_quit(app, QUIT_BUDGET.saturating_sub(started.elapsed()) / 3).await;
     let sealed = app.ext::<CacheGate>().sealed.clone();
     // Runs after every job queued so far (strict order on the writer thread), like `flush`.
     let _ = app
@@ -92,7 +94,13 @@ impl QuitHook for SessionQuit {
             }) {
                 reasons.push(QuitReason::Crawl);
             }
-            for op in app.ops().active_statuses() {
+            // A table still being built is no work to lose: it must not ask "crawl running, quit anyway?".
+            for op in app
+                .ops()
+                .active_statuses()
+                .into_iter()
+                .filter(|op| !crate::commands::view::ends_with_its_crawl(op))
+            {
                 let reason = match op.label_key.as_str() {
                     "op-analysis" => QuitReason::Analysis,
                     "op-export" => QuitReason::Export,

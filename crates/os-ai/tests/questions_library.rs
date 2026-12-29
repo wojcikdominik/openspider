@@ -35,6 +35,14 @@ const IDS: [&str; 5] = [
     "title-matches-content",
     "meta-description-matches-content",
 ];
+/// Bildfrage AI-056 (ab 1.2).
+const ALT_TEXT: &str = "alt-text-describes-image";
+/// Vorlagen zur Seitensprache AI-057 (ab 1.2).
+const LANGUAGE: [&str; 2] = ["language-matches-html-lang", "language-matches-hreflang"];
+/// Inhaltsqualität AI-052 (ab 1.2), mit `thresholds.below`.
+const QUALITY: &str = "content-quality";
+/// YMYL AI-058 (ab 1.2).
+const YMYL: &str = "ymyl";
 /// Die drei URLs der Fixture-Site außerhalb von S (noindex 200, 404, 301).
 const OUTSIDE_S: [&str; 3] = ["noindex", "error", "redirect"];
 
@@ -290,26 +298,57 @@ fn page_text(max: u32) -> (InputField, Option<u32>) {
 // spec: AI-054
 // spec: AI-055
 // Die Bibliothek der 1.1-Etappe enthält genau die fünf Fragen (Dateiname `<id>.question.json`), alle gültig nach
-// Schema und Regeln (AI-030), Version 1.0.0, Seitenfragen (keine Bildfrage in 1.1, AI-030 Nachtrag 28.11.2026), keine
-// Vorlage; `scope` nur bei AI-053 (Abweichung vom Standard), `thresholds` bei keiner (K4-45).
+// Schema und Regeln (AI-030), Version 1.0.0 (`page-type` 1.1.0, AI-050 Nachtrag 09.12.2026), Seitenfragen (keine
+// Bildfrage in 1.1, AI-030 Nachtrag 28.11.2026), keine Vorlage; `scope` nur bei AI-053 (Abweichung vom Standard),
+// `thresholds` bei keiner (K4-45).
+// Umgeschrieben auf das Verhalten ab 1.2 (08 AI-030, Nachtrag 22.12.2026): Ja des Nutzers vom 22.12.2026 (K2-63).
+// Dazu die Bildfrage AI-056 (`alt-text-describes-image`), ebenfalls Version 1.0.0, ohne `scope` und `thresholds`.
+// Liste um die Fragen der zweiten Etappe ergänzt (Ja des Nutzers vom 22.12.2026, Listen in Tests): AI-052 mit Schwellwert
+// `below`, AI-057 als Vorlagen, AI-058.
 #[test]
-fn library_holds_the_five_questions_of_release_1_1() {
+fn library_holds_the_five_page_questions_and_the_alt_text_question() {
     let dir = repo_root().join(LIBRARY);
     let mut files: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     files.sort();
-    let mut expected: Vec<String> = IDS.iter().map(|id| format!("{id}{FILE_SUFFIX}")).collect();
+    let mut expected: Vec<String> = IDS
+        .iter()
+        .chain([&ALT_TEXT, &QUALITY, &YMYL])
+        .chain(&LANGUAGE)
+        .map(|id| format!("{id}{FILE_SUFFIX}"))
+        .collect();
     expected.sort();
     assert_eq!(files, expected);
     let questions = library();
     Library::new(questions.clone(), vec![]).unwrap();
     for q in &questions {
-        assert_eq!(q.version.to_string(), "1.0.0", "{}", q.id);
-        assert_eq!(q.subject, Subject::Page, "{}", q.id);
-        assert!(!q.is_template(), "{}", q.id);
-        assert!(q.thresholds.is_none(), "{}: thresholds", q.id);
+        // AI-050, Nachtrag 09.12.2026: `page-type` in Version 1.1.0 (vorher 1.0.0), die übrigen unverändert 1.0.0.
+        let version = if q.id == "page-type" {
+            "1.1.0"
+        } else {
+            "1.0.0"
+        };
+        assert_eq!(q.version.to_string(), version, "{}", q.id);
+        let subject = if q.id == ALT_TEXT {
+            Subject::Image
+        } else {
+            Subject::Page
+        };
+        assert_eq!(q.subject, subject, "{}", q.id);
+        assert_eq!(
+            q.is_template(),
+            LANGUAGE.contains(&q.id.as_str()),
+            "{}",
+            q.id
+        );
+        assert_eq!(
+            q.thresholds.is_some(),
+            q.id == QUALITY,
+            "{}: thresholds",
+            q.id
+        );
         let expected_scope = if q.id == "soft-404" {
             ScopeDef {
                 indexable_only: Some(false),
@@ -435,14 +474,24 @@ async fn page_type_sends_structured_data_types_as_a_comma_separated_list() {
 // ---------------------------------------------------------------------------------------------------------------
 // AI-051 Suchintention
 
-/// Antwort-Wortliste der INTEG-168-Vorlage `search-intent` (04 INTEG-168, Kriterium 1). `resources/ai/prompt-library.json`
-/// gibt es im Bau noch nicht (Bericht d03); die Liste ist hier aus der Spec übernommen.
-const INTEG_168_SEARCH_INTENT: [&str; 4] = [
-    "informational",
-    "navigational",
-    "commercial",
-    "transactional",
-];
+/// Antwort-Wortliste der INTEG-168-Vorlagen `search-intent` (04 INTEG-168, Kriterium 1) aus `resources/ai/prompt-library.json`:
+/// die Wörter, die der Prompt mit einer Erklärung in Klammern nennt. Alle Anbieter haben dieselbe Liste.
+fn integ_168_search_intent() -> Vec<String> {
+    let library = os_ai::tasks::prompts::library::PromptLibrary::bundled().unwrap();
+    let mut lists = library
+        .prompts
+        .iter()
+        .filter(|p| p.id == "search-intent")
+        .map(|p| {
+            let (_, list) = p.prompt.split_once("words: ").unwrap();
+            list.split("), ")
+                .map(|part| part.split_once(" (").unwrap().0.to_string())
+                .collect::<Vec<_>>()
+        });
+    let first = lists.next().unwrap();
+    assert!(lists.all(|l| l == first));
+    first
+}
 
 // spec: AI-051
 // Genau 5 Werte in der Reihenfolge der Spec; die ersten vier sind identisch mit der Wortliste der INTEG-168-Vorlage
@@ -463,7 +512,7 @@ fn search_intent_has_five_values_and_matches_the_integ_168_word_list() {
             "unclear"
         ]
     );
-    assert_eq!(v[..4], INTEG_168_SEARCH_INTENT);
+    assert_eq!(v[..4], integ_168_search_intent());
     assert_eq!(
         fields(&q),
         [

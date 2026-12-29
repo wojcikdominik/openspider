@@ -30,8 +30,8 @@ use std::sync::{Arc, OnceLock};
 use os_model::time::{Clock, SystemClock};
 use os_model::{
     CanonicalRow, DirectiveRow, HeaderRow, HintSource, HreflangRow, ImageRow, LinkRow, PageFacts,
-    PageWrite, PaginationRow, QueueOp, RefreshRow, RobotsWrite, SitemapWrite, UrlId, UrlUpdate,
-    WriteBatch,
+    PageWrite, PaginationRow, QueueOp, RefreshRow, RobotsWrite, SitemapWrite, TrapEvidenceWrite,
+    UrlId, UrlUpdate, WriteBatch,
 };
 use os_model::{ContentClass, CrawlState, ElementPair, NewUrl};
 use rusqlite::types::Value;
@@ -672,6 +672,8 @@ fn is_empty(batch: &WriteBatch) -> bool {
         && batch.events.is_empty()
         && batch.counters.is_empty()
         && batch.url_flags.is_empty()
+        && batch.trap_evidence.is_empty()
+        && batch.trap_rejections.is_empty()
         && crate::writer_m2::parts_empty(batch)
 }
 
@@ -718,6 +720,7 @@ fn write_batch(
     }
     g.time(|g| &mut g.counters, || batch_counters.flush(&tx, seq))?;
     write_url_flags(&tx, &batch.url_flags, seq)?;
+    write_trap_evidence(&tx, batch, seq)?;
     // Schema v3: die M2-Teile in derselben Transaktion (ext, strukturierte Daten, Rendering, …).
     crate::writer_m2::write(&tx, batch, seq)?;
     g.time(|g| &mut g.queue, || apply_queue(&tx, &batch.queue))?;
@@ -727,8 +730,9 @@ fn write_batch(
     for robots in &batch.robots {
         write_robots(&tx, robots, clock)?;
     }
-    write_meta(&tx, batch, seq)?;
+    // Vor `write_meta`: Endet der Crawl mit diesem Batch, zählt es auch die eben aufgegebenen Hosts (CRAWL-149/154).
     write_events_and_counters(&tx, batch)?;
+    write_meta(&tx, batch, seq)?;
     // Die Bauzeit endet vor dem Aufbau des Index `links_target` (Endbatch, `link_index_build_ns` gesondert).
     let bucket = diag::record_build(built, &g);
     let data = built.elapsed();
@@ -1225,7 +1229,7 @@ fn insert_images(tx: &Transaction<'_>, id: i64, images: &[ImageRow]) -> Result<(
     }
     let mut stmt = tx.prepare_cached(
         "INSERT INTO image_instances (page_id, image_id, src_raw, source, alt_present, alt, alt_len, \
-         width_attr, height_attr, link_path, position, resolved, link_position, origin, real_w, real_h, display_w, display_h, in_viewport, bytes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+         width_attr, height_attr, link_path, position, resolved, link_position, origin, real_w, real_h, display_w, display_h, in_viewport, bytes, title_present, title) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
     )?;
     for i in images {
         let m = &i.instance;
@@ -1249,7 +1253,9 @@ fn insert_images(tx: &Transaction<'_>, id: i64, images: &[ImageRow]) -> Result<(
             m.render.as_ref().and_then(|r| r.display_w),
             m.render.as_ref().and_then(|r| r.display_h),
             m.render.as_ref().and_then(|r| r.in_viewport),
-            m.render.as_ref().and_then(|r| r.bytes)
+            m.render.as_ref().and_then(|r| r.bytes),
+            m.title_present,
+            m.title
         ])?;
     }
     Ok(())
@@ -1470,11 +1476,63 @@ fn write_url_flags(
     Ok(())
 }
 
+/// Schreibt die Belege (CRAWL-152/153) und verknüpft die abgewiesenen URLs mit ihnen, in derselben Transaktion wie die URLs
+/// des Batches. Ein vorhandener Beleg behält `id` und Zeitpunkt; bei `level` ersetzt der neue auch den Zeitpunkt.
+fn write_trap_evidence(
+    tx: &Transaction<'_>,
+    batch: &WriteBatch,
+    seq: i64,
+) -> Result<(), StoreError> {
+    if !batch.trap_evidence.is_empty() {
+        let mut upsert = tx.prepare_cached(
+            "INSERT INTO trap_evidence (signal, pattern, admitted, detail, examples, first_seen_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
+             ON CONFLICT(signal, pattern) DO UPDATE SET admitted = excluded.admitted, detail = excluded.detail, \
+             examples = excluded.examples, \
+             first_seen_at = CASE WHEN signal = 'level' THEN excluded.first_seen_at ELSE first_seen_at END",
+        )?;
+        for e in &batch.trap_evidence {
+            let examples = &e.examples[..e.examples.len().min(TrapEvidenceWrite::MAX_EXAMPLES)];
+            upsert.execute(params![
+                e.signal.as_str(),
+                e.pattern,
+                int(e.admitted),
+                serde_json::Value::Object(e.detail.clone()).to_string(),
+                serde_json::Value::from(examples).to_string(),
+                e.first_seen_at.to_db()
+            ])?;
+        }
+    }
+    if batch.trap_rejections.is_empty() {
+        return Ok(());
+    }
+    let mut find =
+        tx.prepare_cached("SELECT id FROM trap_evidence WHERE signal = ?1 AND pattern = ?2")?;
+    let mut flags = Vec::with_capacity(batch.trap_rejections.len());
+    for r in &batch.trap_rejections {
+        let id: Option<i64> = find
+            .query_row(params![r.signal.as_str(), r.pattern], |row| row.get(0))
+            .optional()?;
+        let Some(id) = id else {
+            return Err(batch_error(format!(
+                "TrapRejection: URL {} ohne Beleg {} {:?}",
+                r.url, r.signal, r.pattern
+            )));
+        };
+        flags.push((
+            r.url,
+            os_model::ext::FLAG_TRAP_EVIDENCE.to_string(),
+            Some(id.to_string()),
+        ));
+    }
+    write_url_flags(tx, &flags, seq)
+}
+
 fn write_sitemap(tx: &Transaction<'_>, s: &SitemapWrite) -> Result<(), StoreError> {
     tx.prepare_cached(
         "INSERT OR REPLACE INTO sitemaps (id, url, url_id, parent_id, kind, entries, invalid_entries, \
-         size_bytes, status_code, depth, found_via, error) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+         size_bytes, status_code, depth, found_via, error, final_url) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
     )?
     .execute(params![
         s.id.0,
@@ -1488,7 +1546,8 @@ fn write_sitemap(tx: &Transaction<'_>, s: &SitemapWrite) -> Result<(), StoreErro
         s.status_code,
         s.depth,
         s.found_via,
-        s.error
+        s.error,
+        s.final_url
     ])?;
     tx.prepare_cached("DELETE FROM sitemap_entries WHERE sitemap_id = ?1")?
         .execute([s.id.0])?;
@@ -1593,6 +1652,16 @@ fn write_meta(tx: &rusqlite::Connection, batch: &WriteBatch, seq: i64) -> Result
         )?;
         for (key, value) in &batch.meta {
             stmt.execute([key, value])?;
+        }
+        // OUT-286: Mit dem Besitz endet auch die Annahme von Anforderungen; danach ändert niemand mehr die Datei.
+        let owner = batch.meta.iter().rev().find(|(key, _)| key == "owner_pid");
+        if owner.is_some_and(|(_, pid)| pid.is_empty()) {
+            crate::control::withdraw(tx)?;
+        }
+        // CRAWL-154: Ende oder Pause bilden die Abweisungszähler aus dem Stand dieser Transaktion (Warteschlange, Seiten,
+        // Flags und Ereignisse des Batches sind schon geschrieben); der Beginn eines Laufs entfernt sie.
+        if let Some((_, state)) = batch.meta.iter().rev().find(|(key, _)| key == "state") {
+            crate::restrictions::on_state(tx, state)?;
         }
     }
     if let Some(max_id) = batch

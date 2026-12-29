@@ -47,7 +47,25 @@
         },
         "per_request": { "$ref": "#/$defs/price" },
         "per_image": { "$ref": "#/$defs/price" },
-        "image_tokens": { "type": "integer", "minimum": 0 },
+        "image_tokens": {
+          "$comment": "AI-010, Nachtrag 22.12.2026: Objekt nach Raster; eine Zahl steht für einen vom Anbieter dokumentierten festen Wert je Bild.",
+          "oneOf": [
+            { "type": "integer", "minimum": 0 },
+            {
+              "type": "object",
+              "properties": {
+                "patch_px": { "type": "integer", "minimum": 1 },
+                "factor": { "type": "number", "exclusiveMinimum": 0 },
+                "max_edge_px": { "type": "integer", "minimum": 1 },
+                "max_tokens": { "type": "integer", "minimum": 1 },
+                "source_url": { "type": "string", "minLength": 1 },
+                "verified_at": { "$ref": "#/$defs/date" }
+              },
+              "required": ["patch_px", "factor", "max_edge_px", "max_tokens", "source_url", "verified_at"],
+              "additionalProperties": false
+            }
+          ]
+        },
         "valid_from": { "$ref": "#/$defs/date" },
         "source_url": { "type": "string", "minLength": 1 },
         "verified_at": { "$ref": "#/$defs/date" },
@@ -96,19 +114,19 @@
           }
         },
         {
-          "$comment": "reasoning_efforts und max_output_tokens nur bei OpenAI (AI-010, Nachtrag).",
+          "$comment": "reasoning_efforts und max_output_tokens nur bei OpenAI (AI-010, Nachtrag) und Gemini (AI-007): deren Modelllisten nennen keine Stufen.",
           "if": {
-            "not": { "properties": { "provider": { "const": "openai" } }, "required": ["provider"] }
+            "not": { "properties": { "provider": { "enum": ["openai", "gemini"] } }, "required": ["provider"] }
           },
           "then": {
             "not": { "anyOf": [{ "required": ["reasoning_efforts"] }, { "required": ["max_output_tokens"] }] }
           }
         },
         {
-          "$comment": "Fähigkeitsangaben führt der Katalog nur für OpenAI und Ollama (AI-010).",
+          "$comment": "Fähigkeitsangaben führt der Katalog für OpenAI und Ollama (AI-010) und für Gemini (AI-007): deren Modelllisten nennen weder Bildeingabe noch strukturierte Ausgabe.",
           "if": {
             "not": {
-              "properties": { "provider": { "enum": ["openai", "ollama"] } },
+              "properties": { "provider": { "enum": ["openai", "ollama", "gemini"] } },
               "required": ["provider"]
             }
           },

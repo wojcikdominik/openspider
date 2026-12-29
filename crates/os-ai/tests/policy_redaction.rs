@@ -174,8 +174,9 @@ fn redaction_is_on_by_default_and_follows_app_settings() {
 }
 
 // spec: AI-024
+// Nachtrag 23.12.2026: jeder Text der Website; ausgenommen sind Adressen, Zahlen, Sprachcodes und feste Seitentypen.
 #[test]
-fn all_six_text_fields_are_redacted_other_fields_unchanged() {
+fn all_website_text_fields_are_redacted_other_fields_unchanged() {
     let mail = "max@example.com";
     let mut page = FieldValues::new();
     for field in InputField::ALL {
@@ -184,7 +185,7 @@ fn all_six_text_fields_are_redacted_other_fields_unchanged() {
         }
     }
     let counts = Redactor::default().redact_fields(&mut page);
-    assert_eq!(counts.email, 6);
+    assert_eq!(counts.email, 8);
     for field in InputField::ALL {
         let Some(text) = page.text(field) else {
             continue;
@@ -209,6 +210,8 @@ fn all_six_text_fields_are_redacted_other_fields_unchanged() {
             "h1",
             "h2",
             "page_text",
+            "structured_data_types",
+            "alt",
             "image_context"
         ]
     );

@@ -78,7 +78,14 @@ fn the_manifest_has_exactly_the_keys_of_the_spec_with_the_expected_values() {
     assert_eq!(get(&m, "completeness").as_deref(), Some("complete"));
     assert_eq!(get(&m, "analysis_state").as_deref(), Some("done"));
     assert_eq!(get(&m, "urls_total").as_deref(), Some("0"));
+    // spec: OUT-275 – ohne Angabe beim Anlegen kein Zielschutz.
+    assert_eq!(get(&m, "private_targets").as_deref(), Some("allow"));
+    assert_eq!(get(&m, "private_targets_exceptions").as_deref(), Some("0"));
     assert_eq!(get(&m, "urls_crawled").as_deref(), Some("0"));
+    // spec: CRAWL-154 – ein abgeschlossener Crawl ohne Einschränkung: alle Zähler 0.
+    for key in os_store::restrictions::KEYS {
+        assert_eq!(get(&m, key).as_deref(), Some("0"), "{key}");
+    }
     assert!(get(&m, "crawl_id").is_some_and(|c| c.len() == 36));
     assert!(get(&m, "user_agent").is_some_and(|ua| ua.contains("OpenSpider/")));
     let sha = get(&m, "config_sha256").unwrap();
@@ -94,7 +101,9 @@ type Case<'a> = (&'a str, Option<&'a str>, &'a str, &'a str, &'a str, bool);
 // spec: OUT-233
 #[test]
 fn completeness_follows_the_rule_for_every_state() {
-    let now = SystemClock.now().to_db();
+    // Der laufende Fall bekommt seinen Heartbeat erst unmittelbar vor dem Lesen: Er gilt nur 10 s als frisch, und auf
+    // langsamen Rechnern brauchten die Fälle davor länger.
+    let fresh = "jetzt";
     let stale = "2020-01-01T00:00:00.000Z";
     let cases: &[Case<'_>] = &[
         (
@@ -122,7 +131,7 @@ fn completeness_follows_the_rule_for_every_state() {
             true,
         ),
         ("Paused", None, stale, "paused", "Paused", false),
-        ("Running", None, &now, "running", "Running", false),
+        ("Running", None, fresh, "running", "Running", false),
         ("Running", None, stale, "interrupted", "Incomplete", false),
         ("Incomplete", None, stale, "interrupted", "Incomplete", true),
         ("Failed", None, stale, "failed", "Failed", true),
@@ -132,13 +141,18 @@ fn completeness_follows_the_rule_for_every_state() {
         let path = new_crawl(dir.path(), "c.ospider", StorageProfile::Balanced);
         let file = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
         file.set_meta("state", state).unwrap();
-        file.set_meta("heartbeat_at", heartbeat).unwrap();
         file.set_meta("started_at", stale).unwrap();
         file.set_meta("ended_at", "2026-10-13T07:41:30.000Z")
             .unwrap();
         if let Some(reason) = reason {
             file.set_meta("end_reason", reason).unwrap();
         }
+        let heartbeat_at = if *heartbeat == fresh {
+            SystemClock.now().to_db()
+        } else {
+            heartbeat.to_string()
+        };
+        file.set_meta("heartbeat_at", &heartbeat_at).unwrap();
         drop(file);
         let m = manifest(&path);
         let label = format!("{state}/{reason:?}/{heartbeat}");
@@ -234,6 +248,7 @@ fn analysis_state_maps_the_internal_states() {
 }
 
 // spec: OUT-233
+// spec: OUT-276
 #[test]
 fn migrated_files_have_a_complete_manifest_and_unknown_values_are_null() {
     for fixture in ["schema-v1.ospider", "schema-v2.ospider"] {
@@ -269,6 +284,24 @@ fn migrated_files_have_a_complete_manifest_and_unknown_values_are_null() {
             "{fixture}: aus der Konfiguration abgeleitet"
         );
         assert!(get(&m, "user_agent").is_some(), "{fixture}");
+        // spec: OUT-276 – die neuen Schlüssel einer migrierten Datei einer älteren Version: Schalter unbekannt (NULL);
+        // die Start-URL `https://site.test/` hat in der Fixture keine Zeile, also ebenfalls NULL.
+        for key in [
+            "html_stored",
+            "response_headers_stored",
+            "start_url_status_code",
+            "start_url_status",
+            // spec: OUT-275 – Zielschutz einer Datei von vor Schema v8: unbekannt bis zum nächsten Lauf.
+            "private_targets",
+            "private_targets_exceptions",
+        ] {
+            assert_eq!(get(&m, key), None, "{fixture}: {key}");
+        }
+        // spec: CRAWL-154 – Abweisungszähler einer Datei von vor Schema v9: NULL bis zum nächsten Ende oder zur
+        // nächsten Pause.
+        for key in os_store::restrictions::KEYS {
+            assert_eq!(get(&m, key), None, "{fixture}: {key}");
+        }
     }
 }
 

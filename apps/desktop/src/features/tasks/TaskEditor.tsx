@@ -14,11 +14,16 @@ import type { ExportPreset } from "../../ipc/gen/ExportPreset";
 import { Checkbox, Dialog, DialogFooter, Tabs, TextField } from "../../ui/primitives";
 import { MultiOptions } from "../export/MultiOptions";
 import { defaultSitemapOptions } from "../export/sitemap";
+import { TaskSection } from "../evnxt";
 import { CustomSummary } from "./CustomSummary";
 import { taskError } from "./model";
 
 // A missing catalog must not prevent preserving existing export selections.
 const ignoreCatalogReadiness = () => undefined;
+
+// OUT-286: paused runs end after this time unless the task says otherwise; the core stores the hours in 32 bits.
+const DEFAULT_MAX_PAUSE_H = 24;
+const MAX_PAUSE_H = 0xffffffff;
 
 export function TaskEditor({ initial, onClose, onSaved }: { initial: TaskDef; onClose(): void; onSaved(): void }) {
   const t = useT();
@@ -89,6 +94,7 @@ export function TaskEditor({ initial, onClose, onSaved }: { initial: TaskDef; on
     <p>{t("tasks-local-time")}</p>
     {scheduleError && <p role="alert">{scheduleError}</p>}
     <Checkbox isSelected={task.execution.runIfMissed} onChange={runIfMissed => patch({ execution: { ...task.execution, runIfMissed } })}>{t("tasks-catch-up")}</Checkbox>
+    <TextField type="number" label={t("tasks-max-pause")} description={t("tasks-max-pause-note")} value={String(task.execution.maxPauseH ?? DEFAULT_MAX_PAUSE_H)} onChange={v => patch({ execution: { ...task.execution, maxPauseH: Math.min(MAX_PAUSE_H, Math.max(0, Math.trunc(Number(v)) || 0)) } })} />
   </>;
   const spider = <>
     <label className="os-field">{t("tasks-mode")}<select value={task.crawl.source.kind} onChange={e => patch({ crawl: { ...task.crawl, source: e.target.value === "list" ? { kind: "list", path: "" } : { kind: "spider", url: "" } } })}><option value="spider">Spider</option><option value="list">{t("tasks-list-mode")}</option></select></label>
@@ -116,7 +122,9 @@ export function TaskEditor({ initial, onClose, onSaved }: { initial: TaskDef; on
     </> },
     { id: "tables", label: t("tasks-tables"), content: <MultiOptions value={{ ...output, format: output.format === "xlsx" ? "xlsx" : "csv", allColumns: false, preserveUploadOrder: false, sitemap: defaultSitemapOptions() }}
       onChange={next => setOutput({ ...output, items: next.items, singleWorkbook: next.singleWorkbook, skipEmpty: next.skipEmpty })} onReady={ignoreCatalogReadiness} onError={reportError} /> },
-    { id: "files", label: t("tasks-local-files"), content: <>{["pages", "images"].map(name => <Checkbox key={name} isSelected={task.exports.some(e => e.kind === "sitemap" && e.name === name)} onChange={checked => patch({ exports: checked ? [...task.exports, { kind: "sitemap", name, format: "csv", dir: output.dir || null }] : task.exports.filter(e => !(e.kind === "sitemap" && e.name === name)) })}>{t(`tasks-sitemap-${name}`)}</Checkbox>)}</> },
+    { id: "files", label: t("tasks-local-files"), content: <>{["pages", "images"].map(name => <Checkbox key={name} isSelected={task.exports.some(e => e.kind === "sitemap" && e.name === name)} onChange={checked => patch({ exports: checked ? [...task.exports, { kind: "sitemap", name, format: "csv", dir: output.dir || null }] : task.exports.filter(e => !(e.kind === "sitemap" && e.name === name)) })}>{t(`tasks-sitemap-${name}`)}</Checkbox>)}
+      {/* OUT-160, CLOUD-015: only with a connected evnxt account; otherwise the field passes through unchanged. */}
+      <TaskSection value={task.evnxt ?? null} saved={initial.evnxt ?? null} startUrl={task.crawl.source.kind === "spider" ? task.crawl.source.url : null} onChange={evnxt => patch({ evnxt })} /></> },
     { id: "looker", label: "Looker Studio", content: <CustomSummary value={task.customSummary ?? null} onChange={customSummary => patch({ customSummary })} /> },
     { id: "presets", label: t("tasks-presets"), content: <label className="os-field">{t("tasks-preset")}<select value={task.exportPreset ?? ""} onChange={e => {
       const preset = presets.find(p => p.name === e.target.value);

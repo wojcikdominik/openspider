@@ -6,10 +6,16 @@ import { useT } from "../../i18n";
 import { config } from "../../ipc/config";
 import { crawl } from "../../ipc/crawl";
 import type { CrawlModeDto } from "../../ipc/gen/CrawlModeDto";
+import type { CrawlStartArgs } from "../../ipc/gen/CrawlStartArgs";
 import type { StartRequest } from "../../ipc/gen/StartRequest";
+import { crawls } from "../../ipc/crawls";
+import { nativeCrawlDesktop } from "../crawls/desktop";
+import { useCrawlsDialog } from "../crawls/model";
+import { CLOUD_CRAWL, CloudStartDialog, openCloudStart, useConnected, useEvnxt } from "../evnxt";
+import { Checkbox } from "../../ui/primitives/fields";
 import { updateUiState } from "../../state/uistate";
 import { uistate } from "../../ipc/uistate";
-import { useSession } from "../../state/session";
+import { finishingShown, useSession } from "../../state/session";
 import { useAction } from "../../ui/actions";
 import { Button } from "../../ui/primitives/Button";
 import { Dialog, DialogFooter } from "../../ui/primitives/Dialog";
@@ -19,7 +25,7 @@ import brandLight from "../../assets/brand/mark-light.svg";
 import brandDark from "../../assets/brand/mark-dark.svg";
 import { eventBus } from "../../ipc/events";
 import { reportError } from "../notifications/controller";
-import { enterStartsCrawl, missingFolderSlash, normalizeInput, rememberUrl, startUrlDiffers, useHeader } from "./model";
+import { enterStartsCrawl, missingFolderSlash, normalizeInput, rememberUrl, startInput, startUrlDiffers, useHeader, validationInput } from "./model";
 import { closeComparison, useComparison } from "../compare/model";
 import "./header.css";
 
@@ -30,7 +36,10 @@ export function Header() {
     crawlId: s.crawl.crawlId, mode: s.crawl.mode, phase: s.crawl.phase,
     endReason: s.crawl.endReason, activeThreads: s.crawl.activeThreads,
     controllable: s.crawl.owner.controllable, startUrl: s.crawl.startUrl ?? null,
+    live: s.crawl.owner.live, reachable: s.crawl.owner.reachable === true, waiting: s.crawl.owner.waiting === true || s.crawl.phase === "paused" && s.crawl.waitingForHosts === true,
   } : null));
+  // CRAWL-130: nothing is left to pause or stop; locked together with the status text, after 1 s.
+  const finishing = useSession(finishingShown);
   const { mode, url, scope } = useHeader();
   const [history, setHistory] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -41,18 +50,27 @@ export function Header() {
   const [sitemap, setSitemap] = useState("");
   const [listLabel, setListLabel] = useState("");
   const [confirm, setConfirm] = useState<null | { mode?: CrawlModeDto; request?: StartRequest }>(null);
-  const [guardRequest, setGuardRequest] = useState<StartRequest | null>(null);
+  const [guardRequest, setGuardRequest] = useState<CrawlStartArgs | null>(null);
+  const cloudAvailable = useConnected();
+  const cloudCrawl = useEvnxt((s) => s.cloudCrawl) && cloudAvailable;
   const [threads, setThreads] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   // B4-ENTER: the arrow keys moved into the suggestion list; the next Enter adopts an entry instead of starting.
   const browsingSuggestions = useRef(false);
-  const normalized = normalizeInput(url);
-  const normalizedSitemap = normalizeInput(sitemap);
+  const normalized = startInput(url);
+  // CRAWL-001: the check in the core removed credentials; the notice follows with the start of the crawl.
+  const credentialsRemoved = useRef(false);
+  const normalizedSitemap = startInput(sitemap);
   const sitemapMode = mode === "list" && listKind === "sitemap";
   const validSitemap = normalizedSitemap && /\.xml(?:\.gz)?$/i.test(new URL(normalizedSitemap).pathname);
   const running = status?.phase === "running";
+  const lockedHint = finishing ? t("status-finishing-locked") : undefined;
   const resumable = status?.phase === "paused" || status?.phase === "incomplete";
   const foreign = !!status && !status.controllable;
+  // OUT-286: a crawl led by another process is paused and resumed there while that process answers; nothing else is.
+  const foreignLed = foreign && status.live && (running || status.waiting);
+  const canPauseResume = !busy && !pending && (foreign ? foreignLed && status.reachable : true);
+  const pauseHint = foreignLed && !status.reachable ? t("err-crawl-owner-unreachable") : lockedHint;
   const hasResults = !!status && status.phase !== "idle";
   const allowed = !busy && !pending && !foreign;
   const comparing = useComparison((c) => !!c.session);
@@ -96,8 +114,8 @@ export function Header() {
     if (!pending || !status) return;
     // Natural completion can win the race with a control request. A paused
     // status is only an acknowledgement for Pause, never for Stop from pause.
-    if (pending === "pause" && status.phase !== "running" || pending === "stop" && ["completed", "failed", "idle"].includes(status.phase)) setPending(null);
-  }, [pending, status?.phase, status?.endReason]);
+    if (pending === "pause" && (status.phase !== "running" || finishing) || pending === "stop" && ["completed", "failed", "idle"].includes(status.phase)) setPending(null);
+  }, [pending, status?.phase, status?.endReason, finishing]);
 
   async function perform(action: () => Promise<unknown>) {
     if (busyRef.current) return;
@@ -119,22 +137,40 @@ export function Header() {
     } catch (e) { reportError(e); }
   }
 
-  async function start(request: StartRequest, guardConfirmed = false) {
+  /** The configuration the crawl will use: that of a stored crawl („Als Cloud Crawl neu starten…“) or the window's own. */
+  async function startConfig(request: CrawlStartArgs): Promise<unknown> {
+    const { configFromCrawl } = request;
+    if (!configFromCrawl) return (await config.get()).config;
+    const row = (await crawls.list({ show: "all" })).find((r) => r.crawl.crawlId === configFromCrawl);
+    // Not readable here: the core reports an unreadable file itself when the crawl starts.
+    return row ? nativeCrawlDesktop.configuration(row.crawl.file).then((dto) => dto.config, () => null) : null;
+  }
+
+  async function start(request: CrawlStartArgs, guardConfirmed = false) {
     let started = false;
     await perform(async () => {
       try {
-        if (!guardConfirmed && needsGuardConfirmation((await config.get()).config)) {
+        if (!guardConfirmed && needsGuardConfirmation(await startConfig(request))) {
           setGuardRequest(request);
           return;
         }
-        await crawl.start(request);
+        const ref = await crawl.start(request);
         started = true;
+        if (request.cloudCrawl) {
+          // CLOUD-018: the choice applies to this one crawl; the end of it offers sending. The new crawl takes the view.
+          useEvnxt.setState((s) => ({ cloudCrawl: false, cloudCrawls: [...s.cloudCrawls, ref.crawlId] }));
+          useCrawlsDialog.setState({ open: false });
+        }
       } catch (e) {
         reportError(e, request.source.kind === "spider" ? { startUrl: request.source.url } : {});
       }
     });
     // UI-003: the suggestion list is bookkeeping, not part of the start command. Its read/modify/write of the UI state can
     // outlast a short crawl; holding the command lock for it swallowed Enter and Start after that crawl had finished.
+    if (started && credentialsRemoved.current) {
+      credentialsRemoved.current = false;
+      useSession.getState().pushNotice({ level: "warning", code: "start-credentials-removed", args: {} });
+    }
     if (started && request.source.kind === "spider") await saveHistory(request.source.url);
   }
 
@@ -145,12 +181,18 @@ export function Header() {
       let request = null as StartRequest | null;
       await perform(async () => {
         if (mode === "spider") {
-          if (!normalized) return;
-          const validated = await crawl.validateStartUrl({ input: normalized });
+          const input = validationInput(url);
+          if (!input) return;
+          const validated = await crawl.validateStartUrl({ input });
+          credentialsRemoved.current ||= validated.credentialsRemoved;
           useHeader.setState({ url: validated.normalized });
           request = { source: { kind: "spider", url: validated.normalized }, scope };
-        } else if (sitemapMode && normalizedSitemap) {
-          const validated = await crawl.validateStartUrl({ input: normalizedSitemap });
+        } else if (sitemapMode) {
+          const input = validationInput(sitemap);
+          if (!input) return;
+          const validated = await crawl.validateStartUrl({ input });
+          credentialsRemoved.current ||= validated.credentialsRemoved;
+          if (validated.credentialsRemoved) setSitemap(validated.normalized);
           request = { source: { kind: "list", items: [validated.normalized], label: t("header-sitemap") }, scope: "domain" };
         } else {
           const items = list.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
@@ -163,6 +205,11 @@ export function Header() {
         }
       });
       if (!request) return;
+      // CLOUD-018: the start dialog of a Cloud Crawl also names what happens to the current view; no second question.
+      if (mode === "spider" && cloudCrawl && request.source.kind === "spider") {
+        openCloudStart({ url: request.source.url, scope: request.scope });
+        return;
+      }
       // UI-003: the question opens only after the validation released the command lock, so its default action (UI-113:
       // Enter = Replace) is never dropped by that lock. Without results the start follows at once (no task in between, so
       // still one command at a time).
@@ -172,12 +219,13 @@ export function Header() {
   }
 
   const pauseResume = () => {
-    if (!allowed || (!running && !resumable)) return false;
+    if (!canPauseResume || finishing || (!running && !resumable)) return false;
     if (running) setPending("pause");
-    void perform(() => running ? crawl.pause() : crawl.resume());
+    if (foreign) void perform(() => crawls.control({ id: status!.crawlId, request: running ? "pause" : "resume" }));
+    else void perform(() => running ? crawl.pause() : crawl.resume());
   };
   const stop = () => {
-    if (!allowed || (!running && !resumable)) return false;
+    if (!allowed || finishing || (!running && !resumable)) return false;
     setPending("stop");
     void perform(() => crawl.stop());
   };
@@ -235,6 +283,7 @@ export function Header() {
         <label className="os-header-scope"><span className="os-visually-hidden">{t("header-scope")}</span><select value={scope} disabled={!allowed || running || resumable} onChange={(e) => useHeader.setState({ scope: e.target.value as StartRequest["scope"] })}>
           <option value="domain">{t("header-domain")}</option><option value="subdomains">{t("header-subdomains")}</option><option value="folder">{t("header-folder")}</option>
         </select></label>
+        {cloudAvailable && <span className="os-evnxt-choice"><Checkbox isSelected={cloudCrawl} isDisabled={!allowed || running || resumable && !startUrlChanged} onChange={(on) => useEvnxt.setState({ cloudCrawl: on })}>{CLOUD_CRAWL}</Checkbox></span>}
       </> : <>
         {mode === "list" && <label>{t("header-source")}<select value={listKind} disabled={!allowed || running} onChange={(e) => setListKind(e.target.value)}>
           <option value="text">{t("header-list")}</option><option value="sitemap">{t("header-sitemap")}</option>
@@ -249,9 +298,10 @@ export function Header() {
         </>}
       </>}
       {running || resumable || pending ?
-        <Button variant="primary" isDisabled={!allowed || (!running && !resumable)} onPress={pauseResume}>{resumable ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}{t(pending === "pause" ? "n03-header-pausing" : resumable ? "header-resume" : "header-pause")}</Button> :
+        <span className="os-header-control" title={pauseHint}><Button variant="primary" aria-describedby={finishing ? "os-finishing-hint" : undefined} isDisabled={!canPauseResume || finishing || (!running && !resumable)} onPress={pauseResume}>{resumable ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}{t(pending === "pause" ? "n03-header-pausing" : resumable ? "header-resume" : "header-pause")}</Button></span> :
         <Button variant="primary" type="submit" isDisabled={!canStart}><Play size={16} aria-hidden="true" />{t("header-start")}</Button>}
-      <Button isDisabled={!allowed || (!running && !resumable)} onPress={stop}><Square size={16} aria-hidden="true" />{t(pending === "stop" ? "n03-header-stopping" : "n03-header-stop")}</Button>
+      <span className="os-header-control" title={lockedHint}><Button aria-describedby={finishing ? "os-finishing-hint" : undefined} isDisabled={!allowed || finishing || (!running && !resumable)} onPress={stop}><Square size={16} aria-hidden="true" />{t(pending === "stop" ? "n03-header-stopping" : "n03-header-stop")}</Button></span>
+      {finishing && <span id="os-finishing-hint" className="os-visually-hidden">{lockedHint}</span>}
       <Button isDisabled={!allowed || running || !hasResults} onPress={clear}><Trash2 size={16} aria-hidden="true" />{t("header-clear")}</Button>
       <Button className="os-header-settings" aria-label={t("u35-header-settings")} onPress={() => { runAction("app.settings"); }}><Settings size={16} aria-hidden="true" /></Button>
     </form>
@@ -265,6 +315,7 @@ export function Header() {
       footer={<DialogFooter okLabel={t("form-login-guard-start")} cancelLabel={t("form-login-cancel")} onCancel={() => setGuardRequest(null)} onOk={() => { const request = guardRequest; setGuardRequest(null); if (request) void start(request, true); }} />}>
       {t("form-login-guard-warning")}
     </Dialog>
+    <CloudStartDialog onStart={(request) => void start(request)} />
     <Dialog title={t("header-confirm-title")} isOpen={confirm !== null} onOpenChange={(open) => { if (!open) setConfirm(null); }}
       footer={<DialogFooter okLabel={t("header-confirm")} cancelLabel={t("header-cancel")} onCancel={() => setConfirm(null)} onOk={() => {
         const choice = confirm; setConfirm(null);

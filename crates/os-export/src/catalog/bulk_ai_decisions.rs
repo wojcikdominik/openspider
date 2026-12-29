@@ -17,7 +17,7 @@
 use std::collections::BTreeMap;
 
 use os_analyze::defs::ColumnKind;
-use os_analyze::tabs::ai_decisions::{self, Kind, Question, POPULATION};
+use os_analyze::tabs::ai_decisions::{self, Kind, Question};
 use os_model::{CrawlConfig, Value};
 use os_store::CrawlFile;
 
@@ -115,9 +115,11 @@ pub fn long_rows(
         return Ok(Vec::new());
     }
     let conn = file.conn();
+    // 05 UI-145: Form der Grundmenge nach `links_target` der Datei.
+    let population = ai_decisions::population(conn);
     let urls: Vec<(i64, String)> = conn
         .prepare(&format!(
-            "SELECT u.id, u.address FROM urls u WHERE {POPULATION} ORDER BY u.id"
+            "SELECT u.id, u.address FROM urls u WHERE {population} ORDER BY u.id"
         ))
         .and_then(|mut s| {
             let rows = s
@@ -128,13 +130,17 @@ pub fn long_rows(
         .map_err(os_store::StoreError::from)?;
     let mut answers: BTreeMap<(i64, String), Vec<Answer>> = BTreeMap::new();
     {
-        let mut stmt = conn
-            .prepare(
-                "SELECT url_id, question_id, question_version, params_hash, answer_json, source, model, status \
-                 FROM ai_answers WHERE question_id = ?1",
-            )
-            .map_err(os_store::StoreError::from)?;
         for q in &questions {
+            // Sprachfragen (AI-057): nur der Eintrag zur aktuell deklarierten Sprache, wie in den Spalten.
+            let current = q
+                .current()
+                .map_or_else(String::new, |c| format!(" AND {c}"));
+            let mut stmt = conn
+                .prepare(&format!(
+                    "SELECT a.url_id, a.question_id, a.question_version, a.params_hash, a.answer_json, a.source, \
+                     a.model, a.status FROM ai_answers a WHERE a.question_id = ?1{current}"
+                ))
+                .map_err(os_store::StoreError::from)?;
             let rows = stmt
                 .query_map([&q.id], |r| {
                     Ok((

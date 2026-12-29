@@ -1,0 +1,8 @@
+# Interne Linkvorschläge (08 AI-090 bis AI-093): 20 Seiten. Schwach verlinkte Ziele sind /shop/zelt.html,
+# /shop/schlafsack.html und /shop/kocher.html; alle übrigen indexierbaren Seiten stehen in der Navigation jeder Seite.
+# /blog/campingplatz.html verlinkt das Zelt über eine Weiterleitung, /blog/suppe.html den Kocher über ein Canonical.
+# Vektoren und Antworten: tests/fixtures/ai/mock-answers.d/l01.json (Kennungen MOCK-ID:l01-…).
+[[route]]
+path = "/alt/zelt.html"
+status = 301
+location = "/shop/zelt.html"

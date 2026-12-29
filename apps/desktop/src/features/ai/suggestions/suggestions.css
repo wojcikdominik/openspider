@@ -1,6 +1,7 @@
 /* Prüfbereich der KI-Vorschläge (M4-V01): rechts neben der Tabelle (tab-eigener Bereich, M4-N01 C10), einklappbar. */
 .os-ai-sugg { flex:0 0 var(--os-size-420); min-width:0; height:100%; box-sizing:border-box; overflow:auto; background:var(--os-bg-surface); color:var(--os-text); border-left:var(--os-line) solid var(--os-border-strong); padding:var(--os-size-12); }
-.os-ai-sugg[data-open="false"] { flex-basis:auto; }
+/* AI-076, Nachtrag 09.12.2026: eingeklappt höchstens 48 px breit, nur „Ausklappen“; die Tabelle erhält die frei werdende Breite. */
+.os-ai-sugg[data-open="false"] { flex:0 0 var(--os-size-40); padding:var(--os-size-8) 0; overflow:visible; display:flex; flex-direction:column; align-items:center; }
 .os-ai-sugg-head { display:flex; align-items:center; justify-content:space-between; gap:var(--os-size-8); }
 .os-ai-sugg-head h2 { margin:0; font-size:var(--os-font-comfortable); }
 .os-ai-sugg-body { display:flex; flex-direction:column; gap:var(--os-size-8); margin-top:var(--os-size-8); }
@@ -17,7 +18,16 @@
 .os-ai-sugg .os-serp-preview { max-width:none; }
 /* M4-V01c: Dialog „Vorschläge erzeugen“. */
 .os-ai-sugg-start { display:flex; flex-direction:column; gap:var(--os-size-12); }
-.os-ai-sugg-start-elements { display:flex; gap:var(--os-size-12); border:none; margin:0; padding:0; }
+.os-ai-sugg-start-elements { display:flex; flex-wrap:wrap; gap:var(--os-size-12); border:none; margin:0; padding:0; }
 .os-ai-sugg-start-focus { display:flex; flex-direction:column; gap:var(--os-size-4); }
 .os-ai-sugg-start-reason { margin:var(--os-size-4) 0 0; color:var(--os-text-muted); }
 .os-ai-sugg > .os-ai-cost-halted { margin-top:var(--os-size-4); }
+/* M4-V02: Bildvorschau (AI-026) und Umsetzungskontrolle (AI-078). */
+.os-ai-sugg-head { flex-wrap:wrap; }
+.os-ai-sugg-image { display:flex; flex-direction:column; align-items:flex-start; gap:var(--os-size-4); }
+.os-ai-sugg-image img { display:block; max-width:100%; max-height:var(--os-size-240); width:auto; height:auto; object-fit:contain; border:var(--os-line) solid var(--os-border); background:var(--os-bg-app); }
+.os-ai-sugg-impl { display:flex; flex-direction:column; gap:var(--os-size-8); }
+.os-ai-sugg-impl .os-ai-sugg-elements { flex-wrap:wrap; }
+.os-ai-sugg-impl-rows { max-height:var(--os-size-320); overflow:auto; }
+.os-ai-sugg-impl-rows table { border-collapse:collapse; width:100%; }
+.os-ai-sugg-impl-rows th, .os-ai-sugg-impl-rows td { text-align:left; vertical-align:top; padding:var(--os-size-4) var(--os-size-8); border-bottom:var(--os-line) solid var(--os-border); overflow-wrap:anywhere; }

@@ -28,6 +28,10 @@ export const PRESET_GROUPS: Group[] = [
     fields: [f("duplicates.exact_enabled"), f("duplicates.near_enabled"), f("duplicates.near_threshold_pct", { unitKey: "config-unit-pct" }), f("duplicates.only_indexable"), f("duplicates.ignore_paginated")],
   },
   { id: "issues", fields: [f("issues.ignore_non_indexable")] },
+  {
+    id: "social",
+    fields: [...["social.image_min_px", "social.image_recommended_width", "social.image_recommended_height"].map((p) => f(p, { unitKey: "config-unit-px" })), f("social.image_max_bytes", { unitKey: "config-unit-bytes" })],
+  },
 ];
 
 export const presetFields: FieldDef[] = PRESET_GROUPS.flatMap((g) => g.fields);

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Rohfassung</title>
+<script>
+// Jede Wirkung eines Skripts, Stylesheets oder fetch() setzt eine Marke; der Titel ist die sortierte Liste.
+window.f2Marks = [];
+window.f2Mark = function (m) {
+  if (window.f2Marks.indexOf(m) < 0) { window.f2Marks.push(m); }
+  document.title = window.f2Marks.slice().sort().join(' ');
+};
+</script>
+<link rel="stylesheet" href="/static/site.css">
+<script src="/static/app.js"></script>
+</head>
+<body>
+<div id="static-css-probe"></div>
+<script>
+if (getComputedStyle(document.getElementById('static-css-probe')).width === '23px') { f2Mark('static-css'); }
+// Die folgenden Adressen entstehen erst zur Laufzeit und stehen in keinem Link der Seite. Die eingefügten
+// Elemente werden nach dem Laden wieder entfernt, damit sie auch im gerenderten DOM nicht als Link stehen.
+// Jede Anfrage an diese Pfade kann deshalb nur vom Browser kommen.
+(function () {
+  var host = location.hostname;
+  var port = location.port;
+  var port2 = '{{PORT2}}';
+  var host2 = ['beta', 'test'].join('.');
+  var targets = [['same', host, port], ['port', host, port2], ['host', host2, port]];
+  targets.forEach(function (t) {
+    var base = 'http://' + t[1] + ':' + t[2] + '/' + 'dyn' + '/';
+    var probe = document.createElement('div');
+    probe.id = 'probe-' + t[0];
+    document.body.appendChild(probe);
+    var s = document.createElement('script');
+    s.onload = s.onerror = function () { s.remove(); };
+    s.src = base + 'js-' + t[0] + '.js';
+    document.head.appendChild(s);
+    var l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.onload = function () {
+      if (getComputedStyle(probe).width === '17px') { f2Mark('css-' + t[0]); }
+      l.remove();
+    };
+    l.onerror = function () { l.remove(); };
+    l.href = base + 'css-' + t[0] + '.css';
+    document.head.appendChild(l);
+    fetch(base + 'fetch-' + t[0] + '.txt')
+      .then(function (r) { return r.text(); })
+      .then(function (x) { f2Mark(x.trim()); })
+      .catch(function () {});
+  });
+  // Ressource unter einem Disallow-Pfad (CRAWL-083): darf nicht geladen werden.
+  var b = document.createElement('script');
+  b.onload = b.onerror = function () { b.remove(); };
+  b.src = 'http://' + host + ':' + port + '/' + 'blocked' + '/app.js';
+  document.head.appendChild(b);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+<!doctype html>
+<html><head><link rel="icon" href="data:,"><title>intranet</title></head><body><a href="/public/start.html">public page</a><p id="probe">pending</p>
+<script>
+// A page on a loopback address: its script reaches a second loopback host through the browser.
+(async () => {
+  let result;
+  try { const r = await fetch("http://other.test:{{PORT}}/probe-intra?via=fetch"); result = "fetch=" + r.status + ":" + (await r.text()); }
+  catch (e) { result = "fetch=blocked"; }
+  document.getElementById("probe").textContent = "intra-probe " + result;
+})();
+</script></body></html>

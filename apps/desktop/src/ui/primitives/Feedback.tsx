@@ -1,5 +1,5 @@
 import "./contrast.css";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { ProgressBar as RacProgressBar } from "react-aria-components";
 import { AlertTriangle, CircleAlert, Info, X } from "lucide-react";
 import { cx } from "./cx";
@@ -9,17 +9,50 @@ export type BannerKind = "info" | "warning" | "error";
 
 const ICONS = { info: Info, warning: AlertTriangle, error: CircleAlert } as const;
 
-/** Nicht modale Meldung (Banner/Toast) mit optionaler Aktion; Form + Text, nie nur Farbe. */
-export function Banner({ kind = "info", children, action, onDismiss, dismissLabel }: {
+/**
+ * Selbsttätiges Schließen einer Meldung nach `ms` (06 OUT-006, Nachtrag 09.12.2026): Die Frist beginnt mit dem
+ * Erscheinen, ruht, solange der Mauszeiger über der Meldung liegt oder der Fokus in ihr steht, und beginnt danach neu.
+ * Ohne `ms` bleibt die Meldung stehen, bis der Nutzer sie schließt.
+ */
+function useAutoDismiss(ms: number | undefined, onDismiss: (() => void) | undefined) {
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const dismiss = useRef(onDismiss);
+  dismiss.current = onDismiss;
+  const paused = hover || focus;
+  useEffect(() => {
+    if (!ms || paused) return;
+    const timer = setTimeout(() => dismiss.current?.(), ms);
+    return () => clearTimeout(timer);
+  }, [ms, paused]);
+  if (!ms) return {};
+  return {
+    onMouseEnter: () => setHover(true),
+    onMouseLeave: () => setHover(false),
+    onFocus: () => setFocus(true),
+    onBlur: (e: FocusEvent<HTMLDivElement>) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocus(false);
+    },
+  };
+}
+
+/**
+ * Nicht modale Meldung (Banner/Toast) mit optionaler Aktion; Form + Text, nie nur Farbe. Text, Aktion und „Schließen“
+ * bleiben innerhalb der Meldung; lange Wörter (Pfade) brechen an beliebiger Stelle um (06 OUT-006, Nachtrag 09.12.2026).
+ * `autoDismissMs` schließt die Meldung über `onDismiss` nach der Frist (siehe `useAutoDismiss`).
+ */
+export function Banner({ kind = "info", children, action, onDismiss, dismissLabel, autoDismissMs }: {
   kind?: BannerKind;
   children: ReactNode;
   action?: ReactNode;
   onDismiss?: () => void;
   dismissLabel?: string;
+  autoDismissMs?: number;
 }) {
   const Icon = ICONS[kind];
+  const auto = useAutoDismiss(onDismiss ? autoDismissMs : undefined, onDismiss);
   return (
-    <div className={cx("os-banner", `os-banner-${kind}`)} role={kind === "error" ? "alert" : "status"}>
+    <div className={cx("os-banner", `os-banner-${kind}`)} role={kind === "error" ? "alert" : "status"} {...auto}>
       <Icon size={14} aria-hidden />
       <div className="os-banner-text">{children}</div>
       {action}

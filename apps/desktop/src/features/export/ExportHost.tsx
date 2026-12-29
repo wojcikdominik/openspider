@@ -71,6 +71,9 @@ export function menuLabel(key: string, groupPrefix = ""): { labelKey: string } |
   return { label: groupPrefix && key.startsWith(groupPrefix) ? key.slice(groupPrefix.length) : key };
 }
 
+/** OUT-006, Nachtrag 09.12.2026 (OS-Festlegung): a success message without warnings closes itself after 10 s. */
+export const SUCCESS_DISMISS_MS = 10_000;
+
 /** Report name of OUT-154; the core enables it only while the window has a comparison. */
 export const CRAWL_CHANGES = "Crawl Changes";
 
@@ -93,6 +96,10 @@ export function ExportHost({ desktop = nativeExportDesktop }: { desktop?: Export
   const [error, setError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const running = !!active && status?.state === "running";
+  // OUT-006, Nachtrag 09.12.2026: only a success without warnings, skipped exports or errors closes itself; failures,
+  // cancellations (also of a single operation of a multi export), warnings and skipped exports stay until closed.
+  const success = !!active && status?.state === "done" && active.handles.every(h => ops[h.opId]?.state === "done")
+    && status.errors.length === 0 && status.warnings.length === 0 && status.skipped.length === 0;
   const errorText = (e: unknown) => describeError(t, toCmdError(e), key => i18n.has(currentLanguage(), key)).text;
   useAction("export.view", () => {
     const view = useExportContext.getState().view;
@@ -183,7 +190,8 @@ export function ExportHost({ desktop = nativeExportDesktop }: { desktop?: Export
       }}>{t(cancelling ? "export-cancelling" : "ui-dialog-cancel")}</Button> : undefined}>
         <ProgressBar label={t("export-progress")} value={status.total ? status.done : null} max={status.total || 100} />
       </Banner>}
-      {active && status && !running && <Banner kind={status.state === "failed" ? "error" : "info"} onDismiss={() => setActive(null)} dismissLabel={t("ui-dialog-close")}
+      {active && status && !running && <Banner key={active.handles.map(h => h.opId).join(" ")} kind={status.state === "failed" ? "error" : "info"} onDismiss={() => setActive(null)} dismissLabel={t("ui-dialog-close")}
+        autoDismissMs={success ? SUCCESS_DISMISS_MS : undefined}
         action={status.files.length > 0 ? <Button onPress={() => void desktop.reveal(status.files[0]!.path).catch(e => setError(errorText(e)))}>{t("export-open-folder")}</Button> : undefined}>
         {status.state === "failed" ? status.errors.length ? status.errors.map(errorText).join(" ") : t("export-failed") : t(status.state === "cancelled" ? "export-cancelled" : "export-complete")}
         {active.handles.length > 1 && status.files.length > 0 && <p className="os-export-result-head">{t("export-files-written", { count: status.files.length })}</p>}

@@ -210,27 +210,8 @@ fn multi_count(
     for part in parts {
         // UI-147: enumerate child groups once, rather than probing the child
         // table for every URL merely to construct the column catalogue.
-        let grouped = match part.list_sql {
-            crate::tabs::internal::META_ROBOTS_LIST => Some("SELECT url_id, COUNT(*) AS n FROM directives WHERE source='meta_robots' AND applies=1 GROUP BY url_id"),
-            crate::tabs::internal::X_ROBOTS_LIST => Some("SELECT url_id, COUNT(*) AS n FROM directives WHERE source='x_robots_tag' AND applies=1 GROUP BY url_id"),
-            crate::tabs::internal::CANONICAL_LIST => Some("SELECT url_id, COUNT(*) AS n FROM canonicals WHERE source='html' GROUP BY url_id"),
-            _ => None,
-        };
-        let correlated = part.list_sql.replace("?1", "u.id");
-        let scope = if crawl_wide {
-            "1".to_owned()
-        } else {
-            where_sql(&built.plan)
-        };
-        let sql = if let Some(grouped) = grouped {
-            format!("SELECT COALESCE(MAX(child.n),0) FROM ({grouped}) child CROSS JOIN urls u LEFT JOIN url_counters c ON c.url_id=u.id WHERE u.id=child.url_id AND ({scope})")
-        } else {
-            format!(
-            "SELECT COALESCE(MAX(c), 0) FROM (SELECT (SELECT COUNT(*) FROM ({correlated})) AS c \
-             FROM {URLS_FROM} WHERE {})",
-            scope
-            )
-        };
+        let grouped = multi_grouped(part.list_sql);
+        let sql = multi_count_sql(built, part, crawl_wide, grouped);
         let mut stmt = conn.prepare(&sql)?;
         bind_named(&mut stmt, &built.plan.params, &[])?;
         let mut rows = stmt.raw_query();
@@ -250,6 +231,82 @@ fn multi_count(
         max_count = max_count.max(max);
     }
     Ok((max_count.max(1)) as usize)
+}
+
+/// UI-147: Teillisten, deren Anzahl je URL einmal gruppiert statt je URL gezählt wird.
+fn multi_grouped(list_sql: &str) -> Option<&'static str> {
+    match list_sql {
+        crate::tabs::internal::META_ROBOTS_LIST => Some("SELECT url_id, COUNT(*) AS n FROM directives WHERE source='meta_robots' AND applies=1 GROUP BY url_id"),
+        crate::tabs::internal::X_ROBOTS_LIST => Some("SELECT url_id, COUNT(*) AS n FROM directives WHERE source='x_robots_tag' AND applies=1 GROUP BY url_id"),
+        crate::tabs::internal::CANONICAL_LIST => Some("SELECT url_id, COUNT(*) AS n FROM canonicals WHERE source='html' GROUP BY url_id"),
+        _ => None,
+    }
+}
+
+/// Zählabfrage einer Teilliste für [`multi_count`].
+fn multi_count_sql(
+    built: &Built<'_>,
+    part: &PairedPart,
+    crawl_wide: bool,
+    grouped: Option<&str>,
+) -> String {
+    let correlated = part.list_sql.replace("?1", "u.id");
+    let scope = if crawl_wide {
+        "1".to_owned()
+    } else {
+        where_sql(&built.plan)
+    };
+    if let Some(grouped) = grouped {
+        format!("SELECT COALESCE(MAX(child.n),0) FROM ({grouped}) child CROSS JOIN urls u LEFT JOIN url_counters c ON c.url_id=u.id WHERE u.id=child.url_id AND ({scope})")
+    } else {
+        format!(
+            "SELECT COALESCE(MAX(c), 0) FROM (SELECT (SELECT COUNT(*) FROM ({correlated})) AS c \
+             FROM {URLS_FROM} WHERE {})",
+            scope
+        )
+    }
+}
+
+/// 05 UI-145 (Plan-Test): die Abfragen einer Tabellen-View als Text, ohne sie auszuführen – Summe, erste Seite (alle
+/// Spaltenausdrücke, Sortierung, `LIMIT`) und je Mehrfachspalte die Zählung der Spaltenanzahl.
+#[cfg(test)]
+pub(super) fn view_sqls(
+    conn: &Connection,
+    built: &Built<'_>,
+) -> Result<Vec<(String, String)>, ViewError> {
+    let where_base = where_sql(&built.plan);
+    let prepared = prepare_columns(conn, built, false)?;
+    let mut out = vec![
+        (
+            "Summe".to_string(),
+            format!("SELECT COUNT(*) FROM {URLS_FROM} WHERE {where_base}"),
+        ),
+        (
+            "Seite".to_string(),
+            format!(
+                "SELECT {} FROM {URLS_FROM} WHERE {where_base} {} LIMIT {} OFFSET 0",
+                prepared.select_list,
+                built.plan.order_by,
+                MAX_LIMIT + 1
+            ),
+        ),
+    ];
+    for col in &built.columns {
+        if matches!(col.def.sql, ColumnSql::Expr(_)) {
+            continue;
+        }
+        let Some((_, parts)) = series_parts(col.def) else {
+            continue;
+        };
+        let crawl_wide = matches!(col.def.sql, ColumnSql::MultiCrawlWide { .. });
+        for part in &parts {
+            out.push((
+                format!("Mehrfachspalte {}", col.def.key),
+                multi_count_sql(built, part, crawl_wide, multi_grouped(part.list_sql)),
+            ));
+        }
+    }
+    Ok(out)
 }
 
 fn no_series() -> ViewError {

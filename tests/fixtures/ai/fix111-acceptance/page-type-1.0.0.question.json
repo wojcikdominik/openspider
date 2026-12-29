@@ -1,0 +1,32 @@
+{
+  "id": "page-type",
+  "version": "1.0.0",
+  "name": "AI Page Type",
+  "type": "choice",
+  "instructions": "Classify the page by its main purpose. Use the address, the title, the headings, the detected structured data types and the main content to decide what a visitor mainly finds or does on this page, and pick the one type that fits best. Judge this page on its own, not the website as a whole: a page that lists several products or posts is a category page, a page about one single product or offer is a product page. Choose \"error\" when the page shows an error, says that the content is not available or has no usable content. Choose \"other\" only when none of the other types applies.",
+  "choices": [
+    { "value": "homepage", "description": "The entry page of the website that introduces the site as a whole, usually reached at the root address." },
+    { "value": "category", "description": "An overview or listing that leads to several products, posts or other items." },
+    { "value": "product", "description": "A detail page for one single product, service or offer." },
+    { "value": "article", "description": "Editorial content such as a guide, how-to, news item or blog post." },
+    { "value": "landing", "description": "A campaign or service page built around one call to action, for example signing up, booking or requesting a quote." },
+    { "value": "local", "description": "A page for one physical location such as a store, branch or office, typically with address and opening hours." },
+    { "value": "contact", "description": "A page whose main purpose is to offer ways to get in touch, such as a form, an e-mail address or a phone number." },
+    { "value": "about", "description": "A page that presents the company, organisation, team or person behind the website." },
+    { "value": "legal", "description": "Legal information such as an imprint, a privacy policy or terms and conditions." },
+    { "value": "search-results", "description": "The results of a search carried out on the website itself." },
+    { "value": "account", "description": "Login, registration, user account, shopping cart or checkout." },
+    { "value": "media", "description": "A page centred on media: an image gallery, a video, audio or files to download." },
+    { "value": "error", "description": "An error page or a page without usable content, including empty pages and notices that the content is not available." },
+    { "value": "other", "description": "None of the types above fits the page." }
+  ],
+  "subject": "page",
+  "inputs": [
+    "url",
+    "title",
+    "h1",
+    "h2",
+    "structured_data_types",
+    { "field": "page_text", "max_chars": 3000 }
+  ]
+}

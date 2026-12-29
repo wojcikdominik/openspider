@@ -142,6 +142,9 @@ impl TableWriter for GuardedWriter {
         self.check()?;
         self.inner.finish()
     }
+    fn format(&self) -> Option<Format> {
+        self.inner.format()
+    }
 }
 impl GuardedWriter {
     fn check(&self) -> Result<(), ExportError> {
@@ -714,16 +717,25 @@ fn export_detail<'a>(
                                         )
                                         .map_err(|e| store_error(&e))?;
                                         if names.is_none() {
-                                            let header = os_export::links_export::link_header();
+                                            let header =
+                                                os_export::links_export::link_header_of(file)
+                                                    .map_err(export_error)?;
                                             out.header(&header).map_err(export_error)?;
                                             names = Some(header);
                                         }
-                                        for row in &p.rows {
-                                            out.row(
-                                                &os_export::links_export::link_kinds(),
-                                                &row[..15],
-                                            )
-                                            .map_err(export_error)?;
+                                        let kinds =
+                                            os_export::links_export::link_kinds_of(file)
+                                                .map_err(export_error)?;
+                                        let rules = if kinds.len() > 15 {
+                                            os_store::position_rules::names(file.conn(), &p.keys)
+                                                .map_err(|e| store_error(&e))?
+                                        } else {
+                                            Vec::new()
+                                        };
+                                        for (i, row) in p.rows.iter().enumerate() {
+                                            let mut row = row[..15].to_vec();
+                                            row.extend(rules.get(i).cloned().map(Value::from));
+                                            out.row(&kinds, &row).map_err(export_error)?;
                                         }
                                         offset += p.rows.len() as u64;
                                         if p.rows.is_empty() || offset >= p.total {
@@ -911,13 +923,21 @@ fn named<'a>(
                                         Some(f) => f(&job).map_err(export_error)?,
                                         None => e.header.iter().map(|n| (*n).into()).collect(),
                                     };
+                                    let header =
+                                        os_export::links_export::header_for(job.file, header)
+                                            .map_err(export_error)?;
                                     out.header(&header).map_err(export_error)?;
                                     (e.run)(&job, out.as_mut()).map_err(export_error)?;
                                 } else if let Some(e) = core::dynamic_entries(&s.config)
                                     .into_iter()
                                     .find(|e| e.name == name)
                                 {
-                                    out.header(&e.header).map_err(export_error)?;
+                                    let header = os_export::links_export::header_for(
+                                        job.file,
+                                        e.header.clone(),
+                                    )
+                                    .map_err(export_error)?;
+                                    out.header(&header).map_err(export_error)?;
                                     (e.run)(&job, out.as_mut()).map_err(export_error)?;
                                 } else if name == core::bulk_issues::BULK_NAME {
                                     core::bulk_issues::export_to(&job, out.as_mut(), &mut context)
@@ -1036,6 +1056,24 @@ fn panel<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'
         let s = catalog::session(app, &ctx)?;
         // M4-S02b (E-2 b, UI-064 [M4]): wie `sidebar.issues`/`sidebar.overview` ohne KI-Tabs bei Schalter aus.
         let preview = super::ai_preview::switch(app);
+        // OUT-025: die zuletzt im Fenster gezeigte Trefferliste, nicht eine neue Abfrage.
+        let search = match args.which {
+            PanelKind::SemanticSearch => Some(
+                super::ai_semantic::last_search(app, &ctx.window, &s.key).ok_or_else(|| {
+                    CmdError::new(ErrorCode::Unsupported, "err-embeddings-no-search")
+                })?,
+            ),
+            _ => None,
+        };
+        // AI-103: das zuletzt gezeigte Ergebnis; das Blatt heißt wie der Export „Ask the Crawl – <Name>“.
+        let answer = match args.which {
+            PanelKind::AskCrawl => Some(
+                super::ai_ask::last_result(app, &ctx.window, &s.key)
+                    .ok_or_else(|| CmdError::new(ErrorCode::Unsupported, "err-ask-no-result"))?,
+            ),
+            _ => None,
+        };
+        let sheet = answer.as_ref().map_or("Export".into(), |a| a.sheet());
         let worker = app.clone();
         let op = app
             .ops()
@@ -1055,7 +1093,7 @@ fn panel<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'
                                     &s.config,
                                     &work_token,
                                     &progress,
-                                    "Export",
+                                    &sheet,
                                 )
                                 .map_err(export_error)?;
                                 let tabs = // M4-D02a-N2: gemeinsame Stelle für Tabs und Spalten je Schalterstand.
@@ -1075,6 +1113,16 @@ fn panel<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'
                                     skipped: vec![],
                                 };
                                 match args.which {
+                                    PanelKind::SemanticSearch => {
+                                        if let Some(search) = &search {
+                                            search.write(out.as_mut()).map_err(export_error)?;
+                                        }
+                                    }
+                                    PanelKind::AskCrawl => {
+                                        if let Some(answer) = &answer {
+                                            answer.write(out.as_mut()).map_err(export_error)?;
+                                        }
+                                    }
                                     PanelKind::Issues => {
                                         core::bulk_issues::export_to(
                                             &job,

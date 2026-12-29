@@ -1,12 +1,12 @@
 {
   "id": "page-type",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "AI Page Type",
   "type": "choice",
-  "instructions": "Classify the page by its main purpose. Use the address, the title, the headings, the detected structured data types and the main content to decide what a visitor mainly finds or does on this page, and pick the one type that fits best. Judge this page on its own, not the website as a whole: a page that lists several products or posts is a category page, a page about one single product or offer is a product page. Choose \"error\" when the page shows an error, says that the content is not available or has no usable content. Choose \"other\" only when none of the other types applies.",
+  "instructions": "Classify the page by its main purpose. Use the address, the title, the headings, the detected structured data types and the main content to decide what a visitor mainly finds or does on this page, and pick the one type that fits best. First check the address: the entry page of the website, whose address has no path beyond \"/\" or only a language or country folder such as \"/en/\" or \"/de-at/\", is the homepage, even when it mainly lists products, categories or posts. For every other page, judge the page on its own, not the website as a whole: a page that lists several products or posts is a category page, a page about one single product or offer is a product page. Choose \"error\" when the page shows an error, says that the content is not available or has no usable content. Choose \"other\" only when none of the other types applies.",
   "choices": [
-    { "value": "homepage", "description": "The entry page of the website that introduces the site as a whole, usually reached at the root address." },
-    { "value": "category", "description": "An overview or listing that leads to several products, posts or other items." },
+    { "value": "homepage", "description": "The entry page of the website, reached at the root address or at the root of a language or country version; it introduces the site as a whole and often lists products, categories or posts." },
+    { "value": "category", "description": "An overview or listing that leads to several products, posts or other items and is not the entry page of the website." },
     { "value": "product", "description": "A detail page for one single product, service or offer." },
     { "value": "article", "description": "Editorial content such as a guide, how-to, news item or blog post." },
     { "value": "landing", "description": "A campaign or service page built around one call to action, for example signing up, booking or requesting a quote." },

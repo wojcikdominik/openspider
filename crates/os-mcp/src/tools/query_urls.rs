@@ -156,6 +156,10 @@ fn state_note(state: &FilterState) -> Option<String> {
             "Die Crawl-Analyse ist veraltet; der Filter liefert keine Zeilen, bis sie erneut gelaufen ist."
                 .to_string(),
         ),
+        FilterState::NeedsConfig(key) if key == os_analyze::semantic::VECTORS_MISSING => Some(format!(
+            "Für diesen Crawl gibt es keine Seitenvektoren; total und rows sind deshalb 0, aber keine echte Null. {}.",
+            os_analyze::semantic::VECTORS_MISSING_HINT
+        )),
         FilterState::NeedsConfig(key) => Some(format!(
             "Der Filter braucht die Einstellung {key}, die im Crawl ausgeschaltet war; total und rows sind \
              deshalb 0, aber keine echte Null."

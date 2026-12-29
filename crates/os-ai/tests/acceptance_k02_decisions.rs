@@ -576,45 +576,8 @@ async fn k8_unknown_top_level_fields_are_ignored() {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Kriterium 9: Bildeingaben, die nicht als Data-URL vorliegen, werden vor dem Senden geladen und kodiert; Bilder über
-// 20 MB → `Skipped (image too large)`.
-
-// spec: AI-004
-// Kriterium 9: Bild per HTTP-URL wird geladen und als Data-URL gesendet; keine HTTP-URL, keine file_id im Request.
-#[tokio::test]
-async fn k9_url_image_is_loaded_and_sent_as_data_url() {
-    let mock = Mock::start().await;
-    let png = tiny_png();
-    let png2 = png.clone();
-    let images = LocalServer::start(move |_| Canned::bytes(200, "image/png", png2.clone())).await;
-    let image_url = images.url("/bild.png");
-    let run = OpenAiDecisions::new(mock.http())
-        .decide_with_images(
-            &fast_limiter(),
-            Some("Passt der Alt-Text?".into()),
-            vec![ImageSource::Url(image_url.clone())],
-            &[Question::predicate(
-                "alt",
-                "Beschreibt der Alt-Text das Bild?",
-            )],
-            &DecideOptions::default(),
-        )
-        .await;
-    assert_eq!(run.result("alt").unwrap().status(), AiStatus::Success);
-    assert_eq!(
-        images.requests_to("/bild.png").len(),
-        1,
-        "Bild vor dem Senden geladen"
-    );
-    let bodies = mock.bodies_to("decisions");
-    assert_eq!(bodies.len(), 1);
-    let urls = image_urls(&bodies[0]);
-    assert_eq!(urls, vec![format!("data:image/png;base64,{}", b64(&png))]);
-    assert!(
-        !bodies[0].to_string().contains(&image_url),
-        "keine HTTP-URL gesendet"
-    );
-    assert!(!has_key(&bodies[0], "file_id"));
-}
+// 20 MB → `Skipped (image too large)`. Das Laden prüfen seit 1.2 `ai_images_run.rs` (os-ai) und `ai_images_loader.rs`
+// (os-engine), AI-026; der Adapter lädt nicht mehr (Ja des Nutzers vom 22.12.2026, K2-63).
 
 // spec: AI-004
 // spec: AI-020
@@ -639,29 +602,6 @@ async fn k9_image_over_20_mb_is_skipped_without_request() {
         assert_eq!(result.status(), AiStatus::SkippedImageTooLarge, "{name}");
         assert_eq!(result.status().to_string(), "Skipped (image too large)");
     }
-    assert_eq!(mock.requests_to("decisions").len(), 0);
-}
-
-// spec: AI-004
-// Kriterium 9: Bild über 20 MB per URL → nach dem Laden `Skipped (image too large)`, 0 Requests an Decisions.
-#[tokio::test]
-async fn k9_url_image_over_20_mb_is_skipped_without_request() {
-    let mock = Mock::start().await;
-    let big = png_of_size(21 * 1024 * 1024);
-    let images = LocalServer::start(move |_| Canned::bytes(200, "image/png", big.clone())).await;
-    let run = OpenAiDecisions::new(mock.http())
-        .decide_with_images(
-            &fast_limiter(),
-            Some("Bild".into()),
-            vec![ImageSource::Url(images.url("/gross.png"))],
-            &[Question::predicate("alt", "Alt passt?")],
-            &DecideOptions::default(),
-        )
-        .await;
-    assert_eq!(
-        run.result("alt").unwrap().status(),
-        AiStatus::SkippedImageTooLarge
-    );
     assert_eq!(mock.requests_to("decisions").len(), 0);
 }
 

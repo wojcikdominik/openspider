@@ -1,0 +1,65 @@
+## ohne-grenzen
+Skipped By Exclude|0
+Skipped Not In Include|0
+Skipped By Depth Limit|0
+Skipped By Redirect Limit|0
+Skipped By Folder Depth|0
+Skipped By Query Parameters|0
+Skipped By URL Length|0
+## tiefe
+Skipped By Exclude|0
+Skipped Not In Include|0
+Skipped By Depth Limit|1
+Skipped By Redirect Limit|0
+Skipped By Folder Depth|0
+Skipped By Query Parameters|0
+Skipped By URL Length|0
+## ordnertiefe
+Skipped By Exclude|0
+Skipped Not In Include|0
+Skipped By Depth Limit|0
+Skipped By Redirect Limit|0
+Skipped By Folder Depth|3
+Skipped By Query Parameters|0
+Skipped By URL Length|0
+## parameter
+Skipped By Exclude|0
+Skipped Not In Include|0
+Skipped By Depth Limit|0
+Skipped By Redirect Limit|0
+Skipped By Folder Depth|0
+Skipped By Query Parameters|3
+Skipped By URL Length|0
+## url-laenge
+Skipped By Exclude|0
+Skipped Not In Include|0
+Skipped By Depth Limit|0
+Skipped By Redirect Limit|0
+Skipped By Folder Depth|0
+Skipped By Query Parameters|0
+Skipped By URL Length|2
+## weiterleitungen
+Skipped By Exclude|0
+Skipped Not In Include|0
+Skipped By Depth Limit|0
+Skipped By Redirect Limit|1
+Skipped By Folder Depth|0
+Skipped By Query Parameters|0
+Skipped By URL Length|0
+## robots
+Skipped By Exclude|1
+Skipped Not In Include|0
+Skipped By Depth Limit|0
+Skipped By Redirect Limit|0
+Skipped By Folder Depth|0
+Skipped By Query Parameters|0
+Skipped By URL Length|0
+## sitzungsschutz
+Skipped By Exclude|0
+Skipped Not In Include|0
+Skipped By Depth Limit|0
+Skipped By Redirect Limit|0
+Skipped By Folder Depth|0
+Skipped By Query Parameters|0
+Skipped By URL Length|0
+Durch Sitzungsschutz übersprungen|2

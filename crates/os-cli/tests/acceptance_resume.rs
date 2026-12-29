@@ -925,16 +925,23 @@ async fn mcp_cannot_control_a_crawl_run_by_the_cli() {
     let (file, id) = only_file(&env);
 
     let mut mcp = spawn_mcp(&env, &["--allow", "crawl"]);
-    // Lesend sichtbar als laufend; Pause, Stopp und Fortsetzen sind nur im Besitzerprozess möglich.
+    // Pausieren und Fortsetzen gehen auch aus einem anderen Prozess (OUT-286, Nutzerentscheidung vom 09.11.2026); stoppen
+    // kann nur der Besitzer. Angepasst mit der Freigabe des Nutzers vom 23.12.2026: Vorher fehlte die Funktion.
     assert_eq!(mcp.state(&id), "Running");
-    for tool in ["pause_crawl", "stop_crawl", "resume_crawl"] {
-        let r = mcp.call(tool, json!({"crawl_id": id}));
-        assert!(
-            r.is_error,
-            "{tool} fremder Crawl ohne MCP-Fehler: {}",
-            r.text
-        );
-    }
+    wait_until("Besitzer nimmt Anforderungen an", WAIT, || {
+        meta_dump(&file).get("control").is_some_and(|v| v == "1")
+    });
+    let r = mcp.call("stop_crawl", json!({"crawl_id": id}));
+    assert!(
+        r.is_error,
+        "stop_crawl fremder Crawl ohne MCP-Fehler: {}",
+        r.text
+    );
+    let r = mcp.call("pause_crawl", json!({"crawl_id": id}));
+    assert!(!r.is_error, "pause_crawl fremder Crawl: {}", r.text);
+    mcp.wait_state(&id, "Paused", WAIT);
+    let r = mcp.call("resume_crawl", json!({"crawl_id": id}));
+    assert!(!r.is_error, "resume_crawl fremder Crawl: {}", r.text);
     mcp.close();
     let run = finish(child).await;
     assert_eq!(run.code, 0, "{}", run.dump());

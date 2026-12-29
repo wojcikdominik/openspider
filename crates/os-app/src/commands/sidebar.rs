@@ -20,10 +20,11 @@ pub(crate) fn summary_rows(summary: Vec<(String, u64)>) -> Vec<SummaryRow> {
     summary
         .into_iter()
         .map(|(key, count)| SummaryRow {
+            // INTEG-085: Der Zähler nennt Links, kein Anteil an den URLs.
+            pct: (encountered > 0 && key != os_store::position_rules::COUNTER)
+                .then(|| (count as f64 * 1000.0 / encountered as f64).round() / 10.0),
             key,
             count,
-            pct: (encountered > 0)
-                .then(|| (count as f64 * 1000.0 / encountered as f64).round() / 10.0),
         })
         .collect()
 }
@@ -89,13 +90,35 @@ fn overview<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFutur
     })
 }
 pub(crate) fn issue_rows(
+    cfg: &os_model::CrawlConfig,
     counts: &[os_analyze::views::FilterCount],
     args: &IssuesArgs,
 ) -> Vec<IssueRow> {
     let search = args.search.as_deref().unwrap_or("").to_lowercase();
-    os_analyze::issues::issues_from_counts(counts)
+    let catalog = os_analyze::issues::Issues::new(cfg);
+    let show = match args.show.unwrap_or_default() {
+        IssueShowDto::Found => os_analyze::issues::IssueShow::Found,
+        IssueShowDto::All => os_analyze::issues::IssueShow::All,
+        IssueShowDto::Disabled => os_analyze::issues::IssueShow::Disabled,
+    };
+    // UI-151: Kennzeichen „angepasst“ mit den Standardwerten, Kennzeichen „aus“.
+    let standard = |id: &str| {
+        catalog
+            .is_customised(id)
+            .then(|| catalog.standard().find(|e| e.id == id))
+            .flatten()
+            .map(|e| IssueBadge {
+                issue_type: catalog::issue_type(e.issue_type),
+                priority: catalog::priority(e.priority),
+            })
+    };
+    catalog
+        .rows(counts, show)
         .into_iter()
         .map(|r| IssueRow {
+            standard: standard(&r.id),
+            disabled: catalog.by_id(&r.id).is_some_and(|e| !catalog.is_enabled(e)),
+            detection: catalog.detection(&r.id).map(str::to_string),
             id: format!("{}/{}", r.tab, r.filter),
             tab: r.tab,
             filter: r.filter,
@@ -129,7 +152,7 @@ fn issues<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<
             .filter(|c| super::ai_preview::shows_name(preview, &c.tab))
             .cloned()
             .collect();
-        to_json(&issue_rows(&counts, &args))
+        to_json(&issue_rows(&s.config, &counts, &args))
     })
 }
 
@@ -410,7 +433,8 @@ fn explain<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture
             .current(&ctx.window)
             .map(|s| s.config)
             .unwrap_or_default();
-        let entry = os_analyze::issues::catalog()
+        let catalog = os_analyze::issues::Issues::new(&cfg);
+        let entry = catalog
             .iter()
             .find(|e| {
                 e.id == args.issue_id
@@ -429,14 +453,18 @@ fn explain<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture
         } else {
             os_analyze::issues::Lang::En
         };
-        let text = os_analyze::issues::texts(&entry.doc_key, lang, &params)
+        let text = catalog
+            .texts(entry, lang, &params)
             .ok_or_else(|| CmdError::new(ErrorCode::NotFound, "err-issue-text-not-found"))?;
         to_json(&IssueText {
             what: text.what,
             why: text.why,
             fix: text.fix,
-            rule: Some(format!("{} / {}", entry.type_rule, entry.priority_rule)),
-            learn_more_url: Some(format!("docs/issues/{}.md", entry.doc_key)),
+            rule: (!entry.type_rule.is_empty() && !entry.priority_rule.is_empty())
+                .then(|| format!("{} / {}", entry.type_rule, entry.priority_rule)),
+            // Eigene Fragen haben keine Doku-Seite (08 AI-041).
+            learn_more_url: os_analyze::issues::entry_by_doc_key(&entry.doc_key)
+                .map(|e| format!("docs/issues/{}.md", e.doc_key)),
         })
     })
 }

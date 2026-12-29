@@ -1,0 +1,34 @@
+[issues.ai-decisions-soft-404-placeholder-ai]
+what = "According to the AI model, the page is an error or placeholder page although it returns status 200."
+why = "Search engines may treat such pages as soft 404s and leave them out of the index; visitors find no content."
+fix = "Check the page. Return status 404 or 410 for missing content, redirect to a suitable page or add the content."
+
+[issues.ai-decisions-title-not-matching-content-ai]
+what = "According to the AI model, the page title does not match the main content of the page."
+why = "A mismatched title sets wrong expectations in search results, and search engines are more likely to replace it."
+fix = "Compare the title with the content and reword the title so that it names the topic of the page."
+
+[issues.ai-decisions-meta-description-not-matching-content-ai]
+what = "According to the AI model, the meta description does not match the main content of the page."
+why = "A mismatched description promises something in search results that the page does not offer."
+fix = "Compare the description with the content and summarize what the page actually offers."
+
+[issues.ai-decisions-language-mismatch-ai]
+what = "According to the AI model, the main content is not written in the language stated by the page's lang attribute or hreflang annotation."
+why = "Conflicting language signals can cause the wrong language version to be served or the text to be read aloud incorrectly."
+fix = "Align the lang attribute and hreflang annotations with the actual language of the content, or translate the content."
+
+[issues.ai-decisions-low-content-quality-ai]
+what = "The AI model rates the main content of the page below the configured threshold for helpful content."
+why = "Content that hardly answers the visitor's question performs worse in search and is cited less often."
+fix = "Answer the core question of the page completely and add specific details, evidence or information of your own."
+
+[issues.ai-decisions-ymyl-with-low-content-quality-ai]
+what = "The AI model assigns the page to a sensitive topic such as health, finance, law or safety and rates its content below the threshold."
+why = "Weak content on these topics can harm visitors, and search engines apply stricter standards."
+fix = "Revise these pages first: have the statements reviewed by an expert, name sources and authors, and add missing information."
+
+[issues.images-alt-text-not-describing-image-ai]
+what = "According to the AI model, the alternative text does not describe the image."
+why = "People who cannot see the image get no information or the wrong one."
+fix = "Check the image and briefly describe its content or function in the alternative text."

@@ -84,10 +84,9 @@ mod tests {
         let on = visible_tabs(PreviewSwitch::ON, all());
         let all = all();
         assert_eq!(ids(&on), ids(&all));
-        // 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
-        assert_eq!(off.len(), all.len() - 3);
-        assert!(!ids(&on).contains(&"AI"));
-        for tab in ["AI Decisions", "AI Suggestions", "AI Search"] {
+        // Vier KI-Tabs, „AI“ ist mit INTEG-174 gebaut (in 1.1 drei, K4-106).
+        assert_eq!(off.len(), all.len() - 4);
+        for tab in ["AI", "AI Decisions", "AI Suggestions", "AI Search"] {
             assert!(ids(&on).contains(&tab), "{tab}");
             assert!(!ids(&off).contains(&tab), "{tab}");
         }
@@ -132,9 +131,9 @@ mod tests {
         set(true).await.unwrap();
         assert_eq!(switch(&app), PreviewSwitch::ON);
         let on = tabs().await;
-        // K4-106: drei KI-Tabs (vorher 4).
-        assert_eq!(ai(&on), 3, "{on:?}");
-        assert_eq!(on.len(), off.len() + 3);
+        // Vier KI-Tabs, „AI“ ist mit INTEG-174 gebaut (in 1.1 drei, K4-106).
+        assert_eq!(ai(&on), 4, "{on:?}");
+        assert_eq!(on.len(), off.len() + 4);
         set(false).await.unwrap();
         assert_eq!(ai(&tabs().await), 0);
     }
@@ -188,7 +187,7 @@ mod tests {
             .iter()
             .filter(|t| t["id"].as_str().is_some_and(is_ai_tab))
             .count();
-        assert_eq!(ai, 3, "{tabs}"); // K4-106: drei KI-Tabs (vorher 4)
+        assert_eq!(ai, 4, "{tabs}"); // mit „AI“ (INTEG-174); in 1.1 drei (K4-106)
         let settings = app
             .dispatch(
                 crate::CallCtx::for_window("main"),

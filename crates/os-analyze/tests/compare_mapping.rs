@@ -258,3 +258,23 @@ fn the_test_tab_shows_each_step() {
     assert!(!root.steps[1].matched);
     assert_eq!(root.output, www("/"));
 }
+
+// Ein Crawl von früher nennt alle Seiten mit den Zugangsdaten seiner Start-URL, ein neuer ohne sie: dieselben Seiten.
+// spec: CRAWL-001
+// spec: OUT-142
+#[tokio::test(flavor = "multi_thread")]
+async fn an_earlier_crawl_with_credentials_pairs_with_a_new_one() {
+    let (old, new) = (v1().await, v2().await);
+    let pairs = compare(&old, &new, &[]).pairing().pairs();
+    assert!(pairs > 0);
+    old.file
+        .conn()
+        .execute_batch(
+            "UPDATE urls SET url = replace(url, '://', '://n:k@'); \
+             UPDATE crawl_meta SET value = replace(value, '://', '://n:k@') WHERE key = 'start_url'",
+        )
+        .unwrap();
+    let cmp = compare(&old, &new, &[]);
+    assert_eq!(cmp.pairing().pairs(), pairs);
+    assert!(cmp.pairing().collisions.is_empty());
+}

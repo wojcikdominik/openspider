@@ -9,6 +9,8 @@ use std::{
 use tokio::sync::Notify;
 use url::Url;
 
+use crate::frontier::QueueItem;
+
 struct State {
     auto_mode: bool,
     responses: u64,
@@ -25,6 +27,34 @@ struct State {
     samples: VecDeque<u32>,
     delay_cap_reported: bool,
     timer_anchor: Option<(Duration, tokio::time::Instant)>,
+    /// Neustart nach einer Host-Pause (CRAWL-149): ein Abruf zur Zeit, bis der Mindestabstand wieder entfällt. Der Wert ist
+    /// der Mindestabstand davor.
+    restarting: Option<Duration>,
+    /// Bis zu [`ANSWERED_MAX`] verschiedene zuletzt beantwortete URLs des Crawls, die jüngste am Ende (CRAWL-149); die
+    /// robots.txt zählt nicht.
+    answered: Vec<Answered>,
+}
+/// Mindestabstand nach einer Host-Pause (CRAWL-149).
+const RESTART_SPACING: Duration = Duration::from_secs(1);
+/// Beantwortete URLs je Host, die für Prüfabrufe gemerkt werden (CRAWL-149).
+pub(crate) const ANSWERED_MAX: usize = 3;
+/// Das Nötige für einen erneuten Abruf; bei Tausenden externen Hosts zählt jedes Feld.
+struct Answered {
+    at: Duration,
+    id: os_model::UrlId,
+    url: Box<str>,
+    purpose: crate::frontier::Purpose,
+    session: u32,
+    priority: u8,
+}
+impl Answered {
+    fn item(&self) -> QueueItem {
+        QueueItem {
+            session: self.session,
+            priority: self.priority,
+            ..QueueItem::probe(self.id, self.url.clone(), self.purpose)
+        }
+    }
 }
 impl Default for State {
     fn default() -> Self {
@@ -44,10 +74,34 @@ impl Default for State {
             samples: VecDeque::new(),
             delay_cap_reported: false,
             timer_anchor: None,
+            restarting: None,
+            answered: Vec::new(),
         }
     }
 }
 impl State {
+    /// Merkt die gerade beantwortete URL.
+    fn note_answer(&mut self, item: &QueueItem, now: Duration) {
+        if let Some(i) = self.answered.iter().position(|a| a.id == item.id) {
+            self.answered[i..].rotate_left(1);
+            if let Some(last) = self.answered.last_mut() {
+                last.at = now;
+            }
+            return;
+        }
+        if self.answered.len() == ANSWERED_MAX {
+            self.answered.remove(0);
+        }
+        self.answered.reserve_exact(1);
+        self.answered.push(Answered {
+            at: now,
+            id: item.id,
+            url: item.url.clone(),
+            purpose: item.purpose,
+            session: item.session,
+            priority: item.priority,
+        });
+    }
     // Review decision: an isolated 503 without Retry-After is handled by retry.
     // A burst needs two overload responses within BOTH 10 s and 20 responses.
     fn overload(&mut self, status: u16, retry: Option<Duration>, now: Duration) -> bool {
@@ -85,11 +139,41 @@ impl State {
         }
     }
 }
+impl State {
+    /// CRAWL-146 (Nachtrag 11.12.2026): gedrosselt, solange ein Mindestabstand gilt oder eine Pause nach
+    /// `Retry-After` bzw. die 60-s-Drosselung nach CRAWL-097 läuft.
+    fn throttled(&mut self, clock: &dyn Clock) -> bool {
+        let now = self.now(clock);
+        !self.spacing.is_zero()
+            || self.paused_until.max(self.throttle_until) > now
+            || self
+                .adapter_pause
+                .is_some_and(|t| t > tokio::time::Instant::now())
+    }
+}
 #[derive(Default)]
 struct Host {
+    /// Hostname ohne Port; http und https desselben Hosts werden gemeinsam gemeldet.
+    name: String,
     state: Mutex<State>,
     changed: Notify,
 }
+/// Meldung der Host-Steuerung für den nächsten UI-Tick.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NetworkNotice {
+    /// Crawl-delay der robots.txt auf 60 s gekappt (CRAWL-145).
+    CrawlDelayCapped { host: String },
+    /// Beginn der Drosselung eines Hosts (CRAWL-146, CRAWL-097).
+    Throttled { host: String },
+    /// Ende der Drosselung eines Hosts (CRAWL-146, Nachtrag 11.12.2026).
+    ThrottleCleared { host: String },
+    /// Beginn oder Ende einer Host-Pause (CRAWL-149).
+    HostPause(crate::host_pause::HostEvent),
+    /// Verworfener Eintrag aus „Diese Sitemaps crawlen“ (CRAWL-148).
+    SitemapEntryRejected(crate::sitemaps::RejectedSitemap),
+}
+/// Höchstzahl vorgemerkter Meldungen zwischen zwei Ticks.
+const NOTICE_CAP: usize = 256;
 pub struct HostPermit {
     host: Option<Arc<Host>>,
 }
@@ -124,7 +208,9 @@ impl PaceCancellation {
 }
 pub struct HostPacer {
     cancellation: Arc<PaceCancellation>,
-    notices: Arc<Mutex<Vec<String>>>,
+    notices: Arc<Mutex<Vec<NetworkNotice>>>,
+    /// Hosts, deren Drosselung zuletzt als begonnen gemeldet wurde.
+    reported: Mutex<std::collections::BTreeSet<String>>,
     auto_start: std::sync::atomic::AtomicBool,
     cap: Option<u32>,
     hosts: Mutex<HashMap<String, Arc<Host>>>,
@@ -137,12 +223,96 @@ impl HostPacer {
     pub async fn sleep_unless_cancelled(&self, wait: Duration) {
         tokio::select! { _ = tokio::time::sleep(wait) => {}, _ = self.cancellation.cancelled() => {} }
     }
-    pub fn notices(&self) -> Arc<Mutex<Vec<String>>> {
+    pub fn notices(&self) -> Arc<Mutex<Vec<NetworkNotice>>> {
         self.notices.clone()
+    }
+    pub(crate) fn report_rejected_sitemaps(&self, entries: Vec<crate::sitemaps::RejectedSitemap>) {
+        self.notices
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .extend(entries.into_iter().map(NetworkNotice::SitemapEntryRejected));
+    }
+    pub(crate) fn report_host_event(&self, event: crate::host_pause::HostEvent) {
+        self.notices
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(NetworkNotice::HostPause(event));
+    }
+    /// CRAWL-149: Nach einer Pause beginnt der Host mit einem Abruf zur Zeit und 1 s Abstand; danach regeln Auto-Tempo
+    /// und adaptive Drosselung. `host` ist der Hostname, mit Port, wenn die Adressen einen nennen.
+    pub(crate) fn restart_slowly(&self, host: &str) {
+        let hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        for (key, pace) in hosts.iter() {
+            if pace.name != host && key != host {
+                continue;
+            }
+            let mut s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
+            s.limit = 1;
+            s.restarting = s.restarting.or(Some(s.spacing));
+            s.spacing = s.spacing.max(RESTART_SPACING);
+            s.successes = 0;
+            s.fast = 0;
+        }
+    }
+    /// CRAWL-149: Der Host ist nachweislich da. Der Neustart ist zu Ende und mit ihm sein Mindestabstand; ein größerer aus
+    /// CRAWL-146 bleibt.
+    pub(crate) fn end_slow_restart(&self, host: &str) {
+        let hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        for (key, pace) in hosts.iter() {
+            if pace.name != host && key != host {
+                continue;
+            }
+            let mut s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
+            let Some(before) = s.restarting.take() else {
+                continue;
+            };
+            if s.spacing <= RESTART_SPACING {
+                s.spacing = before.min(s.spacing);
+            }
+            if !s.auto_mode {
+                s.limit = self.cap.map_or(usize::MAX, |n| n as usize);
+            }
+            drop(s);
+            pace.changed.notify_waiters();
+        }
+    }
+    /// CRAWL-149: Hat `host` in diesem Lauf nie geantwortet, ein anderer Host aber nach `since`? Geht alle Hosts durch und
+    /// wird nur gefragt, wenn ein nicht antwortender Host erkannt ist; die Merker liegen im ohnehin geführten Zustand.
+    pub(crate) fn only_this_host_is_silent(&self, host: &str, since: Duration) -> bool {
+        let hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        let mut others_answer = false;
+        for (key, pace) in hosts.iter() {
+            let s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
+            if pace.name == host || key == host {
+                if !s.answered.is_empty() {
+                    return false;
+                }
+            } else {
+                others_answer |= s.answered.last().is_some_and(|a| a.at > since);
+            }
+        }
+        others_answer
+    }
+    /// CRAWL-149: Einträge der URLs, die `host` in diesem Lauf zuletzt beantwortet hat, die jüngste zuerst.
+    pub(crate) fn last_answered(&self, host: &str) -> Vec<QueueItem> {
+        let hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        let of_host = hosts
+            .iter()
+            .filter(|(key, pace)| pace.name == host || *key == host);
+        // http und https führen getrennte Zustände.
+        let mut all = Vec::new();
+        for (_, pace) in of_host {
+            let s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
+            all.extend(s.answered.iter().map(|a| (a.at, a.item())));
+        }
+        all.sort_by_key(|(at, item)| std::cmp::Reverse((*at, item.id.0)));
+        all.truncate(ANSWERED_MAX);
+        all.into_iter().map(|(_, item)| item).collect()
     }
     pub fn new(cap: Option<u32>) -> Self {
         Self {
             notices: Arc::default(),
+            reported: Mutex::default(),
             cancellation: Arc::default(),
             auto_start: std::sync::atomic::AtomicBool::new(false),
             cap: cap.filter(|n| *n > 0),
@@ -167,6 +337,7 @@ impl HostPacer {
             .or_insert_with(|| {
                 let auto_mode = self.auto_start.load(std::sync::atomic::Ordering::SeqCst);
                 Arc::new(Host {
+                    name: url.host_str().unwrap_or("").to_string(),
                     state: Mutex::new(State {
                         auto_mode,
                         limit: if auto_mode {
@@ -206,6 +377,19 @@ impl HostPacer {
         cfg: &CrawlConfig,
         clock: &dyn Clock,
     ) {
+        self.before_fetch_unless(url, crawl_delay, cfg, clock, || false)
+            .await;
+    }
+    /// Wie [`before_fetch`](Self::before_fetch). `held` wird nach jedem Warten gefragt, bevor ein Startplatz belegt ist:
+    /// Bei `true` endet das Warten ohne Abruf und ohne Startplatz, und das Ergebnis ist `false` (CRAWL-149).
+    pub(crate) async fn before_fetch_unless(
+        &self,
+        url: &Url,
+        crawl_delay: Option<f64>,
+        cfg: &CrawlConfig,
+        clock: &dyn Clock,
+        held: impl Fn() -> bool,
+    ) -> bool {
         let host = self.host(url);
         let capped = cfg.robots.respect_crawl_delay && crawl_delay.is_some_and(|n| n > 60.0);
         let crawl_delay = if cfg.robots.respect_crawl_delay {
@@ -223,18 +407,20 @@ impl HostPacer {
                     s.delay_cap_reported = true;
                     tracing::info!(host = url.host_str(), "Crawl-delay auf 60 s begrenzt");
                     let mut notices = self.notices.lock().unwrap_or_else(|p| p.into_inner());
-                    if notices.len() < 256 {
-                        notices.push(format!(
-                            "Crawl-delay auf 60 s begrenzt: {}",
-                            url.host_str().unwrap_or("")
-                        ));
+                    if notices.len() < NOTICE_CAP {
+                        notices.push(NetworkNotice::CrawlDelayCapped {
+                            host: url.host_str().unwrap_or("").to_string(),
+                        });
                     }
                 }
                 if auto(cfg) && !s.auto_mode {
                     s.limit = 1;
                 }
                 s.auto_mode = auto(cfg);
-                if !auto(cfg) {
+                if s.restarting.is_some() && s.spacing.is_zero() {
+                    s.restarting = None;
+                }
+                if !auto(cfg) && s.restarting.is_none() {
                     s.limit = self.cap.map_or(usize::MAX, |n| n as usize);
                     host.changed.notify_waiters();
                 }
@@ -268,16 +454,34 @@ impl HostPacer {
                 }
             };
             if wait.is_zero() {
-                return;
+                return true;
             }
-            tokio::select! { _ = tokio::time::sleep(wait) => {}, _ = self.cancellation.cancelled() => return }
+            tokio::select! { _ = tokio::time::sleep(wait) => {}, _ = self.cancellation.cancelled() => return true }
+            if held() {
+                return false;
+            }
         }
     }
     pub fn on_result(&self, url: &Url, result: &FetchResult, cfg: &CrawlConfig, clock: &dyn Clock) {
+        self.on_item_result(url, None, result, cfg, clock);
+    }
+    /// Wie [`on_result`](Self::on_result) für einen Eintrag der Warteschlange.
+    pub(crate) fn on_item_result(
+        &self,
+        url: &Url,
+        item: Option<&QueueItem>,
+        result: &FetchResult,
+        cfg: &CrawlConfig,
+        clock: &dyn Clock,
+    ) {
         let host = self.host(url);
         let mut s = host.state.lock().unwrap_or_else(|p| p.into_inner());
         let now = s.now(clock);
-        let was_throttled = !s.spacing.is_zero() || s.paused_until.max(s.throttle_until) > now;
+        if crate::host_pause::unanswered(result).is_none() {
+            if let Some(item) = item {
+                s.note_answer(item, now);
+            }
+        }
         let (status, elapsed, timeout, retry) = match &result.outcome {
             FetchOutcome::Response(r) => (
                 r.status,
@@ -363,14 +567,63 @@ impl HostPacer {
                 s.samples.push_back(elapsed);
             }
         }
-        if !was_throttled && (!s.spacing.is_zero() || s.paused_until.max(s.throttle_until) > now) {
-            let mut notices = self.notices.lock().unwrap_or_else(|p| p.into_inner());
-            let message = format!("Gedrosselt: {}", url.host_str().unwrap_or(""));
-            if notices.len() < 256 && !notices.contains(&message) {
-                notices.push(message);
+        drop(s);
+        host.changed.notify_waiters();
+        self.report(Some(&host.name), clock);
+    }
+    /// CRAWL-146 (Nachtrag 11.12.2026): meldet Beginn und Ende der Drosselung je Host, auch wenn eine Pause oder
+    /// die 60-s-Drosselung nur durch Zeitablauf endet. Wird mit jedem Fortschritts-Tick des Kerns aufgerufen.
+    pub fn report_throttle_changes(&self, clock: &dyn Clock) {
+        self.report(None, clock);
+    }
+    /// Meldet zum Laufende das Ende jeder noch gemeldeten Drosselung; ein fortgesetzter Lauf beginnt ungedrosselt.
+    pub fn report_run_end(&self) {
+        let mut reported = self.reported.lock().unwrap_or_else(|p| p.into_inner());
+        let mut notices = self.notices.lock().unwrap_or_else(|p| p.into_inner());
+        while let Some(host) = reported.pop_first() {
+            notices.push(NetworkNotice::ThrottleCleared { host });
+        }
+    }
+    fn report(&self, only: Option<&str>, clock: &dyn Clock) {
+        // Die Sperre gilt für die ganze Auswertung: Tick und Antwort melden nie einen überholten Zustand.
+        let mut reported = self.reported.lock().unwrap_or_else(|p| p.into_inner());
+        let hosts: Vec<Arc<Host>> = self
+            .hosts
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .values()
+            .filter(|h| only.is_none_or(|name| h.name == name))
+            .cloned()
+            .collect();
+        // http und https desselben Hosts: gedrosselt, solange einer der beiden gedrosselt ist.
+        let mut states = std::collections::BTreeMap::<String, bool>::new();
+        for host in &hosts {
+            let throttled = host
+                .state
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .throttled(clock);
+            *states.entry(host.name.clone()).or_default() |= throttled;
+        }
+        let mut notices = self.notices.lock().unwrap_or_else(|p| p.into_inner());
+        for (name, now) in states {
+            if now == reported.contains(&name) {
+                continue;
+            }
+            // Bei voller Warteschlange bleibt der gemeldete Zustand stehen; der nächste Tick holt die Meldung nach.
+            if notices.len() >= NOTICE_CAP {
+                break;
+            }
+            if now {
+                tracing::info!(host = name.as_str(), "Drosselung beginnt");
+                reported.insert(name.clone());
+                notices.push(NetworkNotice::Throttled { host: name });
+            } else {
+                tracing::info!(host = name.as_str(), "Drosselung endet");
+                reported.remove(&name);
+                notices.push(NetworkNotice::ThrottleCleared { host: name });
             }
         }
-        host.changed.notify_waiters();
     }
     /// Clockless adapter for overload responses. Retry-After is a one-shot Tokio
     /// pause (capped at 300 s), never permanent spacing. Without Retry-After only
@@ -390,18 +643,18 @@ impl HostPacer {
         }
         host.changed.notify_waiters();
     }
+    #[cfg(test)]
+    pub(crate) fn spacing_and_limit(&self, url: &Url) -> (Duration, usize) {
+        let host = self.host(url);
+        let s = host.state.lock().unwrap_or_else(|p| p.into_inner());
+        (s.spacing, s.limit)
+    }
     /// Momentaufnahme für Fortschrittsanzeigen und deterministische Tests.
     pub fn status(&self, url: &Url, clock: &dyn Clock) -> (usize, bool) {
         let host = self.host(url);
         let mut s = host.state.lock().unwrap_or_else(|p| p.into_inner());
-        let now = s.now(clock);
-        (
-            s.limit,
-            !s.spacing.is_zero()
-                || s.paused_until.max(s.throttle_until) > now
-                || s.adapter_pause
-                    .is_some_and(|t| t > tokio::time::Instant::now()),
-        )
+        let throttled = s.throttled(clock);
+        (s.limit, throttled)
     }
 }
 fn auto(cfg: &CrawlConfig) -> bool {

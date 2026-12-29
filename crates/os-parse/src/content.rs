@@ -49,9 +49,27 @@ struct TokenCounter {
     list_items: u64,
     token_chars: u64,
     in_token: bool,
+    /// Bereiche der Links (`<a href>`) in `text`; `None` zeichnet nicht auf.
+    links: Option<Vec<std::ops::Range<usize>>>,
+    /// Anfang des offenen Links.
+    open_link: Option<usize>,
 }
 
 impl TokenCounter {
+    fn open_link(&mut self) {
+        if let (Some(_), Some(text)) = (&self.links, &self.text) {
+            self.open_link = Some(text.len());
+        }
+    }
+
+    fn close_link(&mut self) {
+        if let (Some(links), Some(text), Some(start)) =
+            (&mut self.links, &self.text, self.open_link.take())
+        {
+            links.push(start..text.len());
+        }
+    }
+
     fn push_text(&mut self, text: &str) {
         if !self.keep_breaks {
             if let Some(out) = &mut self.text {
@@ -106,7 +124,7 @@ impl TokenCounter {
 }
 
 /// Regeln für den Durchlauf: Namen sind klein geschrieben, Klassen/IDs exakt.
-struct Rules {
+pub(crate) struct Rules {
     include_elements: Vec<String>,
     include_classes: Vec<String>,
     include_ids: Vec<String>,
@@ -138,7 +156,7 @@ fn token_list(list: &[String]) -> Vec<String> {
 }
 
 impl Rules {
-    fn for_area(area: &ContentAreaConfig) -> Self {
+    pub(crate) fn for_area(area: &ContentAreaConfig) -> Self {
         Rules {
             include_elements: lower_list(&area.include_elements),
             include_classes: token_list(&area.include_classes),
@@ -154,7 +172,7 @@ impl Rules {
     }
 
     /// Gesamter Body ohne Konfiguration (Text Ratio).
-    fn whole_body() -> Self {
+    pub(crate) fn whole_body() -> Self {
         Rules {
             include_elements: Vec::new(),
             include_classes: Vec::new(),
@@ -169,7 +187,7 @@ impl Rules {
         }
     }
 
-    fn has_include(&self) -> bool {
+    pub(crate) fn has_include(&self) -> bool {
         !(self.include_elements.is_empty()
             && self.include_classes.is_empty()
             && self.include_ids.is_empty())
@@ -183,7 +201,7 @@ impl Rules {
         }
     }
 
-    fn excluded(&self, el: &scraper::node::Element) -> bool {
+    pub(crate) fn excluded(&self, el: &scraper::node::Element) -> bool {
         matches_rule(
             el,
             &self.exclude_elements,
@@ -192,7 +210,7 @@ impl Rules {
         )
     }
 
-    fn included(&self, el: &scraper::node::Element) -> bool {
+    pub(crate) fn included(&self, el: &scraper::node::Element) -> bool {
         matches_rule(
             el,
             &self.include_elements,
@@ -232,7 +250,7 @@ fn matches_rule(
 }
 
 /// Das `<body>`-Element des HTML-Baums (der Tree-Builder legt es immer an, außer bei Frameset-Dokumenten).
-fn body_of(doc: &Document) -> Option<ElementRef<'_>> {
+pub(crate) fn body_of(doc: &Document) -> Option<ElementRef<'_>> {
     doc.html()
         .root_element()
         .children()
@@ -283,6 +301,9 @@ fn walk_into(body: ElementRef, rules: &Rules, mut counter: TokenCounter) -> Toke
                         include_depth += 1;
                     }
                     include_marks.push(hit);
+                    if name == "a" && el.attr("href").is_some() {
+                        counter.open_link();
+                    }
                     if rules.count_list_items
                         && (!has_include || include_depth > 0)
                         && name == "li"
@@ -307,6 +328,9 @@ fn walk_into(body: ElementRef, rules: &Rules, mut counter: TokenCounter) -> Toke
                     }
                     if include_marks.pop() == Some(true) {
                         include_depth -= 1;
+                    }
+                    if el.name() == "a" {
+                        counter.close_link();
                     }
                     if rules.separate_anchors && el.name() == "a" {
                         counter.inline_boundary();
@@ -416,6 +440,40 @@ pub fn analyze_with_source(
 /// Text des Inhaltsbereichs; Blockgrenzen bleiben für die Satzanalyse erhalten.
 pub fn area_text(doc: &Document, area: &ContentAreaConfig) -> String {
     body_text_with_breaks(doc, &Rules::for_area(area))
+}
+
+/// [`area_text`] mit den Bereichen (Bytes) der Links (`<a href>`) darin, ohne Leerraum am Rand. Links ohne Text fehlen.
+pub fn area_text_with_links(
+    doc: &Document,
+    area: &ContentAreaConfig,
+) -> (String, Vec<std::ops::Range<usize>>) {
+    let Some(body) = body_of(doc) else {
+        return Default::default();
+    };
+    let counter = walk_into(
+        body,
+        &Rules::for_area(area),
+        TokenCounter {
+            text: Some(String::new()),
+            keep_breaks: true,
+            links: Some(Vec::new()),
+            ..Default::default()
+        },
+    );
+    let raw = counter.text.unwrap_or_default();
+    let cut = raw.len() - raw.trim_start().len();
+    let links = counter
+        .links
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|l| {
+            let text = &raw[l.clone()];
+            let start = l.start + (text.len() - text.trim_start().len());
+            let end = start + text.trim().len();
+            (start < end).then(|| start - cut..end - cut)
+        })
+        .collect();
+    (raw.trim().to_owned(), links)
 }
 
 /// Text mit erhaltenen Blockgrenzen für die Regeln `rules`.

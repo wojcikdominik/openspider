@@ -2,7 +2,11 @@
 
 K3-11: Ab `1.0.0-beta.1` gehört jede veröffentlichte Version hierher. Vorherige
 Schemastände sind synthetische, kleine Dateien aus dem eigenen Code. Schema blieb
-nach K2-99 bis 1.0 bei **v5**; **v6** kommt mit M4-F01 (`0006_ai.sql`, KI-Tabellen).
+nach K2-99 bis 1.0 bei **v5**; **v6** kommt mit M4-F01 (`0006_ai.sql`, KI-Tabellen), **v7** mit S2
+(`0007_read_views.sql`, Lesesichten für Quelltext und Antwort-Header), **v8** mit S1d (`0008_private_targets.sql`,
+Manifest-Schlüssel des Zielschutzes), **v9** mit S3 (`0009_restrictions.sql`, Abweisungszähler im Manifest), **v10** mit S2b
+(`0010_site_file_views.sql`, Lesesichten für robots.txt und Sitemap-Dateien), **v11** mit S45-0 (`0011_trap_evidence.sql`, Belege von Musterdeckel und
+Fallenwächter), **v12** mit M4-R0a (`0012_bundle_1_2.sql`, leere Tabellen und Spalten für Release 1.2).
 Keine Kunden- oder Referenzproduktdaten.
 
 Alle folgenden Quellen stammen aus Commit
@@ -17,6 +21,18 @@ Alle folgenden Quellen stammen aus Commit
 | `schema-v5/crawl.ospider` | Migrationen 0001–0005, Konfiguration v2, gleicher Zusatzfakt in kompakter Speicherung |
 | `schema-v6/crawl.ospider` | M4-F01: Migrationen 0001–0005 aus obigem Commit plus `0006_ai.sql` aus dem ausgecheckten Stand (leere KI-Tabellen), sonst wie v5; erzeugt mit `generate.py --only-schema 6`, v1–v5 dabei unverändert |
 | `schema-v6/internal_all.csv` | Kopie von `schema-v5/internal_all.csv` (gleiche Nutzdaten, KI-Tabellen leer) |
+| `schema-v7/crawl.ospider` | S2 (OUT-276): wie v6, zusätzlich `0007_read_views.sql` aus dem ausgecheckten Stand (Lesesichten `q_page_html`, `q_response_headers`, Spalten `page_html.body_bytes`/`truncated`, `q_urls.redirect_url` in Anzeigeform); erzeugt mit `generate.py --only-schema 7`, v1–v6 dabei unverändert |
+| `schema-v7/internal_all.csv` | Kopie von `schema-v6/internal_all.csv` (gleiche Nutzdaten) |
+| `schema-v8/crawl.ospider` | S1d (OUT-275): wie v7, zusätzlich `0008_private_targets.sql` aus dem ausgecheckten Stand (`q_manifest` mit `private_targets` und `private_targets_exceptions`, in dieser Datei NULL wie nach einer Migration); erzeugt mit `generate.py --only-schema 8`, v1–v7 dabei unverändert |
+| `schema-v8/internal_all.csv` | Kopie von `schema-v7/internal_all.csv` (gleiche Nutzdaten) |
+| `schema-v9/crawl.ospider` | S3 (CRAWL-154): wie v8, zusätzlich `0009_restrictions.sql` aus dem ausgecheckten Stand (`q_manifest` mit den siebzehn Abweisungszählern, in dieser Datei NULL wie nach einer Migration); erzeugt mit `generate.py --only-schema 9`, v1–v8 dabei unverändert |
+| `schema-v9/internal_all.csv` | Kopie von `schema-v8/internal_all.csv` (gleiche Nutzdaten) |
+| `schema-v10/crawl.ospider` | S2b (OUT-277): wie v9, zusätzlich `0010_site_file_views.sql` aus dem ausgecheckten Stand (Lesesichten `q_robots_files`, `q_sitemaps`, neue Spalten von `q_sitemap_urls`, Spalte `sitemaps.final_url`); erzeugt mit `generate.py --only-schema 10`, v1–v9 dabei unverändert |
+| `schema-v10/internal_all.csv` | Kopie von `schema-v9/internal_all.csv` (gleiche Nutzdaten) |
+| `schema-v11/crawl.ospider` | S45-0 (CRAWL-153, CRAWL-156, CRAWL-157): wie v10, zusätzlich `0011_trap_evidence.sql` aus dem ausgecheckten Stand (leere Tabelle `trap_evidence`, Sicht `q_trap_evidence`, sechs weitere Manifest-Schlüssel, in dieser Datei NULL wie nach einer Migration); erzeugt mit `generate.py --only-schema 11`, v1–v10 dabei unverändert |
+| `schema-v11/internal_all.csv` | Kopie von `schema-v10/internal_all.csv` (gleiche Nutzdaten) |
+| `schema-v12/crawl.ospider` | M4-R0a (docs/plan/M4.md 4.7.1): wie v11, zusätzlich `0012_bundle_1_2.sql` aus dem ausgecheckten Stand (zwölf leere Tabellen, acht neue Spalten, neuer Schlüssel der leeren Tabelle `ai_embeddings`, `q_urls.size_bytes` nach ONPAGE-012 vom 23.12.2026); erzeugt mit `generate.py --only-schema 12`, v1–v11 dabei unverändert |
+| `schema-v12/internal_all.csv` | Kopie von `schema-v11/internal_all.csv` (gleiche Nutzdaten) |
 | `schema-v*/internal_all.csv` | Einmalig mit aktueller CLI aus obigen Dateien exportiert; Erwartung nach M2-Integration (int-e), K2-63; eingecheckte Sollwerte, Normalisierung gemäß Spec 06 Abschnitt 0 durch `os_testsite::golden::normalize` |
 | `config-v1/profile.osconfig` | Unverändert aus `tests/fixtures/config/v1/default.osconfig` |
 | `config-v2/profile.osconfig` | Unverändert aus `tests/fixtures/config/default.osconfig` |

@@ -221,7 +221,7 @@ export async function fetchModelList(provider, { key, env, fetchImpl = fetch }) 
     let response;
     let body;
     try {
-      response = await fetchImpl(url, { headers: { accept: 'application/json', ...config.headers(key) }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      response = await fetchImpl(url, { headers: { accept: 'application/json', ...config.headers(key) }, redirect: 'manual', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     } catch (error) {
       throw new ProviderError(provider, endpoint, failureReason(error));
     }

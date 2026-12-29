@@ -643,6 +643,7 @@ fn page_html_is_stored_with_the_page_and_replaced_or_cleared_on_recrawl() {
     p.html = Some(PageHtml {
         encoding: Some("utf-8".into()),
         body: b"<html>Quelltext</html>".to_vec(),
+        truncated: false,
     });
     sink.write(WriteBatch {
         pages: vec![p],
@@ -685,6 +686,7 @@ fn sitemap_error_and_entry_extras_roundtrip() {
     let sm = SitemapWrite {
         id: SitemapId(1),
         url: "https://site.test/sitemap.xml".into(),
+        final_url: None,
         url_id: None,
         parent: None,
         kind: SitemapKind::Urlset,

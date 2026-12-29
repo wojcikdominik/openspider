@@ -44,14 +44,18 @@ fn assert_no_key(text: &str, key: &str) {
 fn keychain_identifiers_follow_integ_002_schema() {
     assert_eq!(KEYCHAIN_SERVICE, "OpenSpider");
     let accounts: Vec<_> = AiKeyProvider::ALL.iter().map(|p| p.account()).collect();
-    assert_eq!(accounts, ["ai.anthropic", "ai.openai", "ai.openrouter"]);
+    assert_eq!(
+        accounts,
+        ["ai.anthropic", "ai.openai", "ai.openrouter", "ai.gemini"]
+    );
     let vars: Vec<_> = AiKeyProvider::ALL.iter().map(|p| p.env_var()).collect();
     assert_eq!(
         vars,
         [
             "OPENSPIDER_AI_KEY_ANTHROPIC",
             "OPENSPIDER_AI_KEY_OPENAI",
-            "OPENSPIDER_AI_KEY_OPENROUTER"
+            "OPENSPIDER_AI_KEY_OPENROUTER",
+            "OPENSPIDER_AI_KEY_GEMINI"
         ]
     );
     // Ollama braucht keinen Schlüssel und hat keinen Eintrag.
@@ -484,6 +488,7 @@ fn no_key_in_debug_display_or_error_texts() {
     keys.save(AiKeyProvider::Anthropic, TEST_KEY, false)
         .unwrap();
     keys.save(AiKeyProvider::OpenAi, TEST_KEY, true).unwrap();
+    keys.save(AiKeyProvider::Gemini, TEST_KEY, true).unwrap();
     let mut outputs = vec![format!("{keys:?}")];
     for p in AiKeyProvider::ALL {
         let resolved = keys.resolve(p).unwrap().unwrap();

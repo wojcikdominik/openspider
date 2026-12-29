@@ -1,0 +1,20 @@
+{
+  "$schema": "https://example.com/osconfig.schema.json",
+  "http": {
+    "headers": [
+      { "name": "X-Pruefung", "value": "\u00e4 \"zitiert\" \\ \ud83d\ude00" },
+      { "host": "www.example.com", "value": "2", "name": "X-Zwei" }
+    ]
+  },
+  "title": { "max_chars": 66 },
+  "robots": {
+    "custom_files": { "shop.example.com": "User-agent: *\nDisallow: /wagen/\n" },
+    "retries": 0
+  },
+  "limits": { "max_depth": 6 },
+  "speed": { "max_urls_per_sec": 200.0, "threads": 2 },
+  "scope": { "exclude": [".*/privat/.*", ".*\\?sort=(auf|ab)#x"] },
+  "mode": "spider",
+  "generator": "von Hand",
+  "schema_version": 2
+}

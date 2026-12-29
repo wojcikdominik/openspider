@@ -3,4 +3,4 @@
 /**
  * Art der Duplikate.
  */
-export type DupKind = "exact" | "near";
+export type DupKind = "exact" | "near" | "semantic";

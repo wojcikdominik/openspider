@@ -29,6 +29,8 @@ struct Entry {
     last_options: Option<GraphOptions>,
     /// Sichtbarer Body-Text der Wurzel-URL beim Öffnen einer Body-Wortwolke (Schnappschuss, UI-100).
     body: Option<(i64, Result<String, CmdError>)>,
+    /// Fertiges Cluster-Diagramm des Fensters (UI-101); jede Rechnung ersetzt es.
+    cluster: Option<Arc<super::viz_cluster::Stored>>,
     notified: bool,
     wake: Arc<tokio::sync::Notify>,
 }
@@ -82,6 +84,28 @@ fn state(app: &App) -> Arc<VizState> {
     });
     state
 }
+/// Crawl eines Visualisierungsfensters.
+pub(super) fn crawl_of(app: &App, id: &str) -> Result<CrawlKey, CmdError> {
+    Ok(entry(app, id)?.key)
+}
+/// Das gezeigte Cluster-Diagramm; `None` vor der ersten Rechnung.
+pub(super) fn cluster_of(
+    app: &App,
+    id: &str,
+) -> Result<Option<Arc<super::viz_cluster::Stored>>, CmdError> {
+    Ok(entry(app, id)?.cluster)
+}
+/// Speichert ein Cluster-Diagramm; das Fenster kann inzwischen geschlossen sein.
+pub(super) fn set_cluster(
+    app: &App,
+    id: &str,
+    cluster: Arc<super::viz_cluster::Stored>,
+) -> Result<(), CmdError> {
+    let state = state(app);
+    let mut entries = state.lock();
+    entries.get_mut(id).ok_or_else(stale)?.cluster = Some(cluster);
+    Ok(())
+}
 fn stale() -> CmdError {
     CmdError::new(ErrorCode::Stale, "err-viz-snapshot-closed")
 }
@@ -96,7 +120,7 @@ fn graph_kind(kind: VizKind) -> Result<bool, CmdError> {
     match kind {
         VizKind::CrawlTree | VizKind::CrawlGraph | VizKind::CrawlGraph3d => Ok(false),
         VizKind::DirectoryTree | VizKind::DirectoryGraph | VizKind::DirectoryGraph3d => Ok(true),
-        VizKind::AnchorWords | VizKind::BodyWords => {
+        VizKind::AnchorWords | VizKind::BodyWords | VizKind::ContentCluster => {
             Err(CmdError::new(ErrorCode::Unsupported, "err-viz-kind"))
         }
     }
@@ -164,7 +188,11 @@ fn window_name(id: &str) -> String {
 fn open<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         let args: VizOpenArgs = parse_args(args)?;
-        let directory = if is_words(args.kind) {
+        let cluster = args.kind == VizKind::ContentCluster;
+        if cluster {
+            super::ai_run::preview_required(app)?;
+        }
+        let directory = if is_words(args.kind) || cluster {
             false
         } else {
             graph_kind(args.kind)?
@@ -193,11 +221,15 @@ fn open<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'a
         let data = Arc::new(
             app.read_pool()
                 .run_with(key.clone(), ctx.cancel.clone(), move |file, _| {
-                    Snapshot::capture_scoped(file, scope)
+                    if cluster {
+                        Snapshot::stamp(file)
+                    } else {
+                        Snapshot::capture_scoped(file, scope)
+                    }
                 })
                 .await?,
         );
-        if root.is_some_and(|id| !data.contains_node(id, directory)) {
+        if !cluster && root.is_some_and(|id| !data.contains_node(id, directory)) {
             return Err(invalid("rootUrlId"));
         }
         let body = match (args.kind, root) {
@@ -225,6 +257,7 @@ fn open<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'a
             last_graph: None,
             last_options: None,
             body,
+            cluster: None,
             notified: false,
             wake: Arc::new(tokio::sync::Notify::new()),
         };
@@ -567,13 +600,12 @@ fn focus<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'
             .find(|e| e.window == ctx.window)
             .cloned();
         let (key, internal) = if let Some(snapshot) = snapshot {
-            (
-                snapshot.key,
-                snapshot
-                    .data
-                    .is_internal(args.url_id)
-                    .ok_or_else(|| invalid("urlId"))?,
-            )
+            // Das Cluster-Diagramm zeigt nur interne Seiten.
+            let internal = match &snapshot.cluster {
+                Some(cluster) => cluster.contains(args.url_id).then_some(true),
+                None => snapshot.data.is_internal(args.url_id),
+            };
+            (snapshot.key, internal.ok_or_else(|| invalid("urlId"))?)
         } else {
             let s = app
                 .sessions()

@@ -310,13 +310,26 @@ async fn pending_segment_conditions_hold_the_question_until_the_analysis_is_comp
     assert_eq!(counts(&path, QUESTION), c, "Einträge unverändert");
 }
 
+/// Lader mit einem festen Bild; zählt die Abrufe.
+#[derive(Default)]
+struct OneImage(std::sync::atomic::AtomicUsize);
+impl os_model::ai::hook::ImageLoader for OneImage {
+    fn load<'a>(&'a self, _: &'a str) -> os_model::ai::hook::ImageLoad<'a> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let file = d01::repo_root().join("tests/fixtures/ai/site/images/pack.png");
+        Box::pin(async move { Ok(os_model::ai::hook::ImageBytes(std::fs::read(file).unwrap())) })
+    }
+}
+
 // spec: AI-030 [M4]
-// C16 (b): Profil mit aktiver Seitenfrage und aktiver Bildfrage, Crawl mit automatischer Ausführung → Einträge nur für
-// die Seitenfrage, kein Request für die Bildfrage, keine Zeile der Bildfrage in `ai_answers`; der Start meldet die
-// Bildfrage als nicht unterstützt (de/en). Ein Lauf nach dem Crawl meldet sie ebenso; mit der Bildfrage allein gibt es
-// keine ausführbare Frage (Meldung mit dem Hinweis).
+// spec: AI-026
+// Umgeschrieben auf das Verhalten ab 1.2 (08 AI-030, Nachtrag 22.12.2026): Ja des Nutzers vom 22.12.2026 (K2-63).
+// Profil mit aktiver Seitenfrage und aktiver Bildfrage: während des Crawls Einträge nur für die Seitenfrage (die Bildfrage
+// wartet mit Hinweis), im Lauf nach dem Crawl läuft die Bildfrage mit einem bildfähigen Modell; ohne ein solches Modell
+// `Skipped (no capable model)` ohne Abruf und ohne Request. Kann der Aufrufer keine Bilder laden, meldet der Lauf die
+// Frage mit dem Hinweis (de/en); mit ihr allein gibt es keine ausführbare Frage.
 #[tokio::test]
-async fn image_questions_in_the_profile_run_in_no_ai_run() {
+async fn image_questions_run_after_the_crawl_with_a_capable_model() {
     let mock = Mock::start().await;
     let dir = tmp("n01c-image");
     let pages = parsed(site_pages("site"));
@@ -336,21 +349,13 @@ async fn image_questions_in_the_profile_run_in_no_ai_run() {
     assert!(
         os_ai::run::notes()
             .iter()
-            .any(|n| n.contains("alt-fits") && n.contains(IMAGE_QUESTIONS_UNSUPPORTED_DE)),
+            .any(|n| n.contains("alt-fits") && n.contains(os_ai::run::items::IMAGE_AFTER_CRAWL_DE)),
         "{:?}",
         os_ai::run::notes()
     );
-    assert_eq!(
-        IMAGE_QUESTIONS_UNSUPPORTED_DE,
-        "Bildfragen werden in dieser Version nicht unterstützt"
-    );
-    assert_eq!(
-        IMAGE_QUESTIONS_UNSUPPORTED_EN,
-        "Image questions are not supported in this version"
-    );
 
-    // Lauf nach dem Crawl: Meldung im Ergebnis, weiter keine Zeile und kein Request für die Bildfrage.
-    let env = env(&mock, &["openai"], NO_CONFIRMATION);
+    // Aufrufer ohne Bilder: Meldung im Ergebnis, keine Zeile und kein Request für die Bildfrage.
+    let mut env = env(&mock, &["openai"], NO_CONFIRMATION);
     let out = run_decisions(&env, job(&path, &cfg, &pages, JobConfirmation::Confirmed))
         .await
         .unwrap();
@@ -374,6 +379,44 @@ async fn image_questions_in_the_profile_run_in_no_ai_run() {
         other => panic!("{other:?}"),
     }
     assert!(err.to_string().contains(IMAGE_QUESTIONS_UNSUPPORTED_DE));
+
+    // Mit Bildern: ein Eintrag je Paar (Bild, Alt-Text), hier an der Kennung einer vorhandenen URL.
+    let loader = std::sync::Arc::new(OneImage::default());
+    let images = |alt: &str| os_model::ai::hook::RunImages {
+        entries: vec![os_model::ai::hook::ImageAiFields {
+            url_id: 1,
+            url: "http://ai.test:8080/images/pack.png".into(),
+            internal: true,
+            status_code: Some(200),
+            alt: Some(alt.into()),
+            ..Default::default()
+        }],
+        include_external: false,
+        loader: Some(loader.clone()),
+    };
+    let start = || job(&path, &only, &pages, JobConfirmation::Confirmed);
+    for m in &mut env.provider_states.get_mut("openai").unwrap().models {
+        m.model.capabilities.decisions = false;
+        m.model.capabilities.vision = false;
+    }
+    os_ai::run::run_decisions_with(&env, start(), Some(images("Zelt")))
+        .await
+        .unwrap();
+    let c = counts(&path, "alt-fits");
+    assert_eq!(c.get("Skipped (no capable model)"), Some(&1), "{c:?}");
+    let loads = || loader.0.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!((loads(), requests_naming(&mock, "alt-fits")), (0, 0));
+
+    for m in &mut env.provider_states.get_mut("openai").unwrap().models {
+        m.model.capabilities.decisions = true;
+        m.model.capabilities.vision = true;
+    }
+    os_ai::run::run_decisions_with(&env, start(), Some(images("Rucksack")))
+        .await
+        .unwrap();
+    let c = counts(&path, "alt-fits");
+    assert_eq!(c.get("Success"), Some(&1), "{c:?}");
+    assert_eq!((loads(), requests_naming(&mock, "alt-fits")), (1, 1));
 }
 
 fn answer_of(path: &Path, url_id: i64, id: &str) -> os_store::ai::answers::AnswerRow {

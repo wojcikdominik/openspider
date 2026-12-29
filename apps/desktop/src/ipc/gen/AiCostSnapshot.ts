@@ -34,4 +34,9 @@ warning?: boolean,
  * Gesperrt nach einer Ist-Antwort über ihrer Reservierung, bis eine Grenze angehoben wird (AI-013). Fehlt = nicht
  * gesperrt.
  */
-halted?: boolean, };
+halted?: boolean, 
+/**
+ * Die Crawl-Datei enthält Requests ohne bekannten Preis: Der Betrag trägt den Zusatz „+ unbekannt“ (AI-013, Nachtrag
+ * 22.12.2026). Fehlt = nein.
+ */
+priceUnknown?: boolean, };

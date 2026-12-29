@@ -1,0 +1,39 @@
+# CRAWL-150, unabhängige Abnahme: Beginn und Ende des Ruhefensters. Die Seiten setzen ihren späten Inhalt
+# erst zur Laufzeit zusammen (`id="da-…"`), damit er nicht schon im Skripttext steht.
+[[route]]
+path = "/langsam.png"
+png_size = 100
+delay_ms = 2500
+[[route]]
+path = "/haengt.png"
+hang = true
+[[route]]
+path = "/daten-3000"
+content_type = "text/plain"
+delay_ms = 3000
+body = "ok"
+[[route]]
+path = "/daten-5000"
+content_type = "text/plain"
+delay_ms = 5000
+body = "ok"
+[[route]]
+path = "/daten-9000"
+content_type = "text/plain"
+delay_ms = 9000
+body = "ok"
+[[route]]
+path = "/rahmen-langsam.html"
+content_type = "text/html"
+delay_ms = 3000
+body = "<!doctype html><title>Rahmen</title><script>parent.da('rahmen')</script>"
+[[route]]
+path = "/nur-engine.html"
+status = 503
+content_type = "text/html"
+body = "<!doctype html><title>Fehler</title><p>nicht verfügbar</p>"
+[[route]]
+path = "/csp.html"
+content_type = "text/html"
+[route.headers]
+Content-Security-Policy = "default-src 'none'; script-src 'nonce-probe'"

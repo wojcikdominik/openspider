@@ -94,3 +94,21 @@ describe("Bestätigung vor dem Lauf", () => {
     expect(core.calls.filter((c) => c.cmd === "ai.costEstimate")).toHaveLength(1);
   });
 });
+
+describe("Bilder (M4-BILD)", () => {
+  // spec: AI-012
+  it("nennt Bilder, Hosts und Größe und kennzeichnet grob geschätzte Tokens; ohne Bildfrage keine Zeile", async () => {
+    await act(async () => {
+      await setLanguage("de");
+    });
+    const images = { count: 3, hosts: 1, bytes: 1_540_000, roughTokens: true };
+    const { container, rerender } = render(<EstimateBody view={{ ...FIXTURE, images }} />);
+    const note = container.querySelector("[data-ai-estimate-images]")!;
+    expect(note.textContent).toContain("Bilder werden neu geladen: 3 von 1 Hosts, etwa 1,5 MB");
+    expect(note.textContent).toContain("Bild-Tokens grob geschätzt");
+    rerender(<EstimateBody view={{ ...FIXTURE, images: { ...images, roughTokens: false } }} />);
+    expect(container.querySelector("[data-ai-estimate-images-rough]")).toBeNull();
+    rerender(<EstimateBody view={FIXTURE} />);
+    expect(container.querySelector("[data-ai-estimate-images]")).toBeNull();
+  });
+});

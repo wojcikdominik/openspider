@@ -50,6 +50,8 @@ struct TabPlan<'a> {
 struct SumQuery {
     sql: String,
     members: String,
+    /// Like `members` for all URLs of the tables.
+    all: String,
     params: Vec<(String, os_model::Value)>,
 }
 
@@ -64,8 +66,7 @@ fn plan_tab<'a>(
     let states: Vec<FilterState> =
         filter_states_for_file(&tab.filters, tab, file, cfg, cfg_json, analysis)?;
     // Ein Plan je zählbarem Filter; Population und Parameter sind für den ganzen Tab gleich.
-    let mut sums: Vec<String> = Vec::new();
-    let mut flags: Vec<String> = Vec::new();
+    let mut predicates: Vec<String> = Vec::new();
     let mut slots: Vec<Option<usize>> = Vec::new();
     let mut population = None;
     let mut params = Vec::new();
@@ -79,41 +80,53 @@ fn plan_tab<'a>(
         if params.is_empty() {
             params = built.plan.params.clone();
         }
-        slots.push(Some(sums.len()));
-        sums.push(format!(
-            "COALESCE(SUM(CASE WHEN {} THEN 1 ELSE 0 END), 0)",
-            built.plan.filter_sql
-        ));
-        flags.push(format!(
-            "CASE WHEN {} THEN 1 ELSE 0 END",
-            built.plan.filter_sql
-        ));
+        slots.push(Some(predicates.len()));
+        predicates.push(built.plan.filter_sql);
     }
-    let query = population.map(|population| {
-        let sums = sums.join(", ");
-        // UI-145: the counter join costs a primary-key probe per URL; only tabs whose
-        // population or filters read `c` need it (conservative textual test).
-        let from = if sums.contains("c.") || population.contains("c.") {
-            URLS_FROM
-        } else {
-            "urls u"
-        };
-        SumQuery {
-            sql: format!("SELECT {sums} FROM {from} WHERE {population}"),
-            // UI-145 incremental path: the same predicates, evaluated only for the given rows.
-            members: format!(
-                "SELECT u.id, {} FROM {from} WHERE u.id IN (SELECT value FROM json_each(:os_member_ids)) AND {population}",
-                flags.join(", ")
-            ),
-            params,
-        }
-    });
+    let query = population.map(|population| sum_query(&population, &predicates, params));
     Ok(TabPlan {
         tab,
         states,
         slots,
         query,
     })
+}
+
+/// The counting SQL of one tab: one `SUM(CASE …)` per filter predicate over the population, and the
+/// same predicates per given row (UI-145 incremental path).
+fn sum_query(
+    population: &str,
+    predicates: &[String],
+    params: Vec<(String, os_model::Value)>,
+) -> SumQuery {
+    let sums = predicates
+        .iter()
+        .map(|p| format!("COALESCE(SUM(CASE WHEN {p} THEN 1 ELSE 0 END), 0)"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let flags = predicates
+        .iter()
+        .map(|p| format!("CASE WHEN {p} THEN 1 ELSE 0 END"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    // UI-145: the counter join costs a primary-key probe per URL; only tabs whose
+    // population or filters read `c` need it (conservative textual test).
+    let from = if sums.contains("c.") || population.contains("c.") {
+        URLS_FROM
+    } else {
+        "urls u"
+    };
+    SumQuery {
+        sql: format!("SELECT {sums} FROM {from} WHERE {population}"),
+        // UI-145 incremental path: the same predicates, evaluated only for the given rows.
+        members: format!(
+            "SELECT u.id, {flags} FROM {from} WHERE u.id IN (SELECT value FROM json_each(:os_member_ids)) AND {population}"
+        ),
+        all: format!(
+            "SELECT u.id, {flags} FROM {from} WHERE u.in_tables = 1 AND {population}"
+        ),
+        params,
+    }
 }
 
 fn run_sums(conn: &rusqlite::Connection, query: Option<&SumQuery>) -> Result<Vec<i64>, ViewError> {
@@ -245,16 +258,32 @@ fn parallel_sums(
     workers: usize,
     cancel: &os_model::CancelToken,
 ) -> Result<Option<Vec<Vec<i64>>>, ViewError> {
+    in_parallel(file, jobs.len(), version, workers, cancel, |conn, job| {
+        run_sums(conn, jobs[job])
+    })
+}
+
+/// Runs `jobs` jobs on `workers` additional read connections; the results keep the order of the jobs. `None` if a
+/// connection sees another data version than the caller's snapshot.
+fn in_parallel<T: Send>(
+    file: &CrawlFile,
+    jobs: usize,
+    version: u64,
+    workers: usize,
+    cancel: &os_model::CancelToken,
+    run: impl Fn(&rusqlite::Connection, usize) -> Result<T, ViewError> + Sync,
+) -> Result<Option<Vec<T>>, ViewError> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let stamp = super::filter_cache_stamp(file)?;
     let next = AtomicUsize::new(0);
     let path = file.path();
-    type Part = Vec<(usize, Vec<i64>)>;
-    let results: Vec<Result<Option<Part>, ViewError>> = std::thread::scope(|scope| {
+    /// Results of one connection with the number of their job.
+    type Part<T> = Result<Option<Vec<(usize, T)>>, ViewError>;
+    let results: Vec<Part<T>> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
             .map(|_| {
-                let (next, stamp) = (&next, &stamp);
-                scope.spawn(move || -> Result<Option<Part>, ViewError> {
+                let (next, stamp, run) = (&next, &stamp, &run);
+                scope.spawn(move || -> Part<T> {
                     let worker = CrawlFile::open(path, os_store::OpenMode::ReadOnly)?;
                     let interrupt = worker.conn().get_interrupt_handle();
                     let _registration = cancel.on_cancel(move || interrupt.interrupt());
@@ -270,10 +299,10 @@ fn parallel_sums(
                             return Err(crate::search::SearchError::Cancelled.into());
                         }
                         let item = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(query) = jobs.get(item) else {
+                        if item >= jobs {
                             return Ok(Some(done));
-                        };
-                        done.push((item, run_sums(worker.conn(), *query)?));
+                        }
+                        done.push((item, run(worker.conn(), item)?));
                     }
                 })
             })
@@ -289,16 +318,15 @@ fn parallel_sums(
             })
             .collect()
     });
-    let mut sums: Vec<Vec<i64>> = vec![Vec::new(); jobs.len()];
+    let mut parts = Vec::with_capacity(jobs);
     for result in results {
-        let Some(parts) = result? else {
+        let Some(part) = result? else {
             return Ok(None);
         };
-        for (item, counts) in parts {
-            sums[item] = counts;
-        }
+        parts.extend(part);
     }
-    Ok(Some(sums))
+    parts.sort_unstable_by_key(|(item, _)| *item);
+    Ok(Some(parts.into_iter().map(|(_, value)| value).collect()))
 }
 
 /// Filter memberships among a set of URL IDs (UI-145 incremental path).
@@ -333,37 +361,129 @@ pub(super) fn members_in(
         let Some(query) = &plan.query else {
             continue;
         };
-        let mut stmt = conn.prepare(&query.members)?;
-        bind_named(
-            &mut stmt,
+        let ids = rusqlite::types::Value::Text(list.clone());
+        let hits = run_members(
+            conn,
+            &query.members,
             &query.params,
-            &[(
-                ":os_member_ids".into(),
-                rusqlite::types::Value::Text(list.clone()),
-            )],
+            &[(":os_member_ids".into(), ids)],
+            &os_model::CancelToken::new(),
         )?;
-        let width = plan.slots.iter().flatten().count();
-        let mut hits: Vec<Vec<i64>> = vec![Vec::new(); width];
-        let mut rows = stmt.raw_query();
-        while let Some(row) = rows.next()? {
-            let id: i64 = row.get(0)?;
-            for (slot, hit) in hits.iter_mut().enumerate() {
-                if row.get::<_, i64>(slot + 1)? == 1 {
-                    hit.push(id);
-                }
-            }
-        }
-        for (filter, slot) in tab.filters.iter().zip(&plan.slots) {
-            if let Some(slot) = slot {
-                let mut ids = std::mem::take(&mut hits[*slot]);
-                ids.sort_unstable();
-                out.push(FilterMembers {
-                    tab: tab.id.to_string(),
-                    filter: filter.id.to_string(),
-                    ids,
-                });
-            }
-        }
+        collect_members(&plan, hits, &mut out);
     }
     Ok(out)
 }
+
+/// IDs per countable filter of one tab.
+fn run_members(
+    conn: &rusqlite::Connection,
+    sql: &str,
+    params: &[(String, os_model::Value)],
+    extra: &[(String, rusqlite::types::Value)],
+    cancel: &os_model::CancelToken,
+) -> Result<Vec<Vec<i64>>, ViewError> {
+    let mut stmt = conn.prepare(sql)?;
+    bind_named(&mut stmt, params, extra)?;
+    let mut hits: Vec<Vec<i64>> = vec![Vec::new(); stmt.column_count() - 1];
+    let mut rows = stmt.raw_query();
+    while let Some(row) = rows.next()? {
+        if cancel.is_cancelled() {
+            return Err(crate::search::SearchError::Cancelled.into());
+        }
+        let id: i64 = row.get(0)?;
+        for (slot, hit) in hits.iter_mut().enumerate() {
+            if row.get::<_, i64>(slot + 1)? == 1 {
+                hit.push(id);
+            }
+        }
+    }
+    Ok(hits)
+}
+
+fn collect_members(plan: &TabPlan<'_>, mut hits: Vec<Vec<i64>>, out: &mut Vec<FilterMembers>) {
+    for (filter, slot) in plan.tab.filters.iter().zip(&plan.slots) {
+        if let Some(slot) = slot {
+            let mut ids = std::mem::take(&mut hits[*slot]);
+            ids.sort_unstable();
+            out.push(FilterMembers {
+                tab: plan.tab.id.to_string(),
+                filter: filter.id.to_string(),
+                ids,
+            });
+        }
+    }
+}
+
+/// Crawls with fewer URLs are evaluated on the caller's connection.
+const PARALLEL_MEMBERS_FROM: i64 = 5_000;
+
+/// Tabs with the longest evaluation; they start first, so that none of them runs alone at the end.
+const SLOWEST_TABS: [&str; 2] = ["Links", "URL"];
+
+/// Members of every countable filter of `tabs` among all URLs of the tables, on up to four read connections. Each
+/// connection takes whole tabs: Splitting a tab into ranges of IDs is slower than no split at all (100,000 pages: 10 s
+/// instead of 5 s), because `lower()` and `instr()` request memory behind one lock of the process for every row.
+pub(super) fn members_all(
+    tabs: &[TabDef],
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    cancel: &os_model::CancelToken,
+) -> Result<Vec<FilterMembers>, ViewError> {
+    let conn = file.conn();
+    let _tx = conn
+        .is_autocommit()
+        .then(|| conn.unchecked_transaction())
+        .transpose()?;
+    let cfg_json = serde_json::to_value(cfg).unwrap_or(serde_json::Value::Null);
+    let analysis = analysis_snapshot(file)?;
+    let plans = tabs
+        .iter()
+        .map(|tab| plan_tab(tabs, tab, file, cfg, &cfg_json, &analysis))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut jobs: Vec<(usize, &SumQuery)> = plans
+        .iter()
+        .enumerate()
+        .filter_map(|(i, plan)| Some((i, plan.query.as_ref()?)))
+        .collect();
+    let rank = |tab: &str| SLOWEST_TABS.iter().position(|t| *t == tab);
+    jobs.sort_by_key(|(i, _)| rank(plans[*i].tab.id).unwrap_or(SLOWEST_TABS.len()));
+    let urls: i64 = conn.query_row("SELECT count(*) FROM urls", [], |r| r.get(0))?;
+    let workers = if urls < PARALLEL_MEMBERS_FROM && !super::parallel_forced() {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .clamp(1, 4)
+            .min(jobs.len())
+    };
+    let run = |conn: &rusqlite::Connection, job: usize| {
+        let query = jobs[job].1;
+        run_members(conn, &query.all, &query.params, &[], cancel)
+    };
+    let parallel = if workers > 1 {
+        let version = queries::change_seq(conn)?;
+        in_parallel(file, jobs.len(), version, workers, cancel, run)?
+    } else {
+        None
+    };
+    let parts = match parallel {
+        Some(parts) => {
+            super::parallel_pass_done();
+            parts
+        }
+        None => (0..jobs.len())
+            .map(|job| run(conn, job))
+            .collect::<Result<Vec<_>, _>>()?,
+    };
+    let mut hits: Vec<_> = jobs.iter().map(|(i, _)| *i).zip(parts).collect();
+    hits.sort_unstable_by_key(|(i, _)| *i);
+    let mut out = Vec::new();
+    for (i, hits) in hits {
+        collect_members(&plans[i], hits, &mut out);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+#[path = "ui145_count_plans_tests.rs"]
+mod ui145_count_plans_tests;

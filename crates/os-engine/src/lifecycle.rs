@@ -17,23 +17,32 @@
 //!
 //! **Stoppen ohne laufende Engine** ([`stop_unowned`]): Ein pausierter oder unterbrochener Crawl wird mit einem
 //! dauerhaften Commit endgültig beendet (UI-003 „Stoppen“ aus „Pausiert“, AGENT-020 `stop_crawl`).
+//!
+//! **Zielschutz** (06 OUT-275, Klärungen 7 und 8): Jeder Lauf hält in `crawl_meta` fest, ob er unter Zielschutz stand
+//! (`private_targets`, `private_targets_exceptions`, Manifest). Ein mit `block` begonnener Crawl wird nur mit einem Abrufer
+//! weitergeführt, der selbst Schutz mit `block` meldet ([`os_fetch::Fetch::target_protection`]); Fortsetzen, URLs
+//! hinzufügen und Neu crawlen weisen ihn sonst mit [`EngineError::PrivateTargetsRequired`] ab, bevor etwas geschrieben oder
+//! abgerufen wird ([`ensure_protection`]). So läuft auch ein künftiger Weg nie ungeschützt weiter.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use os_fetch::guard::{PrivateTargets, TargetProtection};
 use os_fetch::Fetch;
 use os_model::{
     CrawlConfig, CrawlMode, CrawlState, EndReason, NotCrawledReason, QueueOp, Timestamp, UrlId,
     UrlState, UrlUpdate, WriteBatch,
 };
+use os_store::meta::RunProtection;
 use os_store::{CrawlFile, OpenMode, SqliteSink};
 use os_url::{RuleDecision, RuleSet, Scope};
 
 use crate::crawl::{self, CrawlHandle, Setup, MAX_THREADS};
 use crate::error::EngineError;
 use crate::frontier::{CrawlScope, COUNTER_EXCLUDED, COUNTER_NOT_INCLUDED};
+use crate::position_rules::PositionRules;
 use crate::resume::{self, PrimedFetch};
 use crate::types::{CrawlSummary, EngineDeps};
 
@@ -45,6 +54,28 @@ pub fn stopped_error() -> EngineError {
     EngineError::Invalid(format!(
         "Der Crawl ist {STOPPED_IS_FINAL} und lässt sich nicht fortsetzen – für weitere URLs einen neuen Crawl starten"
     ))
+}
+
+/// Zielschutz eines Laufs nach der Meldung des Abrufers (06 OUT-275): `block` nur bei einem Abrufer, der Schutz mit
+/// `block` meldet; eine Positivliste zählt nur dann. Ein geschützter Abrufer im Modus `allow` (MCP mit
+/// `allow_private_targets = true`) zählt wie ein ungeschützter als `allow` (Klärung 8).
+pub fn run_protection(protection: TargetProtection) -> RunProtection {
+    match protection {
+        TargetProtection::Guarded {
+            private_targets: PrivateTargets::Block,
+            exceptions,
+        } => RunProtection::block(exceptions),
+        _ => RunProtection::default(),
+    }
+}
+
+/// Rückfall der Engine (06 OUT-275, Klärung 7): Ein Crawl, dessen bisherige Läufe alle unter Zielschutz standen
+/// (`private_targets = block`), wird nur mit einem Lauf unter Zielschutz weitergeführt.
+pub fn ensure_protection(file: &CrawlFile, run: RunProtection) -> Result<(), EngineError> {
+    if !run.block && file.started_protected()? {
+        return Err(EngineError::PrivateTargetsRequired);
+    }
+    Ok(())
 }
 
 /// Ergebnis von [`apply_paused_config`].
@@ -86,16 +117,17 @@ fn join_err(e: tokio::task::JoinError) -> EngineError {
 
 /// Ob ein Prozess den Crawl gerade abarbeitet (Zustand „Running“ mit frischem Heartbeat) oder ein anderer Prozess
 /// ihn als aktiver Besitzer führt (08 AI-020 [M4], Wirkung b: z. B. ein KI-Lauf auf einem abgeschlossenen oder
-/// pausierten Crawl). Ein aktiver Besitzer mit der eigenen PID hält den eigenen Prozess nicht auf.
+/// pausierten Crawl). Ein aktiver Besitzer mit der eigenen PID hält den eigenen Prozess nicht auf, außer seine Engine
+/// wartet gerade auf pausierte Hosts (CRAWL-149: `Paused` mit laufender Engine).
 pub(crate) fn ensure_not_running(
     file: &CrawlFile,
     deps: &EngineDeps,
 ) -> Result<CrawlState, EngineError> {
     let state = file.effective_state(&*deps.clock)?;
+    let occupancy = file.occupancy(&*deps.clock)?;
     if state == CrawlState::Running
-        || file
-            .occupancy(&*deps.clock)?
-            .foreign_active_owner(std::process::id())
+        || occupancy.foreign_active_owner(std::process::id())
+        || waits_for_hosts(file, &occupancy)?
     {
         let pid = file.get_meta("owner_pid")?.unwrap_or_default();
         let who = if pid.is_empty() {
@@ -108,6 +140,16 @@ pub(crate) fn ensure_not_running(
         )));
     }
     Ok(state)
+}
+
+/// Ob eine laufende Engine auf pausierte Hosts wartet.
+fn waits_for_hosts(
+    file: &CrawlFile,
+    occupancy: &os_store::owner::Occupancy,
+) -> Result<bool, EngineError> {
+    Ok(occupancy.active_owner
+        && file.meta()?.state == CrawlState::Paused
+        && file.get_meta("pause_reason")?.as_deref() == Some(crate::host_pause::PAUSE_REASON))
 }
 
 /// Verwirft Warteschlangeneinträge, die die Regeln in `cfg` ausschließen; die Start-URL ist ausgenommen.
@@ -207,6 +249,7 @@ pub fn apply_paused_config(
     let old = handle.config()?;
     check_config_change(&old, new)?;
     crawl::check_rendering(new)?;
+    PositionRules::compile(new)?;
     let mut cfg = new.clone();
     cfg.speed.threads = cfg.speed.threads.clamp(1, MAX_THREADS);
     // ungültige Regeln vor dem Speichern abweisen
@@ -232,7 +275,8 @@ struct Prepared {
     restored: resume::Restored,
     scope: CrawlScope,
     start_encoded: String,
-    start_url: Option<url::Url>,
+    seeds: Vec<crate::sitemaps::SitemapSeed>,
+    rejected_sitemaps: Vec<crate::sitemaps::RejectedSitemap>,
     crawl_id: os_model::CrawlId,
     started_at: Timestamp,
     elapsed: Duration,
@@ -251,9 +295,12 @@ fn prepare(
     path: &Path,
     config: Option<CrawlConfig>,
     deps: &EngineDeps,
+    run: RunProtection,
 ) -> Result<Prepared, EngineError> {
     let file = CrawlFile::open(path, OpenMode::ReadWrite)?;
     let state = ensure_not_running(&file, deps)?;
+    // OUT-275 (Klärung 7): vor jeder Änderung der Datei und vor jedem Abruf.
+    ensure_protection(&file, run)?;
     let meta = file.meta()?;
     if meta.end_reason == Some(EndReason::Stopped) {
         return Err(stopped_error());
@@ -285,6 +332,7 @@ fn prepare(
     cfg.mode = meta.mode;
     cfg.speed.threads = cfg.speed.threads.clamp(1, MAX_THREADS);
     crawl::check_rendering(&cfg)?;
+    PositionRules::compile(&cfg)?;
     let rules = RuleSet::compile(
         &cfg.scope.include,
         &cfg.scope.exclude,
@@ -295,8 +343,14 @@ fn prepare(
     purge_queue(&file, &cfg, start_enc.as_deref(), deps)?;
 
     let mut restored = resume::restore(&file, &cfg, meta.mode, true)?;
-    crate::frontier::restore_follow_chains(&file, &cfg, &mut restored.core)?;
+    crate::frontier::restore_follow_chains(
+        &file,
+        &cfg,
+        &mut restored.core,
+        &restored.own_checks.ids,
+    )?;
     crate::session_guard::initialize(&mut restored.core, &cfg, deps)?;
+    crate::pattern_guard::restore(&mut restored.core, &file, &cfg, deps.clock.clone())?;
     let (scope, start_encoded, start_url) = match meta.mode {
         CrawlMode::Serp => return Err(EngineError::Invalid(
             "SERP-Entwürfe werden offline importiert; für neue Werte die Datei erneut hochladen"
@@ -368,6 +422,50 @@ fn prepare(
         ],
         ..WriteBatch::default()
     };
+    // CRAWL-130: Nach einem Absturz während des Abschlusses steht `finishing` noch in der Datei; der neue Lauf ruft wieder ab.
+    let stale = file
+        .get_meta("progress_snapshot")?
+        .and_then(|v| serde_json::from_str::<os_model::Progress>(&v).ok())
+        .filter(|p| p.finishing);
+    // OUT-286: Der neue Besitzer meldet selbst, ob er Anforderungen annimmt; die Angabe eines früheren gilt nicht weiter.
+    if file.get_meta("control")?.is_some_and(|v| v == "1")
+        && !os_store::owner::is_own_pid(file.get_meta("owner_pid")?.as_deref(), std::process::id())
+    {
+        first.meta.push(("control".to_string(), String::new()));
+    }
+    if let Some(mut progress) = stale {
+        progress.finishing = false;
+        first
+            .meta
+            .extend(crate::crawl::snapshot_batch(&progress)?.meta);
+    }
+    // OUT-275 (Klärung 8): Zielschutz über alle Läufe; ein fehlender Wert (ältere Datei) gilt als `allow`.
+    first.meta.extend(file.protection_after_run(run)?);
+    if let Some(guard) = &mut restored.core.pattern_guard {
+        first.trap_evidence = guard.take_evidence();
+    }
+    // CRAWL-010: Datei einer älteren Version, die externe Prüfungen auf dem eigenen Host noch nicht kennzeichnet.
+    for id in &restored.own_checks.backfill {
+        let resource = restored.core.resource_limits.kind_of(*id).is_some();
+        crate::external_checks::mark(&mut first, *id, resource);
+    }
+    // CRAWL-148: Verworfene Sitemap-Angaben stehen je Datei einmal im Crawl-Log; neu ist nur, was in der Pause dazukam.
+    let (seeds, rejected) = crawl::initial_sitemap_seeds(&cfg, start_url.as_ref());
+    let mut rejected_sitemaps = Vec::new();
+    for entry in rejected {
+        let known: bool = file
+            .conn()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM crawl_events WHERE code = ?1 AND message = ?2)",
+                [crate::sitemaps::ENTRY_REJECTED, &entry.message()],
+                |r| r.get(0),
+            )
+            .map_err(os_store::StoreError::from)?;
+        if !known {
+            first.events.push(entry.event(now));
+            rejected_sitemaps.push(entry);
+        }
+    }
     if let Some(message) = crate::disk_guard::start_warning(path) {
         first.events.push(os_model::CrawlEvent {
             at: now,
@@ -383,7 +481,8 @@ fn prepare(
         restored,
         scope,
         start_encoded,
-        start_url,
+        seeds,
+        rejected_sitemaps,
         crawl_id: meta.crawl_id,
         started_at,
         elapsed,
@@ -407,9 +506,10 @@ pub async fn resume_crawl<F: Fetch>(
     // M4-D05 (08 AI-020 [M4], Nachtrag K4-13): Fortsetzen setzt die KI-Warteschlange mit fort – dieselbe Laufzeile,
     // offene Einträge der bereits gecrawlten URLs.
     deps.ai_queue = deps.ai_queue.take().map(crate::ai_queue::resuming);
+    let run = run_protection(fetcher.target_protection());
     let prepared = {
         let (path, deps) = (file.clone(), deps.clone());
-        tokio::task::spawn_blocking(move || prepare(&path, config, &deps))
+        tokio::task::spawn_blocking(move || prepare(&path, config, &deps, run))
             .await
             .map_err(join_err)??
     };
@@ -419,7 +519,8 @@ pub async fn resume_crawl<F: Fetch>(
         mut restored,
         scope,
         start_encoded,
-        start_url,
+        mut seeds,
+        rejected_sitemaps,
         crawl_id,
         started_at,
         elapsed,
@@ -427,10 +528,15 @@ pub async fn resume_crawl<F: Fetch>(
         mode,
         first,
     } = prepared;
+    if mode != CrawlMode::Serp && deps.renderer.is_none() {
+        Box::pin(crate::render_glue::Session::preflight(
+            &*fetcher, &setup_cfg,
+        ))
+        .await?;
+    }
 
     // Sitemaps: bereits abgerufene Dateien überspringt der Ingest (`Core::sitemap_keys`); noch fehlende
     // (neu konfigurierte, durch einen Abbruch verlorene) werden jetzt geholt.
-    let mut seeds = crawl::initial_sitemap_seeds(&setup_cfg, start_url.as_ref());
     if mode == CrawlMode::List {
         for s in std::mem::take(&mut restored.list_sitemaps) {
             if let Ok(norm) = os_url::parse_start_url(&s) {
@@ -472,6 +578,7 @@ pub async fn resume_crawl<F: Fetch>(
         paused_total,
         primed_origins,
         seeds,
+        rejected_sitemaps,
     }))
 }
 
@@ -497,7 +604,7 @@ fn added_batch(
     scope: &impl crate::frontier::Classify,
     rules: &RuleSet,
 ) -> Result<(crate::AddUrlsSummary, WriteBatch), EngineError> {
-    use crate::frontier::{Cand, Purpose};
+    use crate::frontier::{Cand, FoundVia, Purpose};
     if cfg.mode != CrawlMode::Spider {
         return Err(EngineError::Invalid(
             "URLs hinzufügen verlangt einen Spider-Crawl".into(),
@@ -515,7 +622,13 @@ fn added_batch(
             continue;
         }
         let norm = os_url::normalize(&url);
-        if core.lookup(&norm.encoded).is_some() {
+        // Eine am Musterdeckel abgewiesene URL wird nachgeholt, wenn der Nutzer sie von Hand hinzufügt (CRAWL-152).
+        if core.lookup(&norm.encoded).is_some_and(|known| {
+            !core
+                .pattern_guard
+                .as_ref()
+                .is_some_and(|g| g.is_rejected(known.id))
+        }) {
             summary.duplicates += 1;
             continue;
         }
@@ -530,6 +643,8 @@ fn added_batch(
                 norm: &norm,
                 internal: true,
                 kind: os_model::DiscoveryKind::ListInput,
+                via: FoundVia::Added,
+                resource: None,
                 store: true,
                 crawl: true,
                 reason: None,
@@ -555,11 +670,25 @@ fn added_batch(
     Ok((summary, batch))
 }
 
-/// Reiht URLs in eine geöffnete, nicht laufende Datei ein. Der Aufrufer setzt sie anschließend fort.
+/// Reiht URLs in eine geöffnete, nicht laufende Datei ein. Der Aufrufer setzt sie anschließend fort. Ohne Abrufer gilt
+/// das Einreihen als ungeschützter Weg (siehe [`add_urls_to_file_for`]).
 pub fn add_urls_to_file(
     file: &mut CrawlFile,
     urls: &[String],
     cfg: &CrawlConfig,
+) -> Result<crate::AddUrlsSummary, EngineError> {
+    add_urls_to_file_for(file, urls, cfg, TargetProtection::Unprotected)
+}
+
+/// Wie [`add_urls_to_file`] für einen Aufrufer, der die eingereihten URLs mit einem Abrufer weiterführt, der
+/// `protection` meldet (06 OUT-275, Klärung 7: die Desktop-App führt einen mit `block` begonnenen Crawl geschützt
+/// weiter). Ein mit `block` begonnener Crawl nimmt URLs nur an, wenn `protection` Schutz mit `block` meldet; das
+/// Fortsetzen prüft den tatsächlichen Abrufer danach noch einmal ([`ensure_protection`]).
+pub fn add_urls_to_file_for(
+    file: &mut CrawlFile,
+    urls: &[String],
+    cfg: &CrawlConfig,
+    protection: TargetProtection,
 ) -> Result<crate::AddUrlsSummary, EngineError> {
     use os_store::CrawlSink;
     let meta = file.meta()?;
@@ -574,9 +703,12 @@ pub fn add_urls_to_file(
     if meta.end_reason == Some(EndReason::Stopped) {
         return Err(stopped_error());
     }
+    // OUT-275 (Klärung 7): Das Einreihen ohne Abrufer gilt als ungeschützter Weg; einen mit `block` begonnenen Crawl
+    // nehmen nur die laufende Engine dieses Crawls (`CrawlHandle::add_urls`) und ein Aufrufer mit geschütztem Abrufer an.
+    ensure_protection(file, run_protection(protection))?;
     // 08 AI-020 [M4] (Wirkung b, „URLs hinzufügen“): ein anderer Prozess führt den Crawl als aktiver Besitzer.
     let occupancy = file.occupancy(&os_model::SystemClock)?;
-    if occupancy.foreign_active_owner(std::process::id()) {
+    if occupancy.foreign_active_owner(std::process::id()) || waits_for_hosts(file, &occupancy)? {
         return Err(EngineError::Invalid(format!(
             "Der Crawl läuft noch (Prozess {}) – pausieren oder beenden, dann URLs hinzufügen",
             occupancy.owner_pid.as_deref().unwrap_or_default()
@@ -595,6 +727,12 @@ pub fn add_urls_to_file(
     .map_err(|e| EngineError::Invalid(e.to_string()))?;
     let scope = CrawlScope::new(Scope::new(&norm, &cfg.scope).with_cdns(&cfg.cdns));
     let mut restored = resume::restore(file, cfg, meta.mode, true)?;
+    crate::pattern_guard::restore(
+        &mut restored.core,
+        file,
+        cfg,
+        Arc::new(os_model::SystemClock),
+    )?;
     let (summary, batch) = added_batch(&mut restored.core, urls, cfg, &scope, &rules)?;
     let mut sink = SqliteSink::open(file.path(), os_store::StorageProfile::Balanced)?;
     sink.write(batch)?;
@@ -658,6 +796,7 @@ pub fn stop_unowned(path: &Path, deps: &EngineDeps) -> Result<CrawlSummary, Engi
         state: CrawlState::Completed,
         end_reason: Some(EndReason::Stopped),
         crawled: crawled.max(0) as u64,
+        lighthouse_headers_withheld: false,
     };
     if let Some(hook) = &deps.on_finished {
         hook(&summary);

@@ -30,6 +30,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use tracing::instrument::WithSubscriber;
 
 /// Shortest pause between two counts of a running crawl.
 pub(crate) const MIN_GAP: Duration = Duration::from_secs(2);
@@ -208,10 +209,11 @@ impl SharedCounts {
         let counter = lock(&self.counter).clone();
         let (service, worker, session, task) =
             (self.clone(), app.clone(), s.clone(), flight.clone());
-        app.handle().spawn(async move {
+        let count = async move {
             let started = service.now();
             let result = counter(worker, session.clone(), mode, task.token.clone()).await;
             let finished = service.now();
+            report(mode, finished.saturating_sub(started), &result);
             let result = result.map(|counted| Snapshot {
                 counted: Arc::new(counted),
                 config: session.config.clone(),
@@ -232,8 +234,46 @@ impl SharedCounts {
                 }
             }
             task.done.send_replace(Some(result));
-        });
+        };
+        // The count logs to the subscriber of the request that started it (the global one in the app).
+        app.handle().spawn(count.with_current_subscriber());
         flight
+    }
+}
+
+/// Counts longer than this are logged as a warning (UI-145, Nachtrag 11.12.2026).
+pub(crate) const SLOW_COUNT: Duration = Duration::from_secs(10);
+
+/// Logs a slow or failed count (UI-145, Nachtrag 11.12.2026): a count over [`SLOW_COUNT`] as one warning with its
+/// kind, duration and number of URLs found (`Total URLs Encountered`); a failed count as one warning with the error.
+/// A cancelled count (the user, a closed crawl) has not failed.
+fn report(mode: Mode, took: Duration, result: &Result<Counted, CmdError>) {
+    let duration_ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
+    match result {
+        Ok(counted) if took > SLOW_COUNT => {
+            let urls = counted
+                .facts
+                .summary
+                .iter()
+                .find(|(name, _)| name == "Total URLs Encountered")
+                .map_or(0, |(_, n)| *n);
+            tracing::warn!(
+                art = ?mode,
+                dauer_ms = duration_ms,
+                urls,
+                "Gemeinsame Zählung dauerte länger als 10 s"
+            );
+        }
+        Ok(_) => {}
+        Err(error) if error.code == ErrorCode::Cancelled => {
+            tracing::debug!(art = ?mode, dauer_ms = duration_ms, "Gemeinsame Zählung abgebrochen");
+        }
+        Err(error) => tracing::warn!(
+            art = ?mode,
+            dauer_ms = duration_ms,
+            ?error,
+            "Gemeinsame Zählung fehlgeschlagen"
+        ),
     }
 }
 
@@ -260,6 +300,17 @@ async fn version(app: &App, s: &SessionInfo) -> Result<(u64, String), CmdError> 
             ))
         })
         .await
+}
+
+/// Whether both configurations give the same counts: adjustments of issues (UI-151) only change how a count is classified,
+/// so they take effect without a new count, also between two counts of a running crawl.
+fn same_counts(a: &os_model::CrawlConfig, b: &os_model::CrawlConfig) -> bool {
+    if a.issues.overrides == b.issues.overrides {
+        return a == b;
+    }
+    let mut a = a.clone();
+    a.issues.overrides.clone_from(&b.issues.overrides);
+    a == *b
 }
 
 /// Facts for Overview, Issues and filter counts: throttled while the crawl runs, exact otherwise.
@@ -293,7 +344,10 @@ async fn live(
         let crawl = crawls.entry(s.key.clone()).or_default();
         // A crawl started or resumed in this app is `Running` before the feed reports it.
         crawl.observed = Some(CrawlState::Running);
-        let last = crawl.last.clone().filter(|l| *l.config == *s.config);
+        let last = crawl
+            .last
+            .clone()
+            .filter(|l| same_counts(&l.config, &s.config));
         match (&crawl.flight, last) {
             (Some(flight), _) => Next::Join(flight.clone()),
             (None, Some(last)) if !crawl.throttle.due(now) => Next::Serve(last),
@@ -333,7 +387,7 @@ async fn exact(
             if let Some(last) = crawl
                 .last
                 .as_ref()
-                .filter(|l| *l.config == *s.config && l.matches(&current))
+                .filter(|l| same_counts(&l.config, &s.config) && l.matches(&current))
             {
                 return Ok(service.answer(last, false));
             }
@@ -349,7 +403,8 @@ async fn exact(
         let snapshot = wait(&flight, cancel).await?;
         // A joined count of an older version (e.g. the last live count before a pause) is followed
         // by one count of the current version; that one answers whatever version it counted.
-        if attempt == 1 || (snapshot.matches(&current) && *snapshot.config == *s.config) {
+        if attempt == 1 || (snapshot.matches(&current) && same_counts(&snapshot.config, &s.config))
+        {
             return Ok(service.answer(&snapshot, false));
         }
     }
@@ -440,7 +495,7 @@ pub(crate) fn forget(app: &App, key: &CrawlKey) -> bool {
 }
 
 /// Bumps the versions of counts, issues and sidebar: the UI reloads them with the next tick.
-fn announce(app: &App) {
+pub(crate) fn announce(app: &App) {
     let service = app.ext::<crate::session::SessionService>();
     let version = service.version.fetch_add(1, Ordering::SeqCst) + 1;
     let mut parts = lock(&service.parts);

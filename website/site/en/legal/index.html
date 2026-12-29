@@ -9,7 +9,9 @@
 <link rel="alternate" hreflang="de" href="https://openspider.de/impressum/">
 <link rel="alternate" hreflang="en" href="https://openspider.de/en/legal/">
 <link rel="alternate" hreflang="x-default" href="https://openspider.de/impressum/">
-<link rel="stylesheet" href="/assets/site.css?v=20261104">
+<link rel="preload" href="/assets/schrift/inter-4.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/openspider.css?v=202612287">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612287">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="Legal notice | OpenSpider">
@@ -31,15 +33,20 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
-<div class="wrap">
-<header class="site-header">
-<a class="brand" href="/en/" aria-label="OpenSpider · Home"><img src="/assets/brand/openspider-mark.svg" width="40" height="40" alt="">OpenSpider</a>
-<nav aria-label="Main navigation"><a href="/en/features/">Features</a><a href="/en/download/">Download</a><a href="/en/faq/">FAQ</a><a class="language" href="/impressum/" lang="de" hreflang="de" aria-label="Auf Deutsch lesen">DE</a></nav>
+<a class="sprung" href="#main">Skip to content</a>
+<!-- bau:kopf -->
+<header class="kopf">
+<a class="marke" href="/en/" aria-label="OpenSpider, home"><img src="/assets/brand/openspider-mark.svg" width="36" height="36" alt="">OpenSpider</a>
+<nav aria-label="Main navigation"><a href="/en/features/">Features</a><a href="/en/manual/">Manual</a><a href="/en/blog/">Blog</a><a href="/en/teams/">Teams</a><a href="/en/enterprise/">Enterprise</a></nav>
+<div class="kopf-rechts"><a href="/impressum/" lang="de" hreflang="de" aria-label="Auf Deutsch lesen">DE</a><a class="kopf-laden" href="/en/download/">Download</a></div>
 </header>
-<main id="main" tabindex="-1">
-<section class="page-intro"><p class="eyebrow">Legal</p><h1>Legal notice</h1><p>This is a translation for convenience; the <a href="/impressum/" lang="de" hreflang="de">German version</a> is legally binding.</p></section>
-<section class="legal">
+<!-- /bau:kopf -->
+<main id="main" tabindex="-1" class="lese recht">
+<div class="lese-kopf">
+<h1>Legal notice</h1>
+<p>This is a translation for convenience; the <a href="/impressum/" lang="de" hreflang="de">German version</a> is legally binding.</p>
+</div>
+<div class="prosa">
 <h2>Provider (§ 5 DDG)</h2>
 <p>Wojcik Beratungs und Beteiligungs UG (haftungsbeschränkt)<br>Schönhauser Allee 169a<br>10435 Berlin</p>
 <p>Represented by its managing director Dominik Wojcik</p>
@@ -57,9 +64,17 @@
 <p>We are responsible for our own content on these pages under general law (§ 7 (1) DDG). We are not obliged to monitor transmitted or stored third-party information (§§ 8–10 DDG). This website links to external sites such as GitHub, whose content we cannot influence; the respective provider is responsible for it.</p>
 <h2>Copyright and licence</h2>
 <p>The OpenSpider source code is licensed under the Apache License 2.0. The OpenSpider name and logo are not covered by that licence. All other content of this website is protected by German copyright law.</p>
-</section>
-</main>
-<footer><div><strong>OpenSpider</strong><p>For people and AI agents.</p><small>Code: Apache-2.0</small></div><nav aria-label="More links"><a href="/en/manual/">User guide</a><a href="/en/changelog/">What's new</a><a href="/en/legal/">Legal notice</a><a href="/en/privacy/">Privacy</a><a href="https://github.com/wojcikdominik/openspider">GitHub ↗</a></nav></footer>
 </div>
+</main>
+<!-- bau:fuss -->
+<footer class="fuss">
+<p>OpenSpider<br>Open source, Apache-2.0</p>
+<nav aria-label="More links">
+<ul><li><a href="/en/features/">Features</a></li><li><a href="/en/download/">Download</a></li><li><a href="/en/teams/">Teams</a></li><li><a href="/en/enterprise/">Enterprise</a></li></ul>
+<ul><li><a href="/en/manual/">Manual</a></li><li><a href="/en/faq/">FAQ</a></li><li><a href="/en/changelog/">What’s new</a></li><li><a href="/en/blog/">Blog</a></li><li><a href="/en/beta/">Feedback</a></li></ul>
+<ul><li><a href="https://github.com/wojcikdominik/openspider">GitHub</a></li><li><a href="/en/legal/" aria-current="page">Legal notice</a></li><li><a href="/en/privacy/">Privacy</a></li></ul>
+</nav>
+</footer>
+<!-- /bau:fuss -->
 </body>
 </html>

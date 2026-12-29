@@ -375,7 +375,7 @@ mod tests {
                 golden.display()
             );
             assert!(
-                produced.contains(",page-type,1.0.0,choice,product,"),
+                produced.contains(",page-type,1.1.0,choice,product,"),
                 "{produced}"
             );
 

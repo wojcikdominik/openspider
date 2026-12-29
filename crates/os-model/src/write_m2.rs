@@ -59,7 +59,7 @@ pub struct ConsoleEntry {
 pub struct BlockedResource {
     /// URL der Ressource.
     pub url: String,
-    /// Grund: `robots`, `error` oder `excluded` (Crawl-/Scope-Ausschluss).
+    /// Grund: `robots`, `error`, `excluded` (Crawl-/Scope-Ausschluss) oder `private_target` (Zielschutz, OUT-275).
     pub reason: String,
     /// Statuscode, falls abgerufen.
     pub status: Option<u16>,

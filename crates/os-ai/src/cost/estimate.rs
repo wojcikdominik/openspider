@@ -2,7 +2,7 @@
 use super::formula::{cost_of, FeeCounts, TokenCounts};
 use super::rates::{Rates, PPM};
 use super::tokens::estimate_input_tokens;
-use os_model::budget::MicroUsd;
+use os_model::budget::{BudgetSnapshot, MicroUsd};
 use std::collections::{BTreeSet, HashSet};
 
 /// Ob ein Eintrag schon im Ergebnis-Cache liegt (AI-015). Die Implementierung liefert der Cache (M4-K06); der
@@ -240,6 +240,14 @@ pub fn estimate_task(input: &TaskEstimateInput<'_>, cache: &dyn CachedLookup) ->
     }
 }
 
+impl TaskEstimate {
+    /// Die Aufgabe läuft ohne bekannten Preis: „Preis unbekannt“, Summe „+ unbekannt“, immer mit Bestätigung (AI-013,
+    /// Nachtrag 22.12.2026).
+    pub fn runs_unpriced(&self) -> bool {
+        self.executable.is_yes() && self.expected.is_none()
+    }
+}
+
 /// Summe (niedrig, erwartet, hoch) über die ausführbaren Aufgaben mit bekanntem Preis.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EstimateTotals {
@@ -283,6 +291,25 @@ pub fn confirmation_required(
     remaining: Option<MicroUsd>,
 ) -> bool {
     expected >= threshold || remaining.is_some_and(|r| u128::from(expected.0) * 2 > u128::from(r.0))
+}
+
+/// [`confirmation_required`] für einen Teil-Lauf während des Crawls (AI-012: Schwelle und Restbudget gelten für den ganzen
+/// Crawl, nicht je Teil-Lauf). Zu den erwarteten Kosten des Teils zählt der höhere Wert aus den erwarteten Kosten der früheren
+/// Teile (`earlier`) und dem, was der Crawl schon verbraucht und reserviert hat. Ein Teil ohne erwartete Kosten (kostenlos
+/// oder aus dem Cache) braucht keine Bestätigung.
+pub fn confirmation_required_in_crawl(
+    expected: MicroUsd,
+    earlier: MicroUsd,
+    threshold: MicroUsd,
+    snapshot: Option<&BudgetSnapshot>,
+) -> bool {
+    let consumed = snapshot.map_or(0, |s| s.consumption().0);
+    let remaining = snapshot
+        .and_then(|s| s.remaining)
+        .map(|r| MicroUsd(r.0.saturating_add(consumed)));
+    let total = MicroUsd(expected.0.saturating_add(consumed.max(earlier.0)));
+    confirmation_required(expected, threshold, None)
+        || expected.0 > 0 && confirmation_required(total, threshold, remaining)
 }
 
 /// Ein Eintrag eines geplanten Requests (AI-012, Nachtrag 24.11.2026, Q00): z. B. eine Frage zu einer URL.
@@ -350,6 +377,30 @@ pub struct RequestTaskEstimate {
     pub requests: u64,
 }
 
+impl RequestTaskEstimate {
+    /// Zeile einer Aufgabe ohne nutzbaren Anbieter: nur Einträge und Grund, keine Tokens und keine Kosten.
+    pub fn missing_key(task: String, model: String, items: u64) -> Self {
+        Self {
+            estimate: TaskEstimate {
+                task,
+                model,
+                items,
+                cached: 0,
+                est_input_tokens: 0,
+                est_output_tokens: 0,
+                low: None,
+                expected: None,
+                high: None,
+                batch_savings: None,
+                executable: Executable::MissingApiKey,
+                calibrated: false,
+            },
+            reasoning: None,
+            requests: 0,
+        }
+    }
+}
+
 /// Geschätzte Eingabe-Tokens eines geplanten Requests vor dem Korrekturfaktor, nur über die nicht gecachten Einträge
 /// (`uncached`); `None`, wenn kein Eintrag gesendet wird.
 pub fn planned_input_tokens(
@@ -394,6 +445,16 @@ pub fn estimate_requests(
     input: &RequestEstimateInput<'_>,
     cache: &dyn CachedLookup,
 ) -> RequestTaskEstimate {
+    estimate_requests_sized(input, &[], cache)
+}
+
+/// Wie [`estimate_requests`] mit eigenem Bild-Schätzwert je Request (Tokens je Bild nach dessen Maßen, AI-010/AI-012,
+/// Nachtrag 22.12.2026), in der Reihenfolge von `input.requests`; ohne Angabe gilt der Schätzwert der Preisgrundlage.
+pub fn estimate_requests_sized(
+    input: &RequestEstimateInput<'_>,
+    image_tokens: &[Option<u64>],
+    cache: &dyn CachedLookup,
+) -> RequestTaskEstimate {
     let image_estimate = input
         .basis
         .and_then(|b| b.estimate_rates(0))
@@ -402,7 +463,12 @@ pub fn estimate_requests(
     let (mut tokens_in, mut tokens_out) = (0u64, 0u64);
     let (mut sync, mut batch) = (MicroUsd(0), MicroUsd(0));
     let mut priced = input.basis.is_some();
-    for request in input.requests {
+    for (index, request) in input.requests.iter().enumerate() {
+        let image_estimate = image_tokens
+            .get(index)
+            .copied()
+            .flatten()
+            .unwrap_or(image_estimate);
         items += request.entries.len() as u64;
         let uncached: Vec<&PlannedEntry> = request
             .entries
@@ -451,10 +517,14 @@ pub fn estimate_requests(
             None => priced = false,
         }
     }
-    let executable = if !priced {
-        Executable::PriceUnknown
-    } else if !input.api_key_present {
+    // Ohne Preis ausführen (AI-013): ausführbar, aber ohne Kostenangabe.
+    let unpriced = input.basis.is_some_and(|b| b.is_unpriced());
+    priced &= !unpriced;
+    // Der fehlende Schlüssel zuerst, wie im Lauf: Ein hier nicht eingerichteter Endpunkt hat auch keinen Preis (INTEG-161 (15)).
+    let executable = if !input.api_key_present {
         Executable::MissingApiKey
+    } else if !priced && !unpriced {
+        Executable::PriceUnknown
     } else {
         Executable::Yes
     };

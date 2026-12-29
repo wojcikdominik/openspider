@@ -405,3 +405,79 @@ body,
   background:var(--os-bg-surface);
   color:var(--os-text);
 }
+
+/* Cluster-Diagramm (UI-101): Leiste über der Fläche, klickbare Legende, Angabe zum gewählten Punkt. */
+.os-viz-cluster-bar {
+  display:flex;
+  align-items:center;
+  gap:var(--os-size-12);
+  min-height:var(--os-size-32);
+  padding:var(--os-size-4) var(--os-size-8);
+  border-bottom:var(--os-line) solid var(--os-border);
+  background:var(--os-bg-surface);
+  font-size:var(--os-size-12);
+}
+
+.os-viz-cluster-bar .os-progress {
+  flex:1;
+  max-width:var(--os-size-320);
+}
+
+.os-viz-cluster-legend {
+  list-style:none;
+  margin:0;
+  padding:0;
+}
+
+.os-viz-cluster-legend button {
+  display:flex;
+  align-items:center;
+  gap:var(--os-size-8);
+  width:100%;
+  padding:var(--os-size-4);
+  border:0;
+  border-radius:var(--os-radius);
+  background:none;
+  color:var(--os-text);
+  font:inherit;
+  font-size:var(--os-size-12);
+  text-align:start;
+  cursor:pointer;
+}
+
+.os-viz-cluster-legend button:hover {
+  background:var(--os-bg-hover);
+}
+
+.os-viz-cluster-legend button:focus-visible {
+  outline:var(--os-focus-width) solid var(--os-focus);
+}
+
+.os-viz-cluster-legend button[aria-pressed="false"] {
+  color:var(--os-text-muted);
+  text-decoration:line-through;
+}
+
+.os-viz-cluster-legend button[aria-pressed="false"] svg {
+  opacity:0.35;
+}
+
+.os-viz-cluster-count {
+  margin-inline-start:auto;
+  font-variant-numeric:tabular-nums;
+}
+
+.os-viz-cluster-point {
+  min-height:var(--os-size-24);
+  margin:0;
+  padding:var(--os-size-4) var(--os-size-8);
+  border-top:var(--os-line) solid var(--os-border);
+  background:var(--os-bg-surface);
+  font-size:var(--os-size-12);
+  overflow-wrap:anywhere;
+}
+
+.os-viz-cluster-form {
+  display:grid;
+  gap:var(--os-size-12);
+}

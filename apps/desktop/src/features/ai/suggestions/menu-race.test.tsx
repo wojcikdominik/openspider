@@ -9,6 +9,7 @@ import type { DataGridProps } from "../../../grid/DataGrid";
 import { setLanguage } from "../../../i18n";
 import { createClient, setClient } from "../../../ipc/client";
 import type { CrawlStatus } from "../../../ipc/gen/CrawlStatus";
+import { view } from "../../../ipc/view";
 import { useColumns } from "../../../state/columns";
 import { usePrefs } from "../../../state/prefs";
 import { SelectionModel } from "../../../state/selection";
@@ -72,6 +73,46 @@ describe("Kontextmenü unmittelbar nach dem Markieren", () => {
     fireEvent.click(entry);
     await waitFor(() => expect(useSuggestStart.getState().open).toBe(true));
     expect(useSuggestStart.getState().preset).toEqual({ scope: "selected", urlIds: [2, 3] });
+  });
+
+  // spec: AI-070 [M4]
+  // spec: UI-012
+  // Die Tabelle sucht noch die Fokuszeile (langsamer Kern), während der Nutzer markiert und das Menü öffnet. Die Antwort kommt
+  // vor der Wahl des Eintrags und darf die Markierung nicht auf die Fokuszeile verkleinern.
+  it("Späte Antwort zur Fokuszeile: Der Dialog erhält alle markierten URLs", async () => {
+    render(<UpperTable />);
+    await screen.findByTestId("grid");
+    await waitFor(() => expect(capture.grid?.source.total).toBe(5));
+    let answer!: () => void;
+    const locate = vi.spyOn(view, "locate").mockImplementationOnce(() => new Promise((resolve) => { answer = () => resolve(0); }));
+    act(() => useTabs.setState({ focusId: 1, focusRequest: 1 }));
+    await waitFor(() => expect(locate).toHaveBeenCalled());
+    act(() => {
+      capture.grid!.onSelectionChange(SelectionModel.empty().select(1).range([1, 2, 3, 4], 4));
+      capture.grid!.onContextMenu({ column: "Address", urlId: 1, row: 0, x: 1, y: 1 });
+    });
+    const entry = await screen.findByRole("menuitem", { name: LABEL });
+    await act(async () => { answer(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(capture.grid!.selection.value).toEqual({ kind: "ids", ids: [1, 2, 3, 4] });
+    fireEvent.click(entry);
+    await waitFor(() => expect(useSuggestStart.getState().open).toBe(true));
+    expect(useSuggestStart.getState().preset).toEqual({ scope: "selected", urlIds: [1, 2, 3, 4] });
+  });
+
+  // spec: AI-070 [M4]
+  // spec: UI-012
+  it("Alles markieren: Der Dialog erhält alle Zeilen der Ansicht ohne die abgewählte, nicht nur die Fokuszeile", async () => {
+    render(<UpperTable />);
+    await screen.findByTestId("grid");
+    await waitFor(() => expect(capture.grid?.source.total).toBe(5));
+    const { viewId, version } = capture.grid!.source;
+    act(() => {
+      capture.grid!.onSelectionChange(SelectionModel.empty().select(1).all(viewId, version).select(3, true));
+      capture.grid!.onContextMenu({ column: "Address", urlId: 2, row: 1, x: 1, y: 1 });
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: LABEL }));
+    await waitFor(() => expect(useSuggestStart.getState().open).toBe(true));
+    expect(useSuggestStart.getState().preset).toEqual({ scope: "selected", urlIds: [1, 2, 4, 5] });
   });
 
   // spec: AI-070 [M4]

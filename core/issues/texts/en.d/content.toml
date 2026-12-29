@@ -4,6 +4,16 @@ what = "Pages have similar content within the configured content area."
 why = "Similar pages can divide attention across several URLs."
 fix = "Compare the text and consolidate pages that serve the same purpose."
 
+[issues.content-semantically-similar]
+what = "According to their embeddings, pages cover almost the same topic, even in different words."
+why = "Pages on the same topic can compete with each other in search although their texts differ."
+fix = "Open the partner pages in Duplicate Details. Merge pages that serve the same purpose, or give each a clearly separate topic."
+
+[issues.content-low-relevance-content]
+what = "The content of the page is far from the thematic centre of the website."
+why = "Off-topic pages can blur the profile of a website. The value only compares texts and does not judge quality."
+fix = "Check whether the page belongs on the website. Sharpen its topic, link it where it fits, or remove it. Legal pages are often listed here without being a problem."
+
 [issues.content-soft-404-pages]
 what = "A page with status 200 contains a configured error phrase."
 why = "A successful status may conceal a missing page. This phrase check can also match articles discussing errors."

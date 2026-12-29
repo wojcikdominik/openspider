@@ -195,18 +195,28 @@ pub(super) fn capture(file: &CrawlFile, scope: CaptureScope) -> Result<Snapshot,
         } else {
             Vec::new()
         },
-        change_seq: file
-            .get_meta("change_seq")?
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0),
-        reset_seq: file
-            .get_meta("reset_seq")?
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0),
+        change_seq: sequence(file, "change_seq")?,
+        reset_seq: sequence(file, "reset_seq")?,
         provenance_missing,
     };
     tx.commit()?;
     Ok(snapshot)
+}
+
+fn sequence(file: &CrawlFile, key: &str) -> Result<u64, StoreError> {
+    let value = file.get_meta(key)?;
+    Ok(value.and_then(|s| s.parse().ok()).unwrap_or(0))
+}
+
+pub(super) fn stamp(file: &CrawlFile) -> Result<Snapshot, StoreError> {
+    Ok(Snapshot {
+        crawl: Tree::default(),
+        directories: Tree::default(),
+        anchors: Vec::new(),
+        change_seq: sequence(file, "change_seq")?,
+        reset_seq: sequence(file, "reset_seq")?,
+        provenance_missing: false,
+    })
 }
 
 fn path_label(address: &str) -> String {

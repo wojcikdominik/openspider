@@ -5,7 +5,9 @@ use crate::defs::{
 use os_model::{CrawlConfig, Value};
 
 const ELIGIBLE: &str = super::pagespeed::POPULATION;
-const HAS_ERROR: &str = "EXISTS (SELECT 1 FROM api_errors e WHERE e.source='psi' AND e.url=u.url)";
+// UI-145 (Nachtrag 11.12.2026): unkorrelierte Menge statt korreliertem `EXISTS` (ohne Index ein Lauf je Zeile).
+const HAS_ERROR: &str =
+    "u.url IN (SELECT e.url FROM api_errors e WHERE e.source='psi' AND e.url IS NOT NULL)";
 // E01 already stored Mobile Alternate links before D23 existed. Preserve access to those crawl files.
 const ALTERNATE: &str =
     "COALESCE((SELECT v_text FROM url_ext WHERE url_id=u.id AND key='mobile.alternate'), \
@@ -35,8 +37,10 @@ fn status_sql() -> String {
         stored("PSI Status", true)
     )
 }
+// UI-145 (Nachtrag 11.12.2026): jüngster Fehler je URL einmal je Abfrage materialisiert statt eines Laufs über
+// `api_errors` je Zeile (kein Index auf `api_errors.url`); `MAX(e.id)` wählt die übrigen Spalten derselben Zeile.
 fn error_sql() -> String {
-    format!("CASE WHEN {HAS_ERROR} THEN (SELECT TRIM(COALESCE(e.code,'') || ' ' || e.message) FROM api_errors e WHERE e.source='psi' AND e.url=u.url ORDER BY e.id DESC LIMIT 1) ELSE {} END", stored("PSI Error", true))
+    format!("CASE WHEN {HAS_ERROR} THEN (WITH psi_latest(url, id, text) AS MATERIALIZED (SELECT e.url, MAX(e.id), TRIM(COALESCE(e.code,'') || ' ' || e.message) FROM api_errors e WHERE e.source='psi' AND e.url IS NOT NULL GROUP BY e.url) SELECT psi_latest.text FROM psi_latest WHERE psi_latest.url=u.url) ELSE {} END", stored("PSI Error", true))
 }
 fn score_sql(column: &str) -> String {
     let value = stored(column, false);

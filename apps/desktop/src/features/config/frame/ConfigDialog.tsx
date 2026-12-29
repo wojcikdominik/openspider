@@ -4,18 +4,19 @@ import { pageSaveBlocked } from "./registry";
 import "./config.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog as RacDialog, Heading, Modal, ModalOverlay } from "react-aria-components";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 import { useT } from "../../../i18n";
 import { crawl as crawlApi } from "../../../ipc/crawl";
 import { toCmdError } from "../../../ipc/errors";
 import { profile as profileApi } from "../../../ipc/profile";
-import { useSession } from "../../../state/session";
-import { Banner, Button, DialogFooter, SearchField, Select, useTopmostEscape, type BannerKind } from "../../../ui/primitives";
+import { finishingShown, useSession } from "../../../state/session";
+import { useTabs } from "../../../state/tabs";
+import { Banner, Button, DialogFooter, IconButton, SearchField, Select, useTopmostEscape, type BannerKind } from "../../../ui/primitives";
 import { ConfigProvider, messageText, useConfig as useConfigContext, type ConfigContextValue } from "./context";
 import { DiffPanel } from "./DiffPanel";
 import { useConfigDraft } from "./draft";
 import { focusAnchor } from "./focus";
-import { deviations, pageForAnchor, runModeOf, type ConfigJson } from "./model";
+import { changedPaths, deviations, pageForAnchor, runModeOf, type ConfigJson } from "./model";
 import { checkProfileLoad, useProfileList } from "./profiles";
 import { navigation, resolvePages, type ResolvedPage } from "./registry";
 import { searchPages } from "./search";
@@ -148,8 +149,11 @@ export function ConfigDialog() {
       closeConfig();
       return;
     }
+    const reclassified = changedPaths(draft.saved, draft.cfg).includes("issues.overrides");
     const result = await draft.save();
     if (!result) return;
+    // UI-151: the type symbols of the filter bar are part of the tab catalog; counts and lists refresh with the next tick.
+    if (reclassified) void useTabs.getState().load();
     if (result.deferred.length > 0) {
       setNotice({ kind: "info", text: t("config-deferred", { fields: result.deferred.join(", ") }) });
       return;
@@ -173,14 +177,18 @@ export function ConfigDialog() {
             <Heading slot="title" className="os-dialog-title">
               {t("config-title")}
             </Heading>
-            <Select
-              className="os-config-profile"
-              label={t("config-profile")}
-              value={profileName ?? ""}
-              onChange={(name) => name !== "" && void loadProfile(name)}
-              isDisabled={runMode === "running" || runMode === "foreign"}
-              options={[{ value: "", label: t("config-profile-session") }, ...profiles.profiles.map((p) => ({ value: p.name, label: p.isDefault ? t("config-profile-default-mark", { name: p.name }) : p.name }))]}
-            />
+            <div className="os-config-head-end">
+              <Select
+                className="os-config-profile"
+                label={t("config-profile")}
+                value={profileName ?? ""}
+                onChange={(name) => name !== "" && void loadProfile(name)}
+                isDisabled={runMode === "running" || runMode === "foreign"}
+                options={[{ value: "", label: t("config-profile-session") }, ...profiles.profiles.map((p) => ({ value: p.name, label: p.isDefault ? t("config-profile-default-mark", { name: p.name }) : p.name }))]}
+              />
+              {/* OUT-220 (Nachtrag 11.12.2026): the close button at the far right of the head acts exactly like „Abbrechen“. */}
+              <IconButton className="os-config-close" label={t("config-close-dialog")} icon={<X size={16} aria-hidden />} onPress={closeConfig} data-testid="config-close" />
+            </div>
           </header>
           <div className="os-config-body">
             <nav className="os-config-nav" aria-label={t("config-nav")}>
@@ -297,6 +305,8 @@ function NavButton({ page, current, onSelect }: { page: ResolvedPage; current: b
 function ModeBanners() {
   const t = useT();
   const { runMode, pauseAndEdit, pausing } = useConfigContext();
+  // CRAWL-130: no pause once the status text says that the crawl is being finished.
+  const finishing = useSession(finishingShown);
   if (runMode === "free") return null;
   if (runMode === "foreign") return <Banner kind="warning">{t("config-foreign-note")}</Banner>;
   if (runMode === "running")
@@ -304,9 +314,11 @@ function ModeBanners() {
       <Banner
         kind="info"
         action={
-          <Button variant="secondary" onPress={() => void pauseAndEdit()} isDisabled={pausing} data-testid="config-pause-edit">
-            {t("config-pause-and-edit")}
-          </Button>
+          <span title={finishing ? t("status-finishing-locked") : undefined}>
+            <Button variant="secondary" onPress={() => void pauseAndEdit()} isDisabled={pausing || finishing} data-testid="config-pause-edit">
+              {t("config-pause-and-edit")}
+            </Button>
+          </span>
         }
       >
         {t("config-running-note")}

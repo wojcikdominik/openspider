@@ -113,6 +113,40 @@ describe("Rahmen: Navigation, Suche, Entwurf", () => {
     expect((fake.config.limits as Record<string, unknown>).max_urls).toBe(1234);
   });
 
+  // spec: OUT-220 (Nachtrag 11.12.2026: Schließen-Schaltfläche)
+  it("„Schließen“ in der Kopfzeile schließt wie „Abbrechen“ und verwirft den Entwurf; Anfangsfokus unverändert", async () => {
+    let dialog = await open();
+    // The initial focus stays where the dialog put it before the button existed (the dialog itself), not on the button.
+    await waitFor(() => expect(document.activeElement).toBe(dialog));
+    const head = dialog.querySelector("header.os-config-head") as HTMLElement;
+    const close = within(head).getByRole("button", { name: "Close" });
+    // Far right of the head: the last focusable element there, reachable by keyboard (no negative tabindex).
+    expect([...head.querySelectorAll("button")].at(-1)).toBe(close);
+    expect(close.getAttribute("tabindex")).not.toBe("-1");
+    await goPage(dialog, "Limits");
+    type(field(dialog, "Max. URLs"), "1234");
+    fireEvent.click(close);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(fake.setCalls).toHaveLength(0);
+    expect(core.calls.some((c) => c.cmd === "config.set")).toBe(false);
+    dialog = await open();
+    await goPage(dialog, "Limits");
+    expect(field(dialog, "Max. URLs").value).toBe("5000000");
+  });
+
+  // spec: OUT-220 (Nachtrag 11.12.2026: übersetzter zugänglicher Name)
+  it("die Schließen-Schaltfläche heißt auf Deutsch „Schließen“", async () => {
+    await setLanguage("de");
+    try {
+      act(() => openConfig({}));
+      const dialog = await screen.findByRole("dialog", { name: "Crawl-Konfiguration" });
+      const head = dialog.querySelector("header.os-config-head") as HTMLElement;
+      expect(within(head).getByRole("button", { name: "Schließen" })).toBeInTheDocument();
+    } finally {
+      await setLanguage("en");
+    }
+  });
+
   // spec: OUT-220
   it("optionale Werte: „Unbegrenzt“ setzt null, ein Wert hebt es auf", async () => {
     const dialog = await open();
@@ -249,6 +283,40 @@ describe("Sperren nach Crawl-Zustand (F-13, F-14, CRAWL-126)", () => {
     expect(within(dialog).queryByTestId("config-pause-edit")).toBeNull();
   });
 
+  // spec: CRAWL-126, CRAWL-150
+  it("wird bei offenem Dialog gesperrt: Textfelder und Listen tragen den Grund selbst statt eines leeren title", async () => {
+    await setup();
+    const dialog = await open("limits.max_urls");
+    const hint = "Pause the crawl to change this setting";
+    const max = await within(dialog).findByRole("textbox", { name: "Max. URLs" });
+    expect(max).toBeEnabled();
+    act(() => useSession.setState({ crawl: status("running") }));
+    expect(max).toBeDisabled();
+    expect(max).toHaveAttribute("title", hint);
+    act(() => useSession.setState({ crawl: null }));
+    expect(max).toBeEnabled();
+    expect(max.title).toBe("");
+    act(() => closeConfig());
+    const lists = await open("scope.include");
+    const list = lists.querySelector<HTMLTextAreaElement>('[data-setting-anchor="scope.include"] textarea')!;
+    expect(list).toBeEnabled();
+    act(() => useSession.setState({ crawl: status("running") }));
+    expect(list).toBeDisabled();
+    expect(list).toHaveAttribute("title", hint);
+  });
+
+  // spec: CRAWL-130
+  it("„Pausieren und bearbeiten“ ist gesperrt, sobald der Crawl abgeschlossen wird, und nennt den Grund", async () => {
+    await setup(undefined, "running");
+    const dialog = await open();
+    expect(within(dialog).getByTestId("config-pause-edit")).toBeEnabled();
+    act(() => useSession.setState({ crawl: { ...status("running"), finishing: true }, finishingShown: true }));
+    const button = within(dialog).getByTestId("config-pause-edit");
+    expect(button).toBeDisabled();
+    expect(button.closest("[title]")).toHaveAttribute("title", expect.stringContaining("nothing left to pause"));
+    act(() => useSession.setState({ finishingShown: false }));
+  });
+
   // spec: CRAWL-126 [M2]
   it("Änderungen während „Läuft“ melden, was erst nach der Pause wirkt; speed.threads wirkt live", async () => {
     await setup(undefined, "running");
@@ -300,7 +368,8 @@ describe("Sperren nach Crawl-Zustand (F-13, F-14, CRAWL-126)", () => {
     await goPage(dialog, "Speed");
     expect(field(dialog, "Max. threads")).toBeDisabled();
     expect(within(dialog).queryByTestId("config-pause-edit")).toBeNull();
-    expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
+    // OUT-220 (Nachtrag 11.12.2026): the head now carries a „Close“ button as well; the footer's OK button reads „Close“.
+    expect(dialog.querySelector('.os-dialog-footer [data-role="ok"]')).toHaveTextContent("Close");
   });
 });
 

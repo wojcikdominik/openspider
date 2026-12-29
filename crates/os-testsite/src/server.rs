@@ -30,6 +30,9 @@ const MAX_HEAD: usize = 64 * 1024;
 const MAX_REQUEST_BODY: usize = 16 * 1024 * 1024;
 /// Stückgröße des Bodys bei `chunked` ohne `trickle_bytes_per_s`.
 const CHUNK_SIZE: usize = 128;
+/// Stücke je Schreibvorgang (64 KiB Nutzdaten). Einzeln geschrieben brauchte ein Bild von 21 MiB über 170 000
+/// Systemaufrufe und auf langsamen Rechnern länger als die Antwortfrist des Abrufers.
+const CHUNKS_PER_WRITE: usize = 512;
 
 /// Unterliegender Strom, unverschlüsselt oder TLS.
 enum Stream {
@@ -597,8 +600,8 @@ async fn write_reply(
         }
         (None, true) => {
             conn.write_all(&head).await?;
-            for piece in body.chunks(CHUNK_SIZE) {
-                write_chunk(conn, piece).await?;
+            for block in body.chunks(CHUNKS_PER_WRITE * CHUNK_SIZE) {
+                write_chunks(conn, block).await?;
             }
             if !head_only {
                 write_last_chunk(conn).await?;
@@ -662,6 +665,19 @@ async fn write_chunk(conn: &mut Conn, piece: &[u8]) -> io::Result<()> {
     out.extend_from_slice(b"\r\n");
     conn.framing += (out.len() - piece.len()) as u64;
     conn.body += piece.len() as u64;
+    conn.write_all(&out).await
+}
+
+/// Mehrere Stücke zu [`CHUNK_SIZE`] in einem Schreibvorgang; auf der Leitung dieselben Bytes wie einzeln geschrieben.
+async fn write_chunks(conn: &mut Conn, block: &[u8]) -> io::Result<()> {
+    let mut out = Vec::with_capacity(block.len() + block.len() / CHUNK_SIZE * 8 + 16);
+    for piece in block.chunks(CHUNK_SIZE) {
+        let _ = write!(out, "{:x}\r\n", piece.len());
+        out.extend_from_slice(piece);
+        out.extend_from_slice(b"\r\n");
+    }
+    conn.framing += (out.len() - block.len()) as u64;
+    conn.body += block.len() as u64;
     conn.write_all(&out).await
 }
 

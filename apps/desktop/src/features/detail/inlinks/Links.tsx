@@ -19,7 +19,7 @@ function RegularLinks(props: DetailPanelProps & { direction: "inlinks" | "outlin
   const { direction } = props; const t = useT();
   const [options, setOptions] = useState(DEFAULT_LINK_OPTIONS); const [search, setSearch] = useState(""); const [sort, setSort] = useState<SortKey[]>([]);
   const spec = linkSpec(direction, props.selection.urlIds, options, search, sort);
-  const filters = ["All", "Hyperlinks", ...(direction === "outlinks" ? ["Internal", "External", ...(props.storeUncrawlable ? ["Uncrawlable"] : [])] : [])];
+  const filters = ["All", "Hyperlinks", ...(direction === "outlinks" ? ["Internal", "External", "EmptyAnchor", ...(props.storeUncrawlable ? ["Uncrawlable"] : [])] : []), ...(props.positionRules ? ["PositionRule"] : [])];
   return <><div className="os-detail-toolbar">
     <Select label={t("detail-view")} value={options.mode} onChange={value => { setOptions(o => ({ ...o, mode: value as "links" | "anchors", excludeSelf: value === "anchors", anchor: undefined })); setSort([]); }} options={[{ value: "links", label: t("detail-links") }, { value: "anchors", label: "Anchors" }]} />
     <Select label={t("detail-filter")} value={options.id} onChange={id => setOptions(o => ({ ...o, id }))} options={filters.map(value => ({ value, label: t(`detail-filter-${value}`) }))} />
@@ -28,7 +28,7 @@ function RegularLinks(props: DetailPanelProps & { direction: "inlinks" | "outlin
     <Checkbox isSelected={options.excludeNofollow} onChange={excludeNofollow => setOptions(o => ({ ...o, excludeNofollow }))}>{t("detail-exclude-nofollow")}</Checkbox>
     <SearchField label={t("detail-search")} value={search} onChange={setSearch} clearLabel={t("detail-clear")} />
     {options.anchor !== undefined && <Button onPress={() => setOptions(o => ({ ...o, anchor: undefined }))}>{t("detail-clear-anchor", { anchor: options.anchor || t("detail-empty-anchor") })}</Button>}
-  </div><TablePanel {...props} title={t(`detail-tab-${direction}`)} spec={spec} columns={linkColumns(direction, options.mode)} hiddenColumns={!props.rendering ? NO_ORIGIN : undefined} onSort={setSort}
+  </div><TablePanel {...props} title={t(`detail-tab-${direction}`)} spec={spec} columns={linkColumns(direction, options.mode, props.positionRules)} hiddenColumns={!props.rendering ? NO_ORIGIN : undefined} onSort={setSort}
     onSelectRow={options.mode === "anchors" ? get => { setOptions(o => ({ ...o, mode: "links", anchor: get("Anchor Text") })); setSort([]); } : undefined}
     onActivateRow={get => {
       if (options.mode === "anchors") { setOptions(o => ({ ...o, mode: "links", anchor: get("Anchor Text") })); setSort([]); }

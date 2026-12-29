@@ -19,11 +19,15 @@
 //! | `spelling` | ersetzt je `(URL, kind)` |
 //! | `custom_search`, `custom_extraction`, `custom_js`, `forms` | ersetzen je URL die Zeilen der Tabelle |
 //! | `minhash` | Upsert je URL |
+//! | `social_tags` | ersetzt je Seite alle Angaben (03 TECH-320) |
+//! | `social_images` | Upsert je Bild-URL (03 TECH-323); stempelt die Seiten, die das Bild nennen |
+//! | `ai_inputs` | Upsert je URL (`page_ai_inputs`, 08 AI-032) |
 //! | `api_values` | Upsert je `(URL, Quelle, Metrik, Ebene)`; Werte ohne bekannte URL (`url_id = None`) landen in `api_urls` |
 //!
 //! Ein `PageWrite` mit `replace` löscht außerdem die Zeilen dieser Tabellen der URL (außer `url_ext`, `api_values`,
 //! `serp_edits`, `url_segments`, `near_duplicates`), damit ein erneuter Abruf keine Reste des alten Abrufs behält.
 
+use os_model::ai::AiStatus;
 use os_model::{ExtKey, SdIssueWrite, UrlId, Value as ModelValue, WriteBatch};
 use rusqlite::{params, Connection, OptionalExtension};
 
@@ -49,6 +53,9 @@ pub(crate) fn parts_empty(batch: &WriteBatch) -> bool {
         && batch.forms.is_empty()
         && batch.minhash.is_empty()
         && batch.api_values.is_empty()
+        && batch.ai_inputs.is_empty()
+        && batch.social_tags.is_empty()
+        && batch.social_images.is_empty()
 }
 
 /// Löscht die seitenbezogenen M2-Zeilen einer URL (`PageWrite.replace`).
@@ -71,23 +78,56 @@ pub(crate) fn clear_page_children(tx: &Connection, id: i64) -> Result<(), StoreE
         "DELETE FROM screenshots WHERE url_id = ?1",
         "DELETE FROM minhash WHERE url_id = ?1",
         "DELETE FROM page_html WHERE url_id = ?1",
+        "DELETE FROM page_ai_inputs WHERE url_id = ?1",
+        "DELETE FROM social_tags WHERE page_id = ?1",
     ] {
         tx.prepare_cached(sql)?.execute([id])?;
     }
+    reopen_input_skips(tx, id)
+}
+
+/// Einträge der URL mit `Skipped (input unavailable)` sind nach dem Neu-Crawlen wieder offen (08 AI-032, „Neu crawlen“): Fragen
+/// mit offener Zeile, eigene Prompts ohne Zeile. Nur hier und nicht beim Start eines KI-Laufs, denn der stellt vorhandene
+/// Einträge nicht um (K4-73); fehlt die Eingabe weiterhin, setzt er den Status neu.
+fn reopen_input_skips(tx: &Connection, id: i64) -> Result<(), StoreError> {
+    let skipped = AiStatus::SkippedInputUnavailable.to_string();
+    let open = AiStatus::Pending.to_string();
+    tx.prepare_cached("UPDATE ai_answers SET status = ?3 WHERE url_id = ?1 AND status = ?2")?
+        .execute(params![id, skipped, open])?;
+    tx.prepare_cached("DELETE FROM ai_prompt_results WHERE url_id = ?1 AND status = ?2")?
+        .execute(params![id, skipped])?;
     Ok(())
 }
 
-/// Schreibt den Quelltext einer Seite (`page_html`, CRAWL-063).
+/// Schreibt den Quelltext einer Seite (`page_html`, CRAWL-063): ein abgeschlossener zstd-Frame ohne Wörterbuch, der die
+/// Inhaltsgröße im Frame-Kopf nennt, dazu die unkomprimierte Länge und die Kürzung (`q_page_html`, 06 OUT-276).
 pub(crate) fn write_page_html(
     tx: &Connection,
     id: i64,
     html: &os_model::PageHtml,
 ) -> Result<(), StoreError> {
+    let body_bytes = i64::try_from(html.body.len())
+        .map_err(|_| StoreError::InvalidInput("HTML-Body zu groß".into()))?;
     tx.prepare_cached(
-        "INSERT OR REPLACE INTO page_html (url_id, encoding, body, compression) VALUES (?1, ?2, ?3, 'zstd')",
+        "INSERT OR REPLACE INTO page_html (url_id, encoding, body, compression, body_bytes, truncated) \
+         VALUES (?1, ?2, ?3, 'zstd', ?4, ?5)",
     )?
-    .execute(params![id, html.encoding, compress(&html.body)?])?;
+    .execute(params![
+        id,
+        html.encoding,
+        compress_frame(&html.body)?,
+        body_bytes,
+        i64::from(html.truncated)
+    ])?;
     Ok(())
+}
+
+/// Komprimiert den Quelltext als **einen** Standard-zstd-Frame mit Inhaltsgröße im Frame-Kopf (Einmal-Kompression mit
+/// bekannter Länge; ohne Wörterbuch, ohne Prüfsumme), Stufe 3 wie [`compress`]. Ein fremder Leser prüft seine Obergrenze
+/// damit schon vor dem Dekomprimieren (06 OUT-276).
+pub(crate) fn compress_frame(bytes: &[u8]) -> Result<Vec<u8>, StoreError> {
+    zstd::bulk::compress(bytes, 3)
+        .map_err(|e| StoreError::InvalidInput(format!("HTML-Kompression: {e}")))
 }
 
 /// Sortierte, doppelfreie URL-Kennungen.
@@ -124,6 +164,10 @@ pub(crate) fn write(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(),
     write_forms(tx, batch, seq)?;
     write_minhash(tx, batch, seq)?;
     write_api_values(tx, batch, seq)?;
+    write_social(tx, batch, seq)?;
+    for page in &batch.ai_inputs {
+        crate::ai::inputs::write(tx, page.url_id, &page.into())?;
+    }
     Ok(())
 }
 
@@ -136,6 +180,10 @@ fn write_ext(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(), StoreE
     }
     let mut existing = tx.prepare_cached("SELECT d.key_id, k.key FROM url_ext_data d JOIN ext_keys k ON k.id=d.key_id WHERE d.url_id=?1")?;
     let mut delete = tx.prepare_cached("DELETE FROM url_ext_data WHERE url_id=?1 AND key_id=?2")?;
+    let mut flag = tx.prepare_cached(
+        "INSERT OR IGNORE INTO url_flags (url_id, flag, value) VALUES (?1, ?2, NULL)",
+    )?;
+    let mut unflag = tx.prepare_cached("DELETE FROM url_flags WHERE url_id = ?1 AND flag = ?2")?;
     for page in batch.pages.iter().filter(|p| p.replace) {
         let id = page.url_id.0;
         let rows =
@@ -149,6 +197,9 @@ fn write_ext(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(), StoreE
                     .is_some_and(|keys| keys.contains(key.as_str()))
             {
                 delete.execute(params![id, key_id])?;
+                if let Some(name) = fact_flag(&key) {
+                    unflag.execute(params![id, name])?;
+                }
             }
         }
     }
@@ -197,8 +248,25 @@ fn write_ext(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(), StoreE
         } else {
             clear_text.execute(params![id, e.key.as_str()])?;
         }
+        if let Some(name) = fact_flag(e.key.as_str()) {
+            if matches!(e.value, ModelValue::Bool(true)) {
+                flag.execute(params![id, name])?;
+            } else {
+                unflag.execute(params![id, name])?;
+            }
+        }
     }
     Ok(())
+}
+
+/// URL-Flag, das ein Zusatzfakt spiegelt (CRAWL-154): abgeschnittener Body und gekappte Links. Die Manifest-Zähler finden
+/// die seltenen wahren Fälle so über den Index von `url_flags`, statt alle Zusatzfakten zu durchsuchen.
+fn fact_flag(key: &str) -> Option<&'static str> {
+    match key {
+        "crawl.truncated" => Some(os_model::ext::FLAG_BODY_TRUNCATED),
+        "crawl.links_truncated" => Some(os_model::ext::FLAG_LINKS_CAPPED),
+        _ => None,
+    }
 }
 
 fn write_structured_data(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(), StoreError> {
@@ -513,6 +581,54 @@ fn write_forms(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(), Stor
     )?;
     for f in &batch.forms {
         insert.execute(params![f.url_id.0, f.idx, f.action, f.method])?;
+    }
+    Ok(())
+}
+
+/// Social-Metadaten je Seite (TECH-320) und geprüfte Social-Bilder (TECH-323).
+fn write_social(tx: &Connection, batch: &WriteBatch, seq: i64) -> Result<(), StoreError> {
+    if !batch.social_tags.is_empty() {
+        let ids = distinct(batch.social_tags.iter().map(|t| t.url_id.0));
+        stamp_urls(tx, "social_tags", &ids, seq)?;
+        let mut del = tx.prepare_cached("DELETE FROM social_tags WHERE page_id = ?1")?;
+        let mut insert = tx.prepare_cached(
+            "INSERT INTO social_tags (page_id, position, property, content, url) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )?;
+        for page in &batch.social_tags {
+            del.execute([page.url_id.0])?;
+            for (position, tag) in (0_i64..).zip(&page.tags) {
+                insert.execute(params![
+                    page.url_id.0,
+                    position,
+                    tag.property,
+                    tag.content,
+                    tag.url
+                ])?;
+            }
+        }
+    }
+    let mut upsert = tx.prepare_cached(
+        "INSERT OR REPLACE INTO social_images (url, final_url, status_code, status, content_type, format, \
+           size_bytes, width, height, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+    )?;
+    let mut stamp = tx.prepare_cached(
+        "UPDATE urls SET change_seq = ?1 WHERE id IN (SELECT page_id FROM social_tags WHERE url = ?2)",
+    )?;
+    for i in &batch.social_images {
+        upsert.execute(params![
+            i.url,
+            i.final_url,
+            i.status_code,
+            i.status,
+            i.content_type,
+            i.format,
+            i.size_bytes.and_then(|n| i64::try_from(n).ok()),
+            i.dimensions.map(|d| d.0),
+            i.dimensions.map(|d| d.1),
+            i.fetched_at.to_db()
+        ])?;
+        // Die Spalten der einbindenden Seiten ändern sich mit dem Bild (Änderungsfeed).
+        stamp.execute(params![seq, i.url])?;
     }
     Ok(())
 }

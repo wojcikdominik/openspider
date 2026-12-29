@@ -9,8 +9,10 @@ import { useLanguageStore, useT, type TFn } from "../../../i18n";
 import { toCmdError } from "../../../ipc/errors";
 import { Banner, Button, Checkbox, Dialog, DialogFooter, Select, Tabs, TextField } from "../../../ui/primitives";
 import { useAiPreview } from "../preview";
-import { definitionText, pickQuestionFile, questionsApi, type DiffResult, type ImportResult, type QuestionFieldError, type QuestionRow, type QuestionsView } from "./api";
+import type { TaskRow } from "../settings/api";
+import { definitionText, pickQuestionFile, questionsApi, type DiffResult, type ImportResult, type QuestionFieldError, type QuestionRouting, type QuestionRow, type QuestionsView } from "./api";
 import { QuestionEditor, type EditorTarget } from "./QuestionEditor";
+import { AUTOMATIC, RoutingSelect, useRoutingTasks } from "./RoutingSelect";
 import { fieldErrorText, noticeText, typeText, valueText } from "./text";
 
 /** Höchste Wartezeit beim Schließen auf laufende Bedienungen (05 UI-125, Nachtrag 29.11.2026). */
@@ -78,6 +80,7 @@ export function QuestionLibraryDialog() {
 function LibraryBody() {
   const t = useT();
   const lang = useLanguageStore((s) => s.lang);
+  const tasks = useRoutingTasks();
   const [view, setView] = useState<QuestionsView | null>(null);
   const [tab, setTab] = useState<"system" | "user">("system");
   const [message, setMessage] = useState<Message>(null);
@@ -132,6 +135,8 @@ function LibraryBody() {
 
   const activate = (row: QuestionRow, on: boolean) =>
     void run(questionsApi.activate(row.id, on), (r) => (r.ok ? null : { kind: "error", text: row.name, errors: r.errors }));
+  const route = (row: QuestionRow, routing: QuestionRouting) =>
+    void run(questionsApi.routing(row.id, routing), (r) => (r.ok ? null : { kind: "error", text: row.name, errors: r.errors }));
   const copy = (row: QuestionRow) =>
     void run(questionsApi.copy(row.id), (r) => (r.ok ? { kind: "info", text: t("ai-q-copied", { id: r.id ?? "" }) } : { kind: "error", text: row.name, errors: r.errors }));
   const edit = async (row: QuestionRow) => {
@@ -149,20 +154,29 @@ function LibraryBody() {
         setView(v);
         setTab("user");
         const copyRow = v.user.find((u) => u.id === r.id);
-        if (copyRow) setEditor({ previousId: copyRow.id, name: copyRow.name, text: definitionText(copyRow.definition) });
+        if (copyRow) setEditor({ previousId: copyRow.id, name: copyRow.name, text: definitionText(copyRow.definition), routing: v.routing?.[copyRow.id] });
       } catch (e) {
         setMessage({ kind: "error", text: errorMessage(t, e) });
       }
       return;
     }
-    setEditor({ previousId: row.id, name: row.name, text: definitionText(row.definition) });
+    setEditor({ previousId: row.id, name: row.name, text: definitionText(row.definition), routing: view?.routing?.[row.id] });
   };
 
   const table = (rows: QuestionRow[]) => (
-    <QuestionTable rows={rows} t={t} lang={lang} onActivate={activate} onCopy={copy} onEdit={(r) => void edit(r)} onExport={setExporting} onCompare={setComparing} onDelete={setDeleting} />
+    <QuestionTable rows={rows} routing={view?.routing ?? {}} tasks={tasks} onRouting={route} t={t} lang={lang} onActivate={activate} onCopy={copy} onEdit={(r) => void edit(r)} onExport={setExporting} onCompare={setComparing} onDelete={setDeleting} />
   );
   const tabs = [
-    { id: "system", label: t("ai-q-tab-system"), content: table(view?.system ?? []) },
+    {
+      id: "system",
+      label: t("ai-q-tab-system"),
+      content: (
+        <>
+          <p className="os-hint">{t("ai-q-routing-library-hint")}</p>
+          {table(view?.system ?? [])}
+        </>
+      ),
+    },
     {
       id: "user",
       label: t("ai-q-tab-user"),
@@ -210,6 +224,7 @@ function LibraryBody() {
       {editor && (
         <QuestionEditor
           target={editor}
+          segments={view?.segments ?? []}
           track={track}
           onClose={() => setEditor(null)}
           onSaved={(r) => {
@@ -261,8 +276,11 @@ export const NEW_QUESTION = definitionText({
   inputs: ["url", "title"],
 });
 
-function QuestionTable({ rows, t, lang, onActivate, onCopy, onEdit, onExport, onCompare, onDelete }: {
+function QuestionTable({ rows, routing, tasks, onRouting, t, lang, onActivate, onCopy, onEdit, onExport, onCompare, onDelete }: {
   rows: QuestionRow[];
+  routing: Record<string, QuestionRouting>;
+  tasks: TaskRow[] | null;
+  onRouting: (row: QuestionRow, routing: QuestionRouting) => void;
   t: TFn;
   lang: string;
   onActivate: (row: QuestionRow, on: boolean) => void;
@@ -294,6 +312,17 @@ function QuestionTable({ rows, t, lang, onActivate, onCopy, onEdit, onExport, on
               <td>
                 <span className="os-ai-q-name">{row.name || row.id}</span>
                 {row.origin === "system" && <span className="os-hint"> · {t("ai-q-read-only")}</span>}
+                {/* Systemfragen haben keinen Editor (Bearbeiten legt eine Kopie an); ihre Ausführung (AI-035) steht deshalb hier. */}
+                {row.origin === "system" && (
+                  <RoutingSelect
+                    compact
+                    label={t("ai-q-routing-of", { name: row.name || row.id })}
+                    value={routing[row.id] ?? AUTOMATIC}
+                    subject={row.subject}
+                    tasks={tasks}
+                    onChange={(next) => onRouting(row, next)}
+                  />
+                )}
                 {row.segment !== null && (
                   <p className="os-hint" role="note" data-ai-segment-hint>
                     {t("ai-q-segment-label", { segment: row.segment })} – {t("ai-q-segment-hint")}

@@ -141,12 +141,16 @@ export function installConfigCore(core: MockCore, initial: ConfigJson = defaultC
       if (bad) throw err("InvalidInput", "err-config-new-crawl-required", bad);
     }
     st.config = structuredClone(next);
-    return { invalidatedSteps: [], deferred: st.mode === "running" ? paths.filter((p) => p !== "speed.threads") : [] };
+    return { invalidatedSteps: [], deferred: st.mode === "running" ? paths.filter((p) => p !== "speed.threads" && p !== "issues.overrides") : [] };
   });
   h.set("config.testRules", (args) => testRules(args as TestRulesArgs));
   h.set("crawl.validateStartUrl", (args) => {
     try {
-      return { normalized: new URL((args as { input: string }).input).href };
+      const url = new URL((args as { input: string }).input);
+      const credentialsRemoved = !!(url.username || url.password);
+      url.username = "";
+      url.password = "";
+      return { normalized: url.href, credentialsRemoved };
     } catch {
       throw err("InvalidInput", "err-url", "input");
     }

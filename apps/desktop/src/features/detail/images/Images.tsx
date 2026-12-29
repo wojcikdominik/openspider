@@ -14,7 +14,9 @@ import type { DetailPanelProps } from "../frame/types";
 /** Columns the core delivers for `view.open` of kind `images` (ONPAGE-172); `Alt Text Length` and `Source` need the
  *  `extensions` parameter, which the view spec does not carry, so asking for them fails with err-unknown-column (A01-12). */
 export const IMAGE_COLUMNS = ["From", "To", "Alt Text", "Real Dimensions (WxH)", "Dimensions in Attributes (WxH)", "Display Dimensions (WxH)", "Potential Savings", "Path Type", "Link Path", "Link Position", "Link Origin"];
-export const IMAGE_HIDDEN: readonly string[] = [];
+/** ONPAGE-182: offered in the column menu, hidden in the standard layout (ONPAGE-172). */
+export const IMAGE_EXTENSIONS: readonly string[] = ["Title Attribute"];
+export const IMAGE_HIDDEN: readonly string[] = IMAGE_EXTENSIONS;
 
 /** Resolves an instance's image URL without relying on detail row keys being URL ids. */
 async function imageId(address: string, signal: AbortSignal): Promise<number | undefined> {
@@ -56,7 +58,7 @@ export function Images(props: DetailPanelProps) {
   const focus = props.selection.focus ?? props.selection.urlIds[0];
   return <><SearchField label={t("detail-search")} value={search} onChange={setSearch} clearLabel={t("detail-clear")} />
     {(props.selection.topTab === "Images" || address) && <ImagePreviewPanel key={`${focus}:${address}`} urlId={props.selection.topTab === "Images" && !address ? focus : undefined} address={address} crawlId={props.selection.crawlId} actions={props.actions} />}
-    <TablePanel {...props} title={t("detail-tab-images")} columns={IMAGE_COLUMNS} hiddenColumns={IMAGE_HIDDEN}
+    <TablePanel {...props} title={t("detail-tab-images")} columns={[...IMAGE_COLUMNS, ...IMAGE_EXTENSIONS]} fallbackColumns={IMAGE_COLUMNS} hiddenColumns={IMAGE_HIDDEN}
       columnHints={!props.rendering ? { "Real Dimensions (WxH)": t("detail-js-only"), "Display Dimensions (WxH)": t("detail-js-only") } : {}}
       spec={{ kind: "images", urlIds: props.selection.urlIds, search, sort }} onSort={setSort} onSelectRow={get => setAddress(get("To"))} onActivateRow={get => setAddress(get("To"))} /></>;
 }

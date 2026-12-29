@@ -29,7 +29,7 @@ export function MenuAvailability() {
   }, [contributions, lang, t, hasCrawl, crawlRunning, hasData, analysisRunning]);
   if (!entries.length) return null;
   return <details className="os-menu-availability">
-    <summary>{t("u04-unavailable-actions", { count: entries.length })}</summary>
+    <summary title={t("u04-unavailable-actions", { count: entries.length })}>{t("u04-unavailable-actions", { count: entries.length })}</summary>
     {/* Gründe aus dem Export-Katalog nennen ihren Eintrag bereits selbst. */}
     <ul>{entries.map(item => <li key={item.id}>{item.disabledReason!.startsWith(`${item.label}:`) ? item.disabledReason : `${item.label}: ${item.disabledReason}`}</li>)}</ul>
   </details>;

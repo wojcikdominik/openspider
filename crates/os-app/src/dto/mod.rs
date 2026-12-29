@@ -29,11 +29,16 @@ pub mod config;
 /// Absturzberichte (M3-C01, K2-61 additiv).
 pub mod crash;
 pub mod crawl;
+/// „Fehler erneut prüfen“ (CRAWL-131, Nachtrag 27.12.2026, additiv).
+pub mod crawl_errors;
 pub mod crawls;
 pub mod detail;
 pub mod error;
 pub mod events;
+/// evnxt-Konto und „An die Cloud senden“ (EV-04, additiv).
+pub mod evnxt;
 pub mod export;
+pub mod host_pause;
 pub mod mail;
 pub mod mcp;
 /// Chromium-Bereitstellung (M3-K01, K2-61 additiv).
@@ -55,11 +60,14 @@ pub use compare::*;
 pub use config::*;
 pub use crash::*;
 pub use crawl::*;
+pub use crawl_errors::*;
 pub use crawls::*;
 pub use detail::*;
 pub use error::*;
 pub use events::*;
+pub use evnxt::*;
 pub use export::*;
+pub use host_pause::*;
 pub use mail::*;
 pub use mcp::*;
 pub use render_provision::*;
@@ -138,6 +146,7 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         ApiRow,
         AppPaths,
         AppInfo,
+        WhatsNewInfo,
         GeneralSettingsDto,
         AppearanceSettingsDto,
         StorageSettingsDto,
@@ -218,6 +227,7 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         TestRulesArgs,
         RuleStep,
         RuleTrace,
+        PositionRulePreview,
         ConfigProfileInfo,
         ProfileSaveArgs,
         SetDefaultProfileArgs,
@@ -258,6 +268,9 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         ProjectCreateArgs,
         ProjectRenameArgs,
         ProjectLockArgs,
+        ProjectDeleteArgs,
+        CrawlControlRequest,
+        CrawlControlArgs,
         SerpDevice,
         SerpEdit,
         SerpArgs,
@@ -273,6 +286,7 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         HeadersDto,
         SourceWhich,
         SourceMode,
+        SourceMarkdown,
         SourceOpenArgs,
         SourceDoc,
         SourceLinesArgs,
@@ -350,9 +364,11 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         OverviewTab,
         OverviewPartition,
         OverviewDto,
+        IssueShowDto,
         IssuesArgs,
         SegmentShare,
         IssueRow,
+        IssueCatalogEntry,
         IssueExplainArgs,
         IssueText,
         SiteStructureView,
@@ -446,6 +462,54 @@ fn export_all_with(cfg: &ts_rs::Config) -> Result<(), ts_rs::ExportError> {
         CrashSendOutcome,
         CrashSendResult,
         CrashFrontendArgs,
+        EvnxtConnectArgs,
+        EvnxtConnectionState,
+        EvnxtAccountDto,
+        EvnxtQuotaDto,
+        EvnxtWebsiteDto,
+        EvnxtStatus,
+        EvnxtDataKind,
+        EvnxtConsentStatus,
+        EvnxtConsentArgs,
+        EvnxtConfirmation,
+        EvnxtNotSendable,
+        EvnxtCandidateDto,
+        EvnxtSendPreview,
+        EvnxtCrawlArgs,
+        EvnxtSendArgs,
+        EvnxtDiscardArgs,
+        EvnxtResumeArgs,
+        EvnxtAnswerArgs,
+        EvnxtPhase,
+        EvnxtHaltReason,
+        EvnxtHalt,
+        EvnxtFindingKind,
+        EvnxtFinding,
+        EvnxtSendState,
+        EvnxtSendDto,
+        EvnxtStanding,
+        EvnxtPendingDto,
+        EvnxtUploadDto,
+        EvnxtReportArgs,
+        EvnxtDiscardResult,
+        EvnxtTick,
+        CrawlStartArgs,
+        EvnxtCloudCrawlArgs,
+        EvnxtSettingChange,
+        EvnxtCloudCrawlPreview,
+        TaskEvnxt,
+        TaskEvnxtConsent,
+        TaskEvnxtState,
+        TaskEvnxtRun,
+        // CRAWL-131 (Nachtrag 27.12.2026, additiv): Fehler erneut prüfen.
+        LinkingPages,
+        ErrorRecheckArgs,
+        ErrorRecheckPreview,
+        ErrorRecheckResult,
+        // CRAWL-149 (28.12.2026, additiv): Host-Pause bei Nichtantwort.
+        PausedHostDto,
+        HostActionDto,
+        HostActionArgs,
     )
 }
 
@@ -548,6 +612,7 @@ pub const TYPE_NAMES: &[&str] = &[
     "ApiRow",
     "AppPaths",
     "AppInfo",
+    "WhatsNewInfo",
     "GeneralSettingsDto",
     "AppearanceSettingsDto",
     "StorageSettingsDto",
@@ -628,6 +693,7 @@ pub const TYPE_NAMES: &[&str] = &[
     "TestRulesArgs",
     "RuleStep",
     "RuleTrace",
+    "PositionRulePreview",
     "ConfigProfileInfo",
     "ProfileSaveArgs",
     "SetDefaultProfileArgs",
@@ -668,6 +734,9 @@ pub const TYPE_NAMES: &[&str] = &[
     "ProjectCreateArgs",
     "ProjectRenameArgs",
     "ProjectLockArgs",
+    "ProjectDeleteArgs",
+    "CrawlControlRequest",
+    "CrawlControlArgs",
     "SerpDevice",
     "SerpEdit",
     "SerpArgs",
@@ -683,6 +752,7 @@ pub const TYPE_NAMES: &[&str] = &[
     "HeadersDto",
     "SourceWhich",
     "SourceMode",
+    "SourceMarkdown",
     "SourceOpenArgs",
     "SourceDoc",
     "SourceLinesArgs",
@@ -760,9 +830,11 @@ pub const TYPE_NAMES: &[&str] = &[
     "OverviewTab",
     "OverviewPartition",
     "OverviewDto",
+    "IssueShowDto",
     "IssuesArgs",
     "SegmentShare",
     "IssueRow",
+    "IssueCatalogEntry",
     "IssueExplainArgs",
     "IssueText",
     "SiteStructureView",
@@ -856,4 +928,51 @@ pub const TYPE_NAMES: &[&str] = &[
     "CrashSendOutcome",
     "CrashSendResult",
     "CrashFrontendArgs",
+    // EV-04 (additiv): evnxt-Konto und „An die Cloud senden“.
+    "EvnxtConnectArgs",
+    "EvnxtConnectionState",
+    "EvnxtAccountDto",
+    "EvnxtQuotaDto",
+    "EvnxtWebsiteDto",
+    "EvnxtStatus",
+    "EvnxtDataKind",
+    "EvnxtConsentStatus",
+    "EvnxtConsentArgs",
+    "EvnxtConfirmation",
+    "EvnxtNotSendable",
+    "EvnxtCandidateDto",
+    "EvnxtSendPreview",
+    "EvnxtCrawlArgs",
+    "EvnxtSendArgs",
+    "EvnxtDiscardArgs",
+    "EvnxtResumeArgs",
+    "EvnxtAnswerArgs",
+    "EvnxtPhase",
+    "EvnxtHaltReason",
+    "EvnxtHalt",
+    "EvnxtFindingKind",
+    "EvnxtFinding",
+    "EvnxtSendState",
+    "EvnxtSendDto",
+    "EvnxtStanding",
+    "EvnxtPendingDto",
+    "EvnxtUploadDto",
+    "EvnxtReportArgs",
+    "EvnxtDiscardResult",
+    "EvnxtTick",
+    "CrawlStartArgs",
+    "EvnxtCloudCrawlArgs",
+    "EvnxtSettingChange",
+    "EvnxtCloudCrawlPreview",
+    "TaskEvnxt",
+    "TaskEvnxtConsent",
+    "TaskEvnxtState",
+    "TaskEvnxtRun",
+    "LinkingPages",
+    "ErrorRecheckArgs",
+    "ErrorRecheckPreview",
+    "ErrorRecheckResult",
+    "PausedHostDto",
+    "HostActionDto",
+    "HostActionArgs",
 ];

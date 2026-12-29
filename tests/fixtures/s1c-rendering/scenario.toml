@@ -1,0 +1,164 @@
+# S1c (OUT-275, AGENT-020): JavaScript-Rendering unter dem Zielschutz. Alle Hostnamen unter `.test` lenkt der Test auf
+# diesen Server auf Loopback (`--resolve`, `network.resolve` oder die Testschnittstelle). Der zweite Listener
+# (`{{PORT2}}`) ist der „zweite Fixture-Server“: Seine Pfade `/zweiter/*` (über `127.0.0.1`), `/fremd/*` (über den nicht
+# gelisteten `fremd.test`) und `/gelistet/*` (über den gelisteten `gelistet.test`) ruft nur der Browser einer
+# gerenderten Seite auf. Abgelehnte Ziele bekommen 0 Requests; der Request-Log zählt je Host und Pfad.
+#
+# Teil 2, Host `gleich.test`: Fixture für „Gleiches Verhalten“ (allow gegen block) mit HTTPS-Seite (Test-CA), einer
+# Seite hinter Digest-Anmeldung (Mini-Server des Tests unter `auth.test`) und Seiten, deren Skript einen langsamen
+# `fetch` auf `xhr.test` startet (zeigt, dass mehr als ein Tab gleichzeitig rendert).
+
+[[route]]
+host = "eigen.test"
+path = "/"
+body = '''<!doctype html><html><head><title>Eigen</title></head><body><h1>Eigen</h1>
+<a href="/privat-ip">IP</a>
+<a href="/privat-name">Name</a>
+<a href="/gelistet">Gelistet</a>
+</body></html>'''
+
+[[route]]
+host = "eigen.test"
+path = "/privat-ip"
+body = '''<!doctype html><html><head><title>Privat IP</title>
+<script src="http://127.0.0.1:{{PORT2}}/zweiter/skript.js"></script>
+</head><body><h1>Privat IP</h1>
+<img src="http://127.0.0.1:{{PORT2}}/zweiter/bild.png" alt="Bild">
+<script>fetch("http://127.0.0.1:{{PORT2}}/zweiter/daten.json").catch(function () {});
+document.body.insertAdjacentHTML("beforeend", "<p id=\"js\">gerendert</p><a href=\"/aus-skript\">Aus Skript</a>");</script>
+</body></html>'''
+
+[[route]]
+host = "eigen.test"
+path = "/privat-name"
+body = '''<!doctype html><html><head><title>Privat Name</title>
+<script src="http://fremd.test:{{PORT2}}/fremd/skript.js"></script>
+</head><body><h1>Privat Name</h1>
+<img src="http://fremd.test:{{PORT2}}/fremd/bild.png" alt="Bild">
+<script>fetch("http://fremd.test:{{PORT2}}/fremd/daten.json").catch(function () {});</script>
+</body></html>'''
+
+[[route]]
+host = "eigen.test"
+path = "/gelistet"
+body = '''<!doctype html><html><head><title>Gelistet</title>
+<script src="http://gelistet.test:{{PORT2}}/gelistet/skript.js"></script>
+</head><body><h1>Gelistet</h1>
+<img src="http://gelistet.test:{{PORT2}}/gelistet/bild.png" alt="Bild">
+<script>fetch("http://gelistet.test:{{PORT2}}/gelistet/daten.json").catch(function () {});</script>
+</body></html>'''
+
+[[route]]
+host = "eigen.test"
+path = "/aus-skript"
+body = '<!doctype html><html><head><title>Aus Skript</title></head><body><h1>Aus Skript</h1></body></html>'
+
+# Ressourcen des zweiten Servers (jeder Host). `fetch` geht an einen anderen Ursprung: CORS-Freigabe, sonst wertet der
+# Browser die Antwort als Fehler.
+[[route]]
+path = "/zweiter/skript.js"
+content_type = "application/javascript"
+body = 'window.zweiter = 1;'
+
+[[route]]
+path = "/zweiter/bild.png"
+png_size = 120
+
+[[route]]
+path = "/zweiter/daten.json"
+content_type = "application/json"
+headers = { "Access-Control-Allow-Origin" = "*" }
+body = '{"zweiter": 1}'
+
+[[route]]
+path = "/fremd/skript.js"
+content_type = "application/javascript"
+body = 'window.fremd = 1;'
+
+[[route]]
+path = "/fremd/bild.png"
+png_size = 120
+
+[[route]]
+path = "/fremd/daten.json"
+content_type = "application/json"
+headers = { "Access-Control-Allow-Origin" = "*" }
+body = '{"fremd": 1}'
+
+[[route]]
+path = "/gelistet/skript.js"
+content_type = "application/javascript"
+body = 'window.gelistet = 1;'
+
+[[route]]
+path = "/gelistet/bild.png"
+png_size = 120
+
+[[route]]
+path = "/gelistet/daten.json"
+content_type = "application/json"
+headers = { "Access-Control-Allow-Origin" = "*" }
+body = '{"gelistet": 1}'
+
+# --- Teil 2: Gleiches Verhalten ---------------------------------------------------------------------------------------
+
+[[route]]
+host = "gleich.test"
+path = "/"
+body = '''<!doctype html><html><head><title>Gleich</title><meta name="description" content="Start"></head><body><h1>Gleich</h1>
+<a href="/a">A</a> <a href="/b">B</a> <a href="/c">C</a>
+<a href="https://gleich.test:{{PORT}}/sicher">Sicher</a>
+<a href="http://auth.test/geheim">Geheim</a>
+<img src="/bild.png" alt="Bild">
+</body></html>'''
+
+[[route]]
+host = "gleich.test"
+path = "/a"
+body = '''<!doctype html><html><head><title>A</title></head><body><h1>A</h1><a href="/">Start</a>
+<script>fetch("http://xhr.test:{{PORT}}/langsam").catch(function () {});
+document.body.insertAdjacentHTML("beforeend", "<a href=\"/aus-a\">Aus A</a>");</script>
+</body></html>'''
+
+[[route]]
+host = "gleich.test"
+path = "/b"
+body = '''<!doctype html><html><head><title>B</title></head><body><h1>B</h1><a href="/">Start</a>
+<script>fetch("http://xhr.test:{{PORT}}/langsam").catch(function () {});
+document.title = "B gerendert";</script>
+</body></html>'''
+
+[[route]]
+host = "gleich.test"
+path = "/c"
+body = '''<!doctype html><html><head><title>C</title></head><body><h1>C</h1><a href="/a">A</a>
+<script>fetch("http://xhr.test:{{PORT}}/langsam").catch(function () {});</script>
+</body></html>'''
+
+[[route]]
+host = "gleich.test"
+path = "/aus-a"
+body = '<!doctype html><html><head><title>Aus A</title></head><body><h1>Aus A</h1></body></html>'
+
+[[route]]
+host = "gleich.test"
+path = "/sicher"
+body = '<!doctype html><html><head><title>Sicher</title></head><body><h1>Sicher</h1><a href="/">Start</a></body></html>'
+
+[[route]]
+host = "gleich.test"
+path = "/bild.png"
+png_size = 200
+
+[[route]]
+host = "xhr.test"
+path = "/langsam"
+content_type = "application/json"
+headers = { "Access-Control-Allow-Origin" = "*" }
+delay_ms = 900
+body = '{"langsam": 1}'
+
+# Ein Browser kann `/favicon.ico` anfragen; eine Antwort ≥ 400 wäre eine Fehler-Ressource der Seite.
+[[route]]
+path = "/favicon.ico"
+png_size = 100

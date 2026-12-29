@@ -28,6 +28,8 @@ pub struct SiteIndex {
     addresses: BTreeMap<i64, String>,
     /// Normalisierter Wert → (Adresse, URL-ID) der indexierbaren URLs, aufsteigend nach Adresse (Bytes).
     values: HashMap<(Element, String), Vec<(String, i64)>>,
+    /// Titles, denen die H1 einer URL nicht gleichen darf (AI-074, „H1 darf Title gleichen“ aus).
+    titles: HashMap<i64, Vec<String>>,
 }
 
 impl SiteIndex {
@@ -42,6 +44,7 @@ impl SiteIndex {
             for (element, value) in [
                 (Element::Title, p.title.as_deref()),
                 (Element::MetaDescription, p.meta_description.as_deref()),
+                (Element::H1, p.h1.as_deref()),
             ] {
                 let Some(value) = value.map(normalized).filter(|v| !v.is_empty()) else {
                     continue;
@@ -57,6 +60,21 @@ impl SiteIndex {
             list.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
         }
         index
+    }
+
+    /// Ergänzt Adressen, z. B. die der Bilder (AI-073).
+    pub fn add_addresses(&mut self, addresses: impl IntoIterator<Item = (i64, String)>) {
+        self.addresses.extend(addresses);
+    }
+
+    /// „H1 darf Title gleichen“ ist aus (AI-074): `titles` sind der aktuelle und der übernommene Title der URL.
+    pub fn forbid_titles(&mut self, url_id: i64, titles: Vec<String>) {
+        self.titles.insert(url_id, titles);
+    }
+
+    /// Titles aus [`Self::forbid_titles`].
+    pub fn forbidden_titles(&self, url_id: i64) -> &[String] {
+        self.titles.get(&url_id).map_or(&[], Vec::as_slice)
     }
 
     /// Adresse einer URL.

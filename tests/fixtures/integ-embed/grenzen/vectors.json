@@ -1,0 +1,15 @@
+{
+ "description": "Paare in getrennten Ebenen: genau 0,95; genau 0,9499; gleiche Richtung mit verschiedener Laenge; Gleichstand bei 0,96 (0,96^2 + 0,28^2 = 1), b und c untereinander 0,9216.",
+ "dimensions": 9,
+ "pages": [
+  {"address": "https://embed.test/grenze-0950-a", "vector": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/grenze-0950-b", "vector": [0.95, 0.3122499, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/grenze-0949-a", "vector": [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/grenze-0949-b", "vector": [0.0, 0.0, 0.9499, 0.312553979, 0.0, 0.0, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/gleich-a", "vector": [0.0, 0.0, 0.0, 0.0, 3.0, 4.0, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/gleich-b", "vector": [0.0, 0.0, 0.0, 0.0, 0.6, 0.8, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/gleichstand-a", "vector": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]},
+  {"address": "https://embed.test/gleichstand-b", "vector": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.96, 0.28, 0.0]},
+  {"address": "https://embed.test/gleichstand-c", "vector": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.96, 0.0, 0.28]}
+ ]
+}

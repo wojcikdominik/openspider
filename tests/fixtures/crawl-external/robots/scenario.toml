@@ -1,0 +1,14 @@
+# Szenario crawl-external/robots (CRAWL-156, Klärung 3 zu S4/S5): / verlinkt fremd1.test/gesperrt (Disallow),
+# fremd1.test/frei und fremd2.test/x. Eine gesperrte URL belegt einen Platz im Budget, gilt aber nicht als geprüft.
+
+[[route]]
+path = "/"
+host = "site.test"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Start</title></head><body><h1>Start</h1><a href=\"http://fremd1.test/gesperrt\">x</a><a href=\"http://fremd1.test/frei\">x</a><a href=\"http://fremd2.test/x\">x</a></body></html>"
+
+[[route]]
+path = "/robots.txt"
+host = "fremd1.test"
+content_type = "text/plain"
+body = "User-agent: *\nDisallow: /gesperrt\n"

@@ -1,0 +1,34 @@
+# Szenario crawl-limits/robots (CRAWL-099, CRAWL-101, CRAWL-154): robots.txt sperrt /privat/; / verlinkt /privat/a,
+# /privat/b, /offen und /ausgeschlossen (Ausschlussmuster im Test). Gesperrt sind zwei interne URLs; keine Lücke im
+# Sinne von `restricted`.
+
+[[route]]
+path = "/robots.txt"
+content_type = "text/plain"
+body = "User-agent: *\nDisallow: /privat/\n"
+
+[[route]]
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Start</title></head><body><h1>Start</h1><a href=\"/privat/a\">/privat/a</a><a href=\"/privat/b\">/privat/b</a><a href=\"/offen\">/offen</a><a href=\"/ausgeschlossen\">/ausgeschlossen</a></body></html>"
+
+[[route]]
+path = "/privat/a"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Privat A</title></head><body><h1>Privat A</h1></body></html>"
+
+[[route]]
+path = "/privat/b"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Privat B</title></head><body><h1>Privat B</h1></body></html>"
+
+[[route]]
+path = "/offen"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Offen</title></head><body><h1>Offen</h1></body></html>"
+
+[[route]]
+path = "/ausgeschlossen"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Ausgeschlossen</title></head><body><h1>Ausgeschlossen</h1></body></html>"
+

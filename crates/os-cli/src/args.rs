@@ -39,50 +39,69 @@ pub enum Sub {
 
 /// Optionen des Headless-Betriebs.
 #[derive(Debug, Clone, Default, clap::Args)]
+#[command(group = clap::ArgGroup::new("manage").multiple(false).conflicts_with_all([
+    "crawl", "crawl_list", "crawl_sitemap", "crawl_google_sheet", "load_crawl", "run_task", "list_crawls",
+    "convert_config", "crawl_comparison"
+]))]
 pub struct RunArgs {
     // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
+    /// Die im Profil eingeschalteten KI-Prompts nach dem Crawl ausführen.
     #[arg(long, help_heading = "KI")]
     pub use_ai: bool,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
+
+    /// Embeddings berechnen und semantisch auswerten (Einstellungen aus dem Profil).
     #[arg(long, help_heading = "KI")]
     pub use_embeddings: bool,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
-    #[arg(long, help_heading = "KI")]
+
+    /// KI-Aufgaben nach dem Crawl, mit Komma getrennt: decisions, suggest-title, suggest-meta, suggest-h1, suggest-alt,
+    /// audit-summary.
+    #[arg(long, help_heading = "KI", value_name = "LISTE")]
     pub ai_tasks: Option<String>,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
-    #[arg(long, help_heading = "KI")]
+
+    /// Nur diese Fragen stellen (IDs, mit Komma getrennt); sie müssen im Profil nicht aktiv sein.
+    #[arg(long, help_heading = "KI", value_name = "IDS")]
     pub ai_questions: Option<String>,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
+
+    /// Einwilligung für diesen Lauf: Seiteninhalte gehen an die gewählten KI-Anbieter.
     #[arg(long, help_heading = "KI")]
     pub ai_consent: bool,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
-    #[arg(long, help_heading = "KI")]
+
+    /// KI-Aufgaben nur auf einer Stichprobe ausführen (5 bis 500 Seiten, ohne Zahl 25).
+    #[arg(
+        long,
+        help_heading = "KI",
+        value_name = "ANZAHL",
+        num_args = 0..=1,
+        default_missing_value = "25"
+    )]
     pub ai_sample: Option<u16>,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
+
+    /// Startwert der Stichprobe; derselbe Wert ergibt dieselben Seiten (Standard 0).
+    #[arg(long, help_heading = "KI", value_name = "ZAHL")]
+    pub ai_sample_seed: Option<u64>,
+
+    /// Stichprobe nach Segmenten schichten: jedes Segment ist vertreten.
     #[arg(long, help_heading = "KI")]
+    pub ai_sample_by_segment: bool,
+
+    /// Budget aller bezahlten Dienste für diesen Crawl in USD, z. B. 5 oder 0.01.
+    #[arg(long, help_heading = "KI", value_name = "USD")]
     pub api_budget: Option<String>,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
-    #[arg(long, help_heading = "KI")]
+
+    /// Teilbudget der KI-Funktionen in USD.
+    #[arg(long, help_heading = "KI", value_name = "USD")]
     pub ai_budget: Option<String>,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
-    #[arg(long, help_heading = "KI")]
+
+    /// Ergebnis einer gespeicherten Abfrage exportieren; sendet nichts an KI-Anbieter.
+    #[arg(long, help_heading = "KI", value_name = "NAME")]
     pub export_query: Option<String>,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
-    #[arg(long, help_heading = "KI", value_parser = ["auto", "on", "off"])]
+
+    /// Sammelaufträge der KI-Anbieter: auto oder off; on ist noch nicht verfügbar.
+    #[arg(long, help_heading = "KI", value_name = "MODUS", value_parser = ["auto", "on", "off"])]
     pub ai_batch: Option<String>,
-    // STUB(M4-C01): Ausführung ab M4-C01; in 1.1 in der Hilfe ausgeblendet (K4-106).
-    /// KI-Option (in dieser Version nicht unterstützt).
-    #[arg(long, help_heading = "KI")]
+
+    /// KI-Antworten aus einer anderen Crawl-Datei übernehmen; unveränderte Seiten kosten dann nichts.
+    #[arg(long, help_heading = "KI", value_name = "DATEI")]
     pub ai_reuse_cache: Option<PathBuf>,
 
     /// Prüft manuell auf Updates.
@@ -153,6 +172,77 @@ pub struct RunArgs {
     #[arg(long, help_heading = "Quelle")]
     pub list_crawls: bool,
 
+    // ---- Verwaltung (OUT-287) -----------------------------------------------------------------
+    /// [OS-Erweiterung] Löscht gespeicherte Crawls; ohne `--yes` nur nach Rückfrage am Terminal.
+    #[arg(
+        long,
+        value_name = "ID[,ID…]",
+        value_delimiter = ',',
+        num_args = 1,
+        help_heading = "Verwaltung",
+        group = "manage"
+    )]
+    pub delete_crawl: Vec<String>,
+
+    /// [OS-Erweiterung] Benennt einen gespeicherten Crawl um.
+    #[arg(long, num_args = 2, value_names = ["ID", "NAME"], help_heading = "Verwaltung", group = "manage")]
+    pub rename_crawl: Option<Vec<String>>,
+
+    /// [OS-Erweiterung] Ordnet gespeicherte Crawls einem anderen Projekt zu (mit `--to-project`).
+    #[arg(
+        long,
+        value_name = "ID[,ID…]",
+        value_delimiter = ',',
+        num_args = 1,
+        help_heading = "Verwaltung",
+        group = "manage",
+        requires = "to_project"
+    )]
+    pub move_crawl: Vec<String>,
+
+    /// [OS-Erweiterung] Vorhandenes Zielprojekt für `--move-crawl`; `""` entfernt die Zuordnung.
+    #[arg(
+        long,
+        value_name = "NAME",
+        help_heading = "Verwaltung",
+        requires = "move_crawl"
+    )]
+    pub to_project: Option<String>,
+
+    /// [OS-Erweiterung] Legt ein Projekt an.
+    #[arg(
+        long,
+        value_name = "NAME",
+        help_heading = "Verwaltung",
+        group = "manage"
+    )]
+    pub create_project: Option<String>,
+
+    /// [OS-Erweiterung] Benennt ein Projekt um.
+    #[arg(long, num_args = 2, value_names = ["ALT", "NEU"], help_heading = "Verwaltung", group = "manage")]
+    pub rename_project: Option<Vec<String>>,
+
+    /// [OS-Erweiterung] Löscht ein leeres Projekt; mit `--with-crawls` auch eines mit Crawls.
+    #[arg(
+        long,
+        value_name = "NAME",
+        help_heading = "Verwaltung",
+        group = "manage"
+    )]
+    pub delete_project: Option<String>,
+
+    /// [OS-Erweiterung] Löscht mit `--delete-project` auch alle Crawls des Projekts.
+    #[arg(long, help_heading = "Verwaltung", requires = "delete_project")]
+    pub with_crawls: bool,
+
+    /// [OS-Erweiterung] Listet alle Projekte: Name, Anzahl der Crawls, Größe, gesperrt.
+    #[arg(long, help_heading = "Verwaltung", group = "manage")]
+    pub list_projects: bool,
+
+    /// [OS-Erweiterung] Löscht ohne Rückfrage (für Skripte).
+    #[arg(long, help_heading = "Verwaltung", requires = "manage")]
+    pub yes: bool,
+
     /// [noch nicht unterstützt] Crawlt eine Google-Tabelle: `<Konto> <Tabellen-URL>`.
     #[arg(long, num_args = 0.., value_name = "KONTO URL", help_heading = "Quelle")]
     pub crawl_google_sheet: Option<Vec<String>>,
@@ -162,9 +252,21 @@ pub struct RunArgs {
     pub google_drive_account: Option<String>,
 
     // ---- Konfiguration ------------------------------------------------------------------------
-    /// Gespeicherte Crawl-Konfiguration (`.osconfig`).
+    /// Gespeicherte Crawl-Konfiguration (`.osconfig` oder `.osconfig.json`; das Format erkennt der Inhalt).
     #[arg(long, value_name = "DATEI", help_heading = "Konfiguration")]
     pub config: Option<PathBuf>,
+
+    // OUT-288
+    /// [OS-Erweiterung] Wandelt ein Konfigurationsprofil um: Endet die Ausgabe auf `.json`, entsteht JSON, sonst TOML.
+    /// Kein Crawl; eine vorhandene Ausgabe wird nur mit `--overwrite` ersetzt.
+    #[arg(
+        long,
+        num_args = 2,
+        value_names = ["EINGABE", "AUSGABE"],
+        help_heading = "Konfiguration",
+        conflicts_with_all = ["config", "run_task", "crawl", "crawl_list", "crawl_sitemap", "load_crawl", "list_crawls", "crawl_comparison"]
+    )]
+    pub convert_config: Option<Vec<PathBuf>>,
 
     /// Verschlüsseltes Authentifizierungsprofil (.osauth); Passphrase über OPENSPIDER_AUTH_PASSPHRASE.
     #[arg(long, value_name = "DATEI", help_heading = "Konfiguration")]
@@ -262,7 +364,8 @@ pub struct RunArgs {
     #[arg(long, value_name = "URL[,URL…]", help_heading = "Exporte")]
     pub export_crawl_path: Vec<String>,
 
-    /// Format der Exporte: csv (Standard), xls, xlsx oder gsheet (verbundenes Google-Konto).
+    /// Format der Exporte: csv (Standard), xls, xlsx oder gsheet (verbundenes Google-Konto). Nur für den Report
+    /// `AI:Action Plan`: md (Standard), html, pdf (braucht Chromium) oder docx; andere Exporte bleiben dabei CSV.
     #[arg(long, value_name = "FORMAT", help_heading = "Exporte")]
     pub export_format: Option<String>,
 
@@ -290,7 +393,8 @@ pub struct RunArgs {
     #[arg(long, help_heading = "Exporte")]
     pub list_reports: bool,
 
-    /// Maschinenlesbare Ausgabe für `--list-crawls`, `--list-exports`, `--list-reports` und `--help <thema>`.
+    /// Maschinenlesbare Ausgabe für `--list-crawls`, `--list-projects`, die Verwaltungsbefehle, `--list-exports`,
+    /// `--list-reports` und `--help <thema>`.
     #[arg(long, help_heading = "Exporte")]
     pub json: bool,
 
@@ -354,6 +458,16 @@ pub struct RunArgs {
     #[arg(long, value_name = "N", help_heading = "OS-Erweiterungen")]
     pub max_urls: Option<String>,
 
+    /// [OS-Erweiterung] Wartet nach „Pausieren“ aus der App höchstens so viele Stunden auf „Fortsetzen“; danach endet der
+    /// Lauf wie nach Strg+C (Exit-Code 130, der Crawl bleibt pausiert). Standard: 24, 0 = unbegrenzt.
+    #[arg(
+        long,
+        value_name = "N",
+        help_heading = "OS-Erweiterungen",
+        conflicts_with = "run_task"
+    )]
+    pub max_pause_h: Option<u32>,
+
     /// [OS-Erweiterung] Setzt mit `--load-crawl` einen pausierten oder unterbrochenen Crawl fort.
     #[arg(long, help_heading = "OS-Erweiterungen")]
     pub resume: bool,
@@ -377,18 +491,58 @@ pub struct RunArgs {
     /// [OS-Erweiterung] Warnungen führen zu Exit-Code 4.
     #[arg(long, help_heading = "OS-Erweiterungen")]
     pub strict: bool,
+
+    // CLOUD-015
+    /// [OS-Erweiterung] Sendet den Crawl nach dem Ende an diese Website in evnxt (ID oder Domain); mit `--load-crawl`
+    /// einen gespeicherten Crawl. Ein neuer Crawl speichert dafür Quelltext und Antwort-Header. Schlüssel:
+    /// OPENSPIDER_EVNXT_KEY oder der Schlüsselbund.
+    #[arg(long, value_name = "WEBSITE", help_heading = "OS-Erweiterungen")]
+    pub send_evnxt: Option<String>,
+
+    // CLOUD-015
+    /// [OS-Erweiterung] Willigt für diesen Aufruf ein, dass `--send-evnxt` Seitendaten, Quelltext samt der Links darin,
+    /// ausgewählte Antwort-Header und Teile der Konfiguration an evnxt überträgt (sonst gilt die Einwilligung aus der App).
+    #[arg(long, help_heading = "OS-Erweiterungen")]
+    pub evnxt_consent: bool,
+
+    // CLOUD-015
+    /// [OS-Erweiterung] Sendet mit `--send-evnxt` auch einen Crawl, der mit Anmeldung lief, dessen Start-URL eine private
+    /// Adresse hat oder in dessen Quelltext ein Cookie-Wert der Website oder der Wert eines eigenen Request-Headers steht.
+    #[arg(long, help_heading = "OS-Erweiterungen")]
+    pub accept_publish_warning: bool,
+
+    // OUT-275
+    /// [OS-Erweiterung] Zielschutz: `block` lehnt jedes Crawl-Ziel ab, das auf Loopback, ein privates Netz oder
+    /// eine andere gesperrte Adresse auflöst (Status „Blocked (private target)“, keine Verbindung); Standard
+    /// `allow`. Auch über OPENSPIDER_PRIVATE_TARGETS; verlangt eine der beiden Angaben `block`, gilt `block`.
+    /// Nicht zusammen mit einem Proxy.
+    #[arg(
+        long,
+        value_name = "block|allow",
+        value_parser = ["block", "allow"],
+        help_heading = "OS-Erweiterungen"
+    )]
+    pub private_targets: Option<String>,
+
+    // OUT-275
+    /// [OS-Erweiterung] Nimmt mit `--private-targets block` einen Hostnamen aus (`host` erlaubt die Ports 80
+    /// und 443, `host:port` genau diesen Port; keine IP-Adressen, keine Platzhalter); mehrfach angebbar, auch
+    /// über OPENSPIDER_ALLOW_PRIVATE_HOSTS (kommagetrennt).
+    #[arg(long, value_name = "HOST[:PORT]", help_heading = "OS-Erweiterungen")]
+    pub allow_private_host: Vec<String>,
 }
 
 /// Namen aller langen Optionen (für Vorschläge bei Tippfehlern).
 /// Überschrift der KI-Optionen in der Gesamthilfe.
 pub const AI_HELP_HEADING: &str = "KI";
 
-/// Die Befehlsbeschreibung für die Gesamthilfe. Die KI-Optionen (Überschrift „KI“, AI-022/AI-023) sind in Release 1.1
-/// ausgeblendet, unabhängig vom Schalter „KI“ (05 UI-004, Nachtrag 01.12.2026, K4-106: keine Platzhalter). Sie bleiben
-/// registriert, werden weiter gelesen und mit der bisherigen Meldung („… wird in dieser Version noch nicht
-/// unterstützt“) abgelehnt. Mit dem Bau der KI-Optionen (M4-C01) zeigt der eingeschaltete Schalter sie wieder.
-pub fn command_for(_preview: os_ai::PreviewSwitch) -> clap::Command {
+/// Die Befehlsbeschreibung für die Gesamthilfe. Ist der Schalter „KI“ aus, sind die KI-Optionen (Überschrift „KI“,
+/// AI-022/AI-023) ausgeblendet (05 UI-004); sie bleiben registriert und werden mit einem Hinweis auf den Schalter abgelehnt.
+pub fn command_for(preview: os_ai::PreviewSwitch) -> clap::Command {
     let cmd = Cli::command();
+    if preview.is_on() {
+        return cmd;
+    }
     let ai: Vec<String> = cmd
         .get_arguments()
         .filter(|a| a.get_help_heading() == Some(AI_HELP_HEADING))
@@ -410,33 +564,43 @@ pub fn long_option_names() -> Vec<String> {
 }
 
 impl RunArgs {
-    /// Die noch nicht unterstützten Optionen, die der Aufruf enthält (Namen mit `--`).
-    pub fn unsupported(&self) -> Vec<&'static str> {
-        let checks: [(bool, &'static str); 14] = [
+    /// Die KI-Optionen eines Laufs, die der Aufruf enthält (Namen mit `--`, ohne `--export-query`).
+    pub fn ai_options(&self) -> Vec<&'static str> {
+        present([
             (self.use_ai, "--use-ai"),
             (self.use_embeddings, "--use-embeddings"),
             (self.ai_tasks.is_some(), "--ai-tasks"),
             (self.ai_questions.is_some(), "--ai-questions"),
             (self.ai_consent, "--ai-consent"),
             (self.ai_sample.is_some(), "--ai-sample"),
+            (self.ai_sample_seed.is_some(), "--ai-sample-seed"),
+            (self.ai_sample_by_segment, "--ai-sample-by-segment"),
             (self.api_budget.is_some(), "--api-budget"),
             (self.ai_budget.is_some(), "--ai-budget"),
-            (self.export_query.is_some(), "--export-query"),
             (self.ai_batch.is_some(), "--ai-batch"),
             (self.ai_reuse_cache.is_some(), "--ai-reuse-cache"),
+        ])
+    }
+
+    /// Die noch nicht unterstützten Optionen, die der Aufruf enthält (Namen mit `--`).
+    pub fn unsupported(&self) -> Vec<&'static str> {
+        present([
             (self.crawl_google_sheet.is_some(), "--crawl-google-sheet"),
             (self.email_on_complete.is_some(), "--email-on-complete"),
             (
                 self.export_custom_summary.is_some(),
                 "--export-custom-summary",
             ),
-        ];
-        checks
-            .into_iter()
-            .filter(|(present, _)| *present)
-            .map(|(_, name)| name)
-            .collect()
+        ])
     }
+}
+
+fn present<const N: usize>(checks: [(bool, &'static str); N]) -> Vec<&'static str> {
+    checks
+        .into_iter()
+        .filter(|(present, _)| *present)
+        .map(|(_, name)| name)
+        .collect()
 }
 
 /// Windows-Fallstrick: `--output-folder "C:\out\"` – der Backslash vor dem schließenden Anführungszeichen
@@ -587,6 +751,11 @@ mod tests {
             "--strict",
             "--run-task",
             "--unregister-tasks",
+            "--private-targets",
+            "--allow-private-host",
+            "--send-evnxt",
+            "--evnxt-consent",
+            "--accept-publish-warning",
         ] {
             assert!(names.contains(&flag.to_string()), "{flag} fehlt");
         }
@@ -599,11 +768,10 @@ mod preview_tests {
 
     // spec: AI-022
     // spec: UI-004 [M4]
-    // 05 UI-004, Nachtrag 01.12.2026 (K4-106; vorher: mit Schalter erscheinen die Optionen unter „KI“): Die Gesamthilfe
-    // nennt in 1.1 keine KI-Option und keine Überschrift „KI“ – in beiden Schalterstellungen; registriert und lesbar
-    // bleiben sie (AI-022), und die Hilfe enthält keine interne Kennung.
+    // Seit 1.2 (08 AI-022, Nachtrag 02.12.2026) zeigt der eingeschaltete Schalter die KI-Optionen; ausgeschaltet bleiben sie
+    // verborgen, aber registriert (vorher, K4-106: in beiden Stellungen verborgen).
     #[test]
-    fn ai_options_are_hidden_in_the_help_in_both_switch_positions() {
+    fn ai_options_follow_the_switch_in_the_help() {
         let ai = [
             "--use-ai",
             "--use-embeddings",
@@ -611,6 +779,8 @@ mod preview_tests {
             "--ai-questions",
             "--ai-consent",
             "--ai-sample",
+            "--ai-sample-seed",
+            "--ai-sample-by-segment",
             "--api-budget",
             "--ai-budget",
             "--export-query",
@@ -620,15 +790,12 @@ mod preview_tests {
         for preview in [os_ai::PreviewSwitch::OFF, os_ai::PreviewSwitch::ON] {
             let help = command_for(preview).render_long_help().to_string();
             for flag in ai {
-                assert!(!help.contains(flag), "{flag} sichtbar:\n{help}");
+                assert_eq!(help.contains(flag), preview.is_on(), "{flag}:\n{help}");
                 assert!(long_option_names().contains(&flag.to_string()), "{flag}");
             }
-            assert!(!help.contains("KI:"), "{help}");
+            assert_eq!(help.contains("KI:"), preview.is_on(), "{help}");
             assert!(!help.contains("STUB"), "{help}");
             assert!(help.contains("--crawl"));
         }
     }
 }
-
-#[path = "ai.rs"]
-pub mod ai;

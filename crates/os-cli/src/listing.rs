@@ -39,7 +39,9 @@ fn row(listing: &CrawlListing, now_ms: i64) -> Row {
         project: meta.project.clone(),
         name: meta.name.clone(),
         mode: meta.mode.as_str().to_string(),
-        start_url: meta.start_url.clone().unwrap_or_default(),
+        start_url: os_fetch::redact::without_userinfo(
+            meta.start_url.as_deref().unwrap_or_default(),
+        ),
         started: meta.started_at.map(|t| t.to_export()).unwrap_or_default(),
         urls: listing.url_count,
         status: state.as_str().to_string(),
@@ -120,9 +122,9 @@ pub fn table(rows: &[Row]) -> String {
         "Status",
         "Locked",
     ];
-    let mut lines: Vec<Vec<String>> = vec![header.iter().map(|h| h.to_string()).collect()];
+    let mut lines = vec![header.map(String::from)];
     for r in rows {
-        lines.push(vec![
+        lines.push([
             r.id.clone(),
             r.project.clone(),
             r.name.clone(),
@@ -134,14 +136,19 @@ pub fn table(rows: &[Row]) -> String {
             if r.locked { "yes" } else { "no" }.to_string(),
         ]);
     }
-    let mut widths = vec![0usize; header.len()];
-    for line in &lines {
+    align(&lines)
+}
+
+/// Richtet Spalten durch Leerzeichen aus; die erste Zeile ist der Kopf.
+pub fn align<const N: usize>(lines: &[[String; N]]) -> String {
+    let mut widths = [0usize; N];
+    for line in lines {
         for (w, cell) in widths.iter_mut().zip(line) {
             *w = (*w).max(cell.chars().count());
         }
     }
     let mut out = String::new();
-    for line in &lines {
+    for line in lines {
         let mut text = String::new();
         for (i, cell) in line.iter().enumerate() {
             if i > 0 {

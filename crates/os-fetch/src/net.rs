@@ -242,6 +242,13 @@ pub fn mail_system_proxy(host: &str, _port: u16) -> Option<os_model::settings::P
         bypass,
     })
 }
+/// Proxy aus der Systemeinstellung (macOS, Windows), den ein Abruf im Proxy-Modus „System“ benutzt; ohne
+/// Umgebungsvariablen. Liefert die Proxy-Adresse (`schema://host:port`), unter Linux immer `None`. Für die
+/// Proxy-Regel des Zielschutzes (OUT-275): Es kommt nicht darauf an, für welche URL der Proxy gälte.
+pub fn platform_proxy() -> Option<String> {
+    mail_platform_proxy().map(|native| native.url)
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 fn mail_platform_proxy() -> Option<mail_proxy_platform::NativeProxy> {
     None

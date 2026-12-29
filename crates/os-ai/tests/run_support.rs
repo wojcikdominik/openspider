@@ -77,6 +77,7 @@ pub fn providers(mock: &Mock, keys: &[&str]) -> ProviderSetup {
             ("ollama".to_string(), mock.url("/ollama")),
         ]),
         ollama: false,
+        custom: Default::default(),
     }
 }
 
@@ -87,6 +88,7 @@ pub fn env(mock: &Mock, keys: &[&str], threshold: MicroUsd) -> RunEnv {
         provider_states: d01::providers(keys, Vec::new()),
         defaults: d01::defaults(),
         task_settings: BTreeMap::new(),
+        language_check: Some(0.95),
         policy: Default::default(),
         limits: limits(),
         prices: Arc::new(d01::TestPrices),
@@ -202,10 +204,16 @@ pub fn owner(path: &Path) -> (String, String, String) {
     (get("owner_kind"), get("owner_pid"), get("state"))
 }
 
-/// Statuszählung einer Frage.
+/// Statuszählung einer Frage: Systemfragen in der Version der mitgelieferten Bibliothek (`page-type` 1.1.0 seit AI-050,
+/// Nachtrag 09.12.2026), Profilfragen der Fixtures in 1.0.0.
 pub fn counts(path: &Path, id: &str) -> BTreeMap<String, u64> {
     let f = os_store::CrawlFile::open(path, os_store::OpenMode::ReadOnly).unwrap();
-    os_store::ai::answers::status_counts(f.conn(), id, "1.0.0").unwrap()
+    let version = os_ai::decisions::library::bundled()
+        .unwrap()
+        .into_iter()
+        .find(|q| q.id == id)
+        .map_or_else(|| "1.0.0".to_string(), |q| q.version.to_string());
+    os_store::ai::answers::status_counts(f.conn(), id, &version).unwrap()
 }
 
 /// Protokollzeilen mit gesendetem Request.

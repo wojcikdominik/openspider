@@ -1,8 +1,8 @@
 // acceptance: independent – Release 1.1 ohne KI-Platzhalter in der Oberfläche (05 UI-004, Nachtrag 01.12.2026, Klärung K4-106).
-// Soll laut Spec: Mit Schalter „KI“ an zeigt die Tab-Leiste genau drei KI-Tabs („AI Decisions“, „AI Suggestions“, „AI Search“),
-// keinen Tab „AI“; Modellwahl und Teilbudgets zeigen nur Aufgaben mit Funktion in 1.1, gespeicherte Werte ausgeblendeter
+// Soll laut Spec: Mit Schalter „KI“ an zeigt die Tab-Leiste genau vier KI-Tabs („AI“ seit 1.2, „AI Decisions“, „AI Suggestions“,
+// „AI Search“); Modellwahl und Teilbudgets zeigen nur Aufgaben mit Funktion in 1.1, gespeicherte Werte ausgeblendeter
 // Aufgaben bleiben im Profil; die Regeln der Vorschläge zeigen „Stil- und Markenregeln“ (AI-077) nicht, ein gespeicherter Wert
-// bleibt; Exportmenü und Berichtsmenü nennen die drei Bulk-Exporte und drei Berichte nicht.
+// bleibt; Exportmenü und Berichtsmenü nennen „AI:Embeddings“ (seit 1.2), aber nicht die zwei übrigen Bulk-Exporte und drei Berichte.
 // Datenquelle: `tests/fixtures/ai/k4-106-acceptance/core-1.1.json` – der KI-Teil der Kernausgaben (catalog.tabs, export.catalog,
 // ai.settingsGet) bei Schalter an. Der Rust-Test `crates/os-app/tests/acceptance_k4_106_app.rs` (shared_fixture_matches_the_core)
 // prüft, dass der echte Kern genau das liefert; hier zählt, dass die Oberfläche nichts hinzufügt und nichts Ausgeblendetes zeigt.
@@ -31,15 +31,15 @@ import { SuggestionOptions } from "./settings/SuggestionOptions";
 import { TaskTableView } from "./settings/TaskTable";
 
 const AI_TAB_IDS = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
-const OFFERED_AI_TABS = ["AI Decisions", "AI Suggestions", "AI Search"];
+const OFFERED_AI_TABS = AI_TAB_IDS;
 const PLAIN_TABS = ["Internal", "External", "Response Codes", "Page Titles", "Custom Search"];
 const HIDDEN_SEARCH_FILTERS = [
   "Blocked For AI Search Bots", "Blocked For AI User Fetchers", "Blocked For AI Training Only", "AI Search Blocked But Training Allowed",
   "Blocked For AI Crawlers By Server", "Low Content Without JavaScript", "Links Only Via JavaScript", "Headings Only Via JavaScript",
   "Structured Data Only Via JavaScript",
 ];
-const HIDDEN_EXPORTS = ["AI:Embeddings", "AI:All Generated Images", "AI:All Generated Audio", "AI:Action Plan", "AI:AI Crawler Accessibility", "AI:AI Search Readiness"];
-const HIDDEN_KEYWORDS = ["embedding", "generated image", "generated audio", "action plan", "crawler accessibility", "search readiness", "maßnahmenplan", "zugänglichkeit"];
+const HIDDEN_EXPORTS = ["AI:All Generated Images", "AI:All Generated Audio", "AI:Action Plan", "AI:AI Crawler Accessibility", "AI:AI Search Readiness"];
+const HIDDEN_KEYWORDS = ["generated image", "generated audio", "action plan", "crawler accessibility", "search readiness", "maßnahmenplan", "zugänglichkeit"];
 const isHiddenExport = (name: string) => HIDDEN_EXPORTS.includes(name) || HIDDEN_KEYWORDS.some((k) => name.toLowerCase().includes(k));
 
 const BUDGET: BudgetLimits = { crawl: 5_000_000, unlimited: false, areas: {}, tasks: {}, warning_percent: 80 };
@@ -108,7 +108,7 @@ afterEach(async () => {
 
 describe("Tab-Leiste in 1.1 (K4-106)", () => {
   // spec: UI-004 [M4]
-  it("zeigt mit Schalter an genau drei KI-Tabs und keinen Tab „AI“; „AI Search“ ohne die neun Filter", async () => {
+  it("zeigt mit Schalter an genau vier KI-Tabs mit „AI“; „AI Search“ ohne die neun Filter", async () => {
     useTabs.setState({ catalog: [], order: [], hidden: [], active: "Internal", queries: {}, loaded: false, error: null, view: "tabs", groupActive: {} });
     await start("en");
     await act(async () => {
@@ -125,7 +125,7 @@ describe("Tab-Leiste in 1.1 (K4-106)", () => {
     await screen.findByRole("tab", { name: "AI Search" });
     const shown = screen.getAllByRole("tab").map((e) => e.textContent?.trim() ?? "");
     expect(shown.filter((name) => AI_TAB_IDS.includes(name)).sort()).toEqual([...OFFERED_AI_TABS].sort());
-    expect(screen.queryByRole("tab", { name: "AI" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "AI" })).toBeVisible();
   });
 });
 
@@ -171,7 +171,7 @@ describe("Regeln der Vorschläge in 1.1 (K4-106)", () => {
 
 describe("Export- und Berichtsmenü in 1.1 (K4-106)", () => {
   // spec: UI-004 [M4]
-  it("nennt die drei Bulk-Exporte und drei Berichte nicht, „AI Crawler Access“ bleibt", async () => {
+  it("nennt „AI:Embeddings“, aber nicht die zwei übrigen Bulk-Exporte und drei Berichte; „AI Crawler Access“ bleibt", async () => {
     await start("en");
     const item = (name: string) => ({ name, labelKey: name, enabled: true, disabledReason: null });
     const group = (names: string[]) => {
@@ -204,6 +204,7 @@ describe("Export- und Berichtsmenü in 1.1 (K4-106)", () => {
     await waitFor(() => expect(actions()).toContain("export.report.AI:AI Crawler Access"));
     const names = actions().filter((a) => a.startsWith("export.bulk.") || a.startsWith("export.report.")).map((a) => a.replace(/^export\.(bulk|report)\./, ""));
     expect(names.filter(isHiddenExport)).toEqual([]);
+    expect(names).toContain("AI:Embeddings");
     for (const n of [...core106.aiExports.bulk, ...core106.aiExports.reports]) expect(names).toContain(n);
   });
 });

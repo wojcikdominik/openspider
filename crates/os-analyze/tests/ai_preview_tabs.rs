@@ -14,8 +14,8 @@ use os_analyze::tabs;
 use os_model::{CancelToken, CompareConfig, CrawlConfig};
 use os_store::CrawlFile;
 
-// 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
-const AI_TABS: [&str; 3] = ["AI Decisions", "AI Suggestions", "AI Search"];
+// 05 UI-004: vier KI-Tabs; „AI“ ist mit INTEG-174 gebaut (in 1.1 drei, K4-106).
+const AI_TABS: [&str; 4] = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
 
 fn ai_config() -> CrawlConfig {
     let mut cfg = CrawlConfig::default();

@@ -345,6 +345,7 @@ async fn base_set_is_internal_html_with_2xx() {
             "Near Duplicates" => Some("duplicates.near_enabled"),
             "Spelling Errors" => Some("spelling.enabled"),
             "Grammar Errors" => Some("grammar.enabled"),
+            "Semantically Similar" | "Low Relevance Content" => Some("embeddings.enabled"),
             _ => None,
         };
         if let Some(key) = needs {

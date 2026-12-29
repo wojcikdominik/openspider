@@ -2,7 +2,11 @@
 //!
 //! Fremde Leser (Skripte, BI-Werkzeuge, die Cloud-Variante) greifen nur über die nur-lesenden Sichten `q_manifest`,
 //! `q_config`, `q_urls`, `q_links`, `q_sitemap_urls` und `q_columns` auf eine `.ospider`-Datei zu, nie auf interne
-//! Tabellen. Die Sichten liegen **in der Datei**: Sie sind Teil der Migration `0003_m2.sql` (Entscheidung und Gründe im
+//! Tabellen; ab Schema v7 kommen `q_page_html` und `q_response_headers` hinzu (06 OUT-276, Migration
+//! `0007_read_views.sql`, erkennbar am Manifest-Schlüssel `html_stored`), ab Schema v10 `q_robots_files` und `q_sitemaps`
+//! (06 OUT-277, Migration `0010_site_file_views.sql`, erkennbar an ihren Zeilen in `q_columns`), ab Schema v11
+//! `q_trap_evidence` (01 CRAWL-153, Migration `0011_trap_evidence.sql`, erkennbar am Manifest-Schlüssel
+//! `external_urls_checked`). Die Sichten liegen **in der Datei**: Sie sind Teil der Migration `0003_m2.sql` (Entscheidung und Gründe im
 //! Kopf dieser Datei), brauchen weder OpenSpider-Code noch eigene Kollationen oder Funktionen und laufen mit
 //! Standard-SQLite (`file:<pfad>?mode=ro`, bei schreibgeschütztem Verzeichnis `immutable=1`).
 //!
@@ -27,10 +31,14 @@ pub use crate::schema::READ_API_VERSION;
 /// Wert von `q_manifest.format`.
 pub const FORMAT: &str = "ospider";
 
+pub(crate) mod live;
+pub use live::{live_views, IssueHits, LiveView, LIVE_VIEWS};
+
 /// Version des Manifests (`q_manifest.manifest_version`).
 pub const MANIFEST_VERSION: u32 = 1;
 
-/// Die Sichten der Version 1 der Leseschnittstelle.
+/// Die Sichten der Version 1 der Leseschnittstelle (`q_page_html` und `q_response_headers` ab Schema v7, 06 OUT-276;
+/// `q_robots_files` und `q_sitemaps` ab Schema v10, 06 OUT-277; `q_trap_evidence` ab Schema v11, 01 CRAWL-153).
 pub const VIEWS: &[&str] = &[
     "q_manifest",
     "q_config",
@@ -38,6 +46,51 @@ pub const VIEWS: &[&str] = &[
     "q_links",
     "q_sitemap_urls",
     "q_columns",
+    "q_page_html",
+    "q_response_headers",
+    "q_robots_files",
+    "q_sitemaps",
+    "q_trap_evidence",
+];
+
+/// Sichten mit nicht vertrauenswürdigem Inhalt fremder Websites (gespeicherter Quelltext und Antwort-Header, 06 OUT-276;
+/// Inhalt der robots.txt, 06 OUT-277; Muster und Beispieladressen der Belege, 01 CRAWL-153):
+/// Sie gehören nicht zum Schema, das der KI-Abfrage angeboten wird (08 AI-100), Abfragen darauf weist der Sandkasten in
+/// der Konfiguration der KI-Abfrage ab (AI-102, Positivliste [`AI_QUERY_VIEWS`]), und aus ihnen werden nie Beispielwerte
+/// an einen Anbieter gesendet. Bis zu einer Entscheidung (OUT-276, offener Punkt 5) gilt das für beide
+/// Sichten aus OUT-276; `q_robots_files` sperrt OUT-277 ausdrücklich, `q_trap_evidence` die Klärung 14 zu S4/S5.
+pub const RAW_CONTENT_VIEWS: &[&str] = &[
+    "q_page_html",
+    "q_response_headers",
+    "q_robots_files",
+    "q_trap_evidence",
+];
+
+/// Die `q_`-Sichten, die die KI-Abfrage sehen darf (Lese-Positivliste `allowed_views` des Sandkastens nach AI-102):
+/// alle Sichten außer [`RAW_CONTENT_VIEWS`].
+pub const AI_QUERY_VIEWS: &[&str] = &[
+    "q_manifest",
+    "q_config",
+    "q_urls",
+    "q_links",
+    "q_sitemap_urls",
+    "q_columns",
+    "q_sitemaps",
+];
+
+/// Die einzige Spalte vom Typ `BLOB` der Leseschnittstelle (Typregel, 06 OUT-276 Ergänzung zu OUT-233/OUT-234).
+pub const BLOB_COLUMN: (&str, &str) = ("q_page_html", "body");
+
+/// Die feste Liste der Antwort-Header, deren Wert `q_response_headers` als `<redacted>` zeigt (06 OUT-276); `set-cookie`
+/// und `set-cookie2` fehlen in der Sicht ganz. Eine Erweiterung ist eine Änderung der Leseschnittstelle.
+pub const REDACTED_RESPONSE_HEADERS: &[&str] = &[
+    "authorization",
+    "proxy-authorization",
+    "cookie",
+    "x-api-key",
+    "api-key",
+    "x-auth-token",
+    "x-access-token",
 ];
 
 /// Schlüssel des Manifests, Version 1 (OUT-233); jeder ist in `q_manifest` immer vorhanden.
@@ -65,6 +118,42 @@ pub const MANIFEST_KEYS: &[&str] = &[
     "urls_total",
     "urls_crawled",
     "analysis_state",
+    // Ab Schema v7 (06 OUT-276); in einer nicht migrierten Datei einer älteren Version fehlen sie.
+    "html_stored",
+    "response_headers_stored",
+    "start_url_status_code",
+    "start_url_status",
+    // Ab Schema v8 (06 OUT-275): Zielschutz über alle Läufe; in einer nicht migrierten Datei einer älteren Version fehlen
+    // sie, in einer migrierten sind sie bis zum nächsten Lauf NULL.
+    "private_targets",
+    "private_targets_exceptions",
+    // Ab Schema v9 (01 CRAWL-154): Abweisungszähler und Einschränkungen; NULL während `Running`, in einer migrierten
+    // Datei bis zum nächsten Ende oder zur nächsten Pause (Liste: `restrictions::KEYS`).
+    "queue_remaining",
+    "discarded_depth_limit",
+    "discarded_folder_depth",
+    "discarded_query_params",
+    "discarded_url_length",
+    "discarded_redirect_limit",
+    "discarded_pattern_cap",
+    "discarded_trap_guard",
+    "discarded_session_guard",
+    "blocked_robots_unreachable",
+    "pages_truncated",
+    "pages_links_capped",
+    "hosts_given_up",
+    "blocked_robots",
+    "blocked_private_target",
+    "trap_patterns",
+    "restricted",
+    // Ab Schema v11 (01 CRAWL-156/157): Zähler der externen Prüfungen und der Ressourcengrenzen; NULL wie die
+    // Abweisungszähler (Liste: `restrictions::SKIP_KEYS`).
+    "external_urls_checked",
+    "external_urls_skipped",
+    "skipped_images",
+    "skipped_css",
+    "skipped_javascript",
+    "skipped_media",
 ];
 
 /// Eine Zeile der Selbstbeschreibung `q_columns`.
@@ -74,7 +163,7 @@ pub struct ColumnDoc {
     pub view: String,
     /// Name der Spalte.
     pub column: String,
-    /// Typ: `INTEGER`, `REAL` oder `TEXT`.
+    /// Typ: `INTEGER`, `REAL` oder `TEXT`; `BLOB` nur für [`BLOB_COLUMN`].
     pub sql_type: String,
     /// Bedeutung in einem Satz.
     pub description: String,
@@ -120,6 +209,19 @@ pub fn check(conn: &Connection) -> Result<(), StoreError> {
     }
 }
 
+/// [`columns`] samt den temporären Sichten ([`LIVE_VIEWS`]), wie sie eine Abfrage im Sandkasten sieht.
+pub fn query_columns(conn: &Connection, ai_on: bool) -> Result<Vec<ColumnDoc>, StoreError> {
+    let mut all = columns(conn)?;
+    all.extend(live::docs(ai_on));
+    Ok(all)
+}
+
+/// Die Sichten, die „Frag den Crawl“ lesen darf: [`AI_QUERY_VIEWS`] und die temporären.
+pub fn ai_query_views() -> impl Iterator<Item = &'static str> {
+    let stored = AI_QUERY_VIEWS.iter().copied();
+    stored.chain(live_views(true).map(|v| v.name))
+}
+
 /// Alle Zeilen von `q_columns` (nach Sicht und Spalte in der Reihenfolge der Sichten).
 pub fn columns(conn: &Connection) -> Result<Vec<ColumnDoc>, StoreError> {
     let mut stmt = conn.prepare("SELECT \"view\", \"column\", type, description FROM q_columns")?;
@@ -134,6 +236,50 @@ pub fn columns(conn: &Connection) -> Result<Vec<ColumnDoc>, StoreError> {
         })?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
+}
+
+/// Ob `sql_type` für die Spalte nach der Typregel der Leseschnittstelle zulässig ist: `INTEGER`, `REAL`, `TEXT`, dazu
+/// `BLOB` genau für [`BLOB_COLUMN`].
+pub fn type_allowed(view: &str, column: &str, sql_type: &str) -> bool {
+    match sql_type {
+        "INTEGER" | "REAL" | "TEXT" => true,
+        "BLOB" => (view, column) == BLOB_COLUMN,
+        _ => false,
+    }
+}
+
+/// Dekomprimiert einen `q_page_html.body` nach `compression` (`zstd` oder `none`) mit Obergrenze `max_bytes`: Frames mit und
+/// ohne Inhaltsgröße werden im Strom gelesen, mehr als `max_bytes` Byte sind ein Fehler; ein unbekannter Wert wird
+/// abgelehnt (06 OUT-276).
+pub fn decode_page_body(
+    compression: &str,
+    body: &[u8],
+    max_bytes: u64,
+) -> Result<Vec<u8>, StoreError> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    match compression {
+        "none" => out.extend_from_slice(body),
+        "zstd" => {
+            let decoder = zstd::stream::read::Decoder::new(body)
+                .map_err(|e| StoreError::InvalidInput(format!("zstd: {e}")))?;
+            decoder
+                .take(max_bytes.saturating_add(1))
+                .read_to_end(&mut out)
+                .map_err(|e| StoreError::InvalidInput(format!("zstd: {e}")))?;
+        }
+        other => {
+            return Err(StoreError::InvalidInput(format!(
+                "unbekannte Kompression des Quelltexts: {other}"
+            )))
+        }
+    }
+    if out.len() as u64 > max_bytes {
+        return Err(StoreError::InvalidInput(format!(
+            "Quelltext größer als die Obergrenze von {max_bytes} Byte"
+        )));
+    }
+    Ok(out)
 }
 
 /// Spalten der Sichten ohne passende Zeile in `q_columns` (oder mit leerer Beschreibung bzw. unbekanntem Typ) sowie
@@ -165,7 +311,7 @@ pub fn describe_gaps(conn: &Connection) -> Result<Vec<(String, String, String)>,
                 if d.description.trim().is_empty() {
                     problems.push((view.clone(), column.clone(), "Beschreibung leer".into()));
                 }
-                if !matches!(d.sql_type.as_str(), "INTEGER" | "REAL" | "TEXT") {
+                if !type_allowed(view, column, &d.sql_type) {
                     problems.push((view.clone(), column.clone(), "Typ unbekannt".into()));
                 }
             }

@@ -29,6 +29,8 @@ export interface ModelOption extends ModelRef {
   missing: string[];
   reasoningLevels: Level[];
   maxOutputTokens: number | null;
+  /** Rechnet in Ollamas Cloud statt auf diesem Rechner (AI-006). */
+  cloud?: boolean;
 }
 
 export type ReasoningWarning =
@@ -103,6 +105,8 @@ export interface AdvancedRow {
 
 /** Anzeigenamen der Anbieter (Eigennamen, in allen Sprachen gleich). */
 export const PROVIDER_NAMES: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", openrouter: "OpenRouter", ollama: "Ollama", gemini: "Gemini" };
+/** Kennzeichen eines Modells in Ollamas Cloud (Eigenname, in allen Sprachen gleich). */
+export const CLOUD_MARK = "Cloud";
 export const providerName = (id: string): string => PROVIDER_NAMES[id] ?? id;
 
 /**
@@ -147,6 +151,8 @@ export interface EstimateRow {
   reason: string;
   calibrated: boolean;
   requests: number | null;
+  /** Kennung eines eigenen Endpunkts, der auf diesem Rechner nicht eingerichtet ist (INTEG-161 (15)). */
+  missingEndpoint?: string;
 }
 
 export interface Totals {
@@ -167,12 +173,25 @@ export interface CostEstimateView {
   budget: { budgetMicroUsd: number | null; consumedMicroUsd: number; remainingMicroUsd: number | null; warning: boolean; halted: boolean };
   thresholdMicroUsd: number;
   confirmationRequired: boolean;
+  /** Bilder, die der Lauf neu lädt (AI-012, Nachtrag 22.12.2026); fehlt ohne Bildfrage. */
+  images?: { count: number; hosts: number; bytes: number; roughTokens: boolean };
+  /** Mindestens eine Aufgabe läuft ohne bekannten Preis (AI-013, Nachtrag 22.12.2026). */
+  priceUnknown?: boolean;
+}
+
+/** Antwort auf „Für alle Aufgaben verwenden“ (AI-011, Nachtrag 22.12.2026); nichts ist gespeichert. */
+export interface UseForAllResult {
+  ai: { tasks: unknown };
+  changed: string[];
+  unchanged: string[];
 }
 
 export interface ConsentKeyView {
   provider: string;
   task: string;
   fields: string[];
+  /** Ursprung eines eigenen Endpunkts, für den die Einwilligung gilt. */
+  origin?: string;
 }
 
 export interface ConsentRowView {
@@ -180,6 +199,9 @@ export interface ConsentRowView {
   cells: string[];
   piiNotice: boolean;
   consentGiven: boolean;
+  customEndpoint?: boolean;
+  /** `http` außerhalb dieses Rechners. */
+  unencrypted?: boolean;
 }
 
 export interface ConsentRequestView {
@@ -197,6 +219,8 @@ export interface ConsentView {
   policy: Policy;
   consentedProviders: string[];
   csv: string;
+  /** Bilder und Hosts, von denen sie neu geladen werden (AI-018, Nachtrag 22.12.2026); fehlt ohne Feld `image`. */
+  images?: { count: number; hosts: number; /** davon Bilder fremder Hosts */ external?: number };
 }
 
 const as = <T,>(v: JsonValue): T => v as unknown as T;
@@ -205,6 +229,7 @@ export const aiApi = {
   settings: async (signal?: AbortSignal) => as<SettingsView>(await ai.settingsGet(signal)),
   /** Prüft den Abschnitt `ai` eines Konfigurationsentwurfs und liefert die Aufgabenzeilen (schreibt nichts). */
   evaluate: async (draftAi: unknown, signal?: AbortSignal) => as<{ tasks: TaskRow[] }>(await ai.settingsSet({ ai: draftAi } as unknown as JsonValue, signal)),
+  useForAll: async (draftAi: unknown, target: { provider: string; model: string }) => as<UseForAllResult>(await ai.settingsSet({ ai: draftAi, useForAll: target } as unknown as JsonValue)),
   savePatterns: async (text: string) => as<{ redactionPatterns: string[] }>(await ai.settingsSet({ redactionPatterns: text })),
   raiseBudget: async (limits: BudgetLimits) => as<{ lifted: boolean }>(await ai.settingsSet({ raiseBudget: limits } as unknown as JsonValue)),
   budget: (signal?: AbortSignal): Promise<AiCostSnapshot> => ai.costBudget(signal),

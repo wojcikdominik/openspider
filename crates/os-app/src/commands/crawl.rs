@@ -2,8 +2,11 @@
 use crate::{
     dto::*,
     registry::{CmdResult, CommandMeta, Registry},
-    runtime::error::{internal, parse_args, to_json},
-    session::{self, control, SessionService},
+    runtime::{
+        error::{internal, parse_args, to_json},
+        sessions::SessionInfo,
+    },
+    session::{self, control, protection::Continuation, SessionService},
     App, CallCtx, CmdError,
 };
 use futures_util::future::BoxFuture;
@@ -11,11 +14,12 @@ use futures_util::future::BoxFuture;
 fn validate<'a>(_: &'a App, _: CallCtx, args: serde_json::Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         let a: ValidateStartUrlArgs = parse_args(args)?;
-        let url = os_url::parse_start_url(&a.input).map_err(|e| {
+        let start = os_url::parse_crawl_start(&a.input).map_err(|e| {
             CmdError::invalid_input("err-start-url", "input").with_detail(e.to_string())
         })?;
         to_json(&NormalizedUrl {
-            normalized: url.encoded,
+            normalized: start.url.encoded,
+            credentials_removed: start.credentials_removed,
         })
     })
 }
@@ -51,7 +55,9 @@ fn parse_list<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFut
     })
 }
 fn start<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'a, CmdResult> {
-    Box::pin(async move { to_json(&control::start(app, ctx, parse_args(args)?).await?) })
+    Box::pin(async move {
+        to_json(&crate::evnxt::cloud_crawl::start(app, ctx, parse_args(args)?).await?)
+    })
 }
 fn pause<'a>(app: &'a App, ctx: CallCtx, _: serde_json::Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
@@ -191,6 +197,61 @@ pub(crate) fn ensure_selection_crawl(
 fn remove<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'a, CmdResult> {
     mutate(app, ctx, args, true)
 }
+/// The ids of `batch` that the crawl file still holds.
+pub(crate) async fn existing_urls(
+    app: &App,
+    s: &SessionInfo,
+    batch: Vec<os_model::UrlId>,
+) -> Result<Vec<os_model::UrlId>, CmdError> {
+    app.read_pool()
+        .run(s.key.clone(), move |f, _| {
+            let mut found = Vec::new();
+            for id in batch {
+                if os_store::queries::url_by_id(f.conn(), id)?.is_some() {
+                    found.push(id);
+                }
+            }
+            Ok(found)
+        })
+        .await
+}
+/// Fetches one batch again (CRAWL-131); the only way to the engine for `crawl.recrawl` and `crawl.errorRecheck`. The
+/// caller holds the mutation lock. With `cancel` no new request starts after a cancellation; the result names the URLs
+/// whose data was replaced. Without it every URL of the batch is drained.
+pub(crate) async fn recrawl_batch(
+    app: &App,
+    s: &SessionInfo,
+    continuation: Continuation,
+    urls: &[os_model::UrlId],
+    cancel: Option<&os_model::CancelToken>,
+) -> Result<Vec<os_model::UrlId>, CmdError> {
+    match continuation {
+        Continuation::Protected => {
+            let fetcher = session::protection::ui_fetcher(app, &s.config).await?;
+            fetch_again(fetcher, app, s, urls, cancel).await
+        }
+        Continuation::Unprotected => {
+            let fetcher = control::fetcher(app, &s.config)?;
+            fetch_again(fetcher, app, s, urls, cancel).await
+        }
+    }
+    .map_err(control::engine_error)
+}
+async fn fetch_again<F: os_fetch::Fetch>(
+    fetcher: std::sync::Arc<F>,
+    app: &App,
+    s: &SessionInfo,
+    urls: &[os_model::UrlId],
+    cancel: Option<&os_model::CancelToken>,
+) -> Result<Vec<os_model::UrlId>, os_engine::EngineError> {
+    let deps = control::deps(app);
+    match cancel {
+        Some(cancel) => os_engine::recrawl_urls_until(fetcher, &s.path, urls, deps, cancel).await,
+        None => os_engine::recrawl_urls(fetcher, &s.path, urls, deps)
+            .await
+            .map(|()| urls.to_vec()),
+    }
+}
 fn mutate<'a>(
     app: &'a App,
     ctx: CallCtx,
@@ -204,6 +265,13 @@ fn mutate<'a>(
         // rejected before anything is changed; the operation below works on exactly this session.
         ensure_selection_crawl(a.crawl_id.as_deref(), &s.key.0)?;
         control::ensure_idle(app, &s).await?;
+        // OUT-275 (Klärung 7): „Neu crawlen“ ruft ab; ein mit `block` begonnener Crawl wird geschützt neu gecrawlt, einer mit
+        // Positivliste abgelehnt, bevor etwas geändert wird. „Entfernen“ ruft nichts ab und bleibt erlaubt.
+        let continuation = if remove {
+            None
+        } else {
+            Some(session::protection::continuation(app, &s).await?)
+        };
         let app = app.clone();
         let ops = app.ops().clone();
         to_json(&ops.spawn(
@@ -228,35 +296,17 @@ fn mutate<'a>(
                         }
                         processed += batch.len() as u64;
                         let batch = batch.to_vec();
-                        let existing = app
-                            .read_pool()
-                            .run(s.key.clone(), move |f, _| {
-                                let mut found = Vec::new();
-                                for id in batch {
-                                    if os_store::queries::url_by_id(f.conn(), id)?.is_some() {
-                                        found.push(id);
-                                    }
-                                }
-                                Ok(found)
-                            })
-                            .await?;
+                        let existing = existing_urls(&app, &s, batch).await?;
                         let n = existing.len() as u64;
-                        if remove {
+                        if let Some(continuation) = continuation {
+                            recrawl_batch(&app, &s, continuation, &existing, None).await?;
+                        } else {
                             app.write_queue()
                                 .submit_file(&s.key, move |f| {
                                     os_engine::remove_urls(f.path(), &existing)
                                         .map_err(control::engine_error)
                                 })
                                 .await?;
-                        } else {
-                            os_engine::recrawl_urls(
-                                control::fetcher(&app, &s.config)?,
-                                &s.path,
-                                &existing,
-                                control::deps(&app),
-                            )
-                            .await
-                            .map_err(control::engine_error)?;
                         }
                         count += n;
                         progress.report(processed, Some(ids.len() as u64));
@@ -285,7 +335,7 @@ pub fn register(r: &mut Registry) {
             false,
             parse_list,
         ),
-        ("crawl.start", "StartRequest", "CrawlRef", false, start),
+        ("crawl.start", "CrawlStartArgs", "CrawlRef", false, start),
         ("crawl.pause", "void", "void", false, pause),
         ("crawl.resume", "void", "void", false, resume),
         ("crawl.stop", "void", "void", false, stop),

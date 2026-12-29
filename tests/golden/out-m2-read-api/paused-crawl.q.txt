@@ -1,24 +1,53 @@
 ## q_manifest
 key|value
 analysis_state|pending
+blocked_private_target|<CRAWL-154>
+blocked_robots|<CRAWL-154>
+blocked_robots_unreachable|<CRAWL-154>
 completeness|paused
 config_sha256|<SHA256>
 crawl_id|<ID>
+discarded_depth_limit|<CRAWL-154>
+discarded_folder_depth|<CRAWL-154>
+discarded_pattern_cap|<CRAWL-154>
+discarded_query_params|<CRAWL-154>
+discarded_redirect_limit|<CRAWL-154>
+discarded_session_guard|<CRAWL-154>
+discarded_trap_guard|<CRAWL-154>
+discarded_url_length|<CRAWL-154>
 end_reason|NULL
 ended_at|NULL
+external_urls_checked|<CRAWL-156>
+external_urls_skipped|<CRAWL-156>
 format|ospider
+hosts_given_up|<CRAWL-154>
+html_stored|0
 last_writer_version|<VERSION>
 list_source|NULL
 manifest_version|1
 mode|spider
 name|Pausierter Crawl
 openspider_version|<VERSION>
+pages_links_capped|<CRAWL-154>
+pages_truncated|<CRAWL-154>
+private_targets|allow
+private_targets_exceptions|0
 project|Projekt
+queue_remaining|<CRAWL-154>
 read_api_version|1
-schema_version|6
+response_headers_stored|0
+restricted|<CRAWL-154>
+schema_version|12
+skipped_css|<CRAWL-156>
+skipped_images|<CRAWL-156>
+skipped_javascript|<CRAWL-156>
+skipped_media|<CRAWL-156>
 start_url|https://site.test/
+start_url_status|NULL
+start_url_status_code|NULL
 started_at|<TS>
 state|Paused
+trap_patterns|<CRAWL-154>
 urls_crawled|25
 urls_total|42
 user_agent|Mozilla/5.0 (compatible; OpenSpider/<VERSION>; +https://openspider.de)
@@ -214,3 +243,54 @@ q_columns|view|TEXT|Name der Sicht.
 q_columns|column|TEXT|Name der Spalte.
 q_columns|type|TEXT|Typ der Spalte: INTEGER, REAL oder TEXT.
 q_columns|description|TEXT|Bedeutung der Spalte in einem Satz.
+q_page_html|url_id|INTEGER|url_id der URL wie in q_urls.
+q_page_html|address|TEXT|Adresse der URL wie in q_urls.
+q_page_html|encoding|TEXT|Zeichensatz, mit dem OpenSpider die Seite gelesen hat (WHATWG-Name, z. B. UTF-8, windows-1252); nur ein Vergleichswert.
+q_page_html|compression|TEXT|Kompression von body: zstd (ein abgeschlossener Standard-zstd-Frame ohne Wörterbuch) oder none.
+q_page_html|body_bytes|INTEGER|Länge des unkomprimierten Bodys in Byte; NULL für Quelltexte einer älteren Version.
+q_page_html|truncated|INTEGER|1 = der Body wurde an der Grenze Max. Seitengröße abgeschnitten, 0 = vollständig; NULL für ältere Zeilen.
+q_page_html|body|BLOB|Response-Body nach Aufheben der Transportkodierung (roher Quelltext), komprimiert wie in compression angegeben.
+q_response_headers|url_id|INTEGER|url_id der URL, die den Header geliefert hat.
+q_response_headers|address|TEXT|Adresse der URL wie in q_urls.
+q_response_headers|position|INTEGER|Position je URL, eindeutig und aufsteigend, mit möglichen Lücken; festgelegt nur zwischen Zeilen gleichen Namens.
+q_response_headers|name|TEXT|Name des Antwort-Headers in Kleinbuchstaben.
+q_response_headers|value|TEXT|Wert als UTF-8-Text; geheime Header stehen als <redacted>, set-cookie und set-cookie2 fehlen.
+q_sitemap_urls|sitemap_id|INTEGER|sitemap_id der Sitemap-Datei in q_sitemaps, in der der Eintrag steht.
+q_sitemap_urls|loc_raw|TEXT|Wert aus <loc>, wie er in der Datei steht (ohne Leerraum am Rand).
+q_sitemap_urls|changefreq|TEXT|Wert von changefreq aus der Sitemap, in Kleinbuchstaben; NULL ohne Angabe.
+q_sitemap_urls|priority|REAL|Wert von priority aus der Sitemap; NULL ohne Angabe oder wenn er keine Zahl ist.
+q_robots_files|origin|TEXT|Origin (Schema, Host und Port), dessen robots.txt der Crawl geprüft hat.
+q_robots_files|robots_url|TEXT|Angefragte Adresse der robots.txt.
+q_robots_files|fetch_status|TEXT|Ergebnis der Prüfung: ok, not_found, unreachable oder ignored; custom = der Crawl hat statt eines Abrufs eine eigene robots.txt aus der Konfiguration benutzt.
+q_robots_files|status_code|INTEGER|HTTP-Statuscode der letzten Antwort nach Weiterleitungen; NULL ohne HTTP-Antwort.
+q_robots_files|attempts|INTEGER|Anzahl der Abrufversuche.
+q_robots_files|body|TEXT|Inhalt der robots.txt, höchstens 500 KiB; NULL, wenn keiner vorliegt. Inhalt einer fremden Website.
+q_robots_files|fetched_at|TEXT|Zeitpunkt, zu dem das Ergebnis gespeichert wurde (ISO 8601 mit Offset).
+q_sitemaps|sitemap_id|INTEGER|Schlüssel der Sitemap-Datei, stabil innerhalb der Datei, nicht über Crawls hinweg.
+q_sitemaps|sitemap_url|TEXT|Angefragte Adresse der Sitemap-Datei.
+q_sitemaps|final_url|TEXT|Adresse nach Weiterleitungen; gleich sitemap_url, wenn es keine gab; NULL, wenn eine ältere Version die Zeile geschrieben hat.
+q_sitemaps|kind|TEXT|Art der Datei: urlset, index oder invalid (nicht abrufbar oder nicht lesbar).
+q_sitemaps|parent_sitemap_id|INTEGER|sitemap_id der Indexdatei, über die die Datei zuerst gefunden wurde; NULL ohne Indexdatei.
+q_sitemaps|depth|INTEGER|Tiefe in der Index-Hierarchie; 0 = nicht über eine Indexdatei gefunden.
+q_sitemaps|found_via|TEXT|Fundort der Datei bzw. ihrer obersten Indexdatei (robots, config, start, list, …).
+q_sitemaps|status_code|INTEGER|HTTP-Statuscode der letzten Antwort nach Weiterleitungen; NULL ohne HTTP-Antwort.
+q_sitemaps|error|TEXT|Fehlervermerk bei ungültigem XML; die bis zum Fehler gelesenen Einträge gelten.
+q_sitemaps|entries|INTEGER|Anzahl der Einträge in der Datei, ungültige eingeschlossen.
+q_sitemaps|invalid_entries|INTEGER|Anzahl der ungültigen oder nicht zur Sitemap-Datei passenden Einträge.
+q_sitemaps|size_bytes|INTEGER|Größe der gelesenen Datei in Byte, unkomprimiert; 0, wenn keine gelesen wurde.
+q_trap_evidence|signal|TEXT|Signal des Belegs: cap (Musterdeckel), repeat, depth, params, content oder level (Fallenwächter).
+q_trap_evidence|pattern|TEXT|Muster des Belegs; es beginnt mit dem Host, bei einer Vorrangregel ist es deren Regex.
+q_trap_evidence|braked|INTEGER|1 = das Signal weist URLs ab, 0 = nur Beleg (level).
+q_trap_evidence|admitted|INTEGER|Zahl der aufgenommenen URLs des Musters beim Ende des Crawls.
+q_trap_evidence|rejected|INTEGER|Zahl der verschiedenen URLs, die unter diesem Beleg abgewiesen wurden und nicht abgerufen sind.
+q_trap_evidence|detail|TEXT|Messwerte des Signals als JSON-Objekt.
+q_trap_evidence|examples|TEXT|Bis zu fünf Adressen als JSON-Liste.
+q_trap_evidence|first_seen_at|TEXT|Zeitpunkt des Belegs (ISO 8601 mit Offset).
+## q_robots_files
+origin|robots_url|fetch_status|status_code|attempts|body|fetched_at
+## q_sitemaps
+sitemap_id|sitemap_url|final_url|kind|parent_sitemap_id|depth|found_via|status_code|error|entries|invalid_entries|size_bytes
+## q_sitemap_urls (alle Spalten)
+sitemap_url|url_id|address|lastmod|sitemap_id|loc_raw|changefreq|priority
+## q_trap_evidence
+signal|pattern|braked|admitted|rejected|detail|examples|first_seen_at

@@ -186,6 +186,29 @@ fn issues_use_the_shared_counts_and_bilingual_catalog_texts() {
     }
 }
 
+// spec: AI-041 [M4]
+// spec: OUT-025
+// Mit einer aktiven Frage haben Kopfzeile und Zeilen des Panel-Exports dieselbe Spalte mehr, wie in `issues_overview`.
+#[test]
+fn the_issues_panel_gains_the_detection_column_with_an_active_question() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = support::file(dir.path(), "panels.sql");
+    let mut cfg = CrawlConfig::default();
+    cfg.ai.enabled = true;
+    cfg.ai.active_questions = vec!["soft-404".into()];
+    let panel =
+        reports::save_report(&file, &cfg, "Sidebar:Issues", dir.path(), Format::Csv).unwrap();
+    let panel = support::csv(&panel.files[0].path);
+    assert!(panel.len() > 1, "die Fixture hat Issues");
+    assert_eq!(panel[0].last().map(|h| h.as_str()), Some("Detection"));
+    assert!(panel.iter().all(|r| r.len() == 9), "{panel:?}");
+    let bulk = dir.path().join("bulk");
+    let files =
+        os_export::export_bulk(&file, &cfg, "Issues:All Issues", &bulk, Format::Csv).unwrap();
+    let overview = support::csv(&files.last().unwrap().path);
+    assert_eq!(overview, panel);
+}
+
 // spec: OUT-025
 #[test]
 fn segment_issues_are_intersected_with_membership_using_the_shared_plan() {

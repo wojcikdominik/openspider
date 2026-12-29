@@ -13,7 +13,13 @@ struct AdmissionLocks(
 );
 
 fn engine_error(error: os_engine::EngineError) -> CmdError {
-    CmdError::new(ErrorCode::Engine, "err-engine").with_detail(error.to_string())
+    match error {
+        // OUT-275 (Klärung 7): Rückfall der Engine, derselbe Hinweis wie die Prüfung vor dem Vorgang.
+        os_engine::EngineError::PrivateTargetsRequired => {
+            crate::session::control::private_targets_error()
+        }
+        error => CmdError::new(ErrorCode::Engine, "err-engine").with_detail(error.to_string()),
+    }
 }
 
 fn perform<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'a, CmdResult> {
@@ -43,6 +49,11 @@ fn perform<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture
         if ctx.cancel.is_cancelled() {
             return Err(CmdError::new(ErrorCode::Cancelled, "err-cancelled"));
         }
+        // OUT-275 (Klärung 7): Ein mit `block` begonnener Crawl nimmt URLs geschützt auf (eine laufende Engine dieses
+        // Crawls ist nach dem Rückfall der Engine selbst geschützt); einer mit Positivliste wird abgelehnt, bevor eine URL
+        // eingereiht oder abgerufen wird.
+        let continuation = crate::session::protection::continuation(app, &session).await?;
+        let protected = continuation == crate::session::protection::Continuation::Protected;
         if let Some(engine) = &session.engine {
             if let Some(handle) = engine
                 .handle
@@ -70,25 +81,27 @@ fn perform<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture
                 return Err(CmdError::new(ErrorCode::Permission, "err-crawl-readonly"));
             }
             let cfg = session.config.clone();
+            // Der geschützte Abruf entsteht vor dem Einreihen, wenn der Crawl danach gleich weiterläuft: Scheitert sein
+            // Aufbau, bleibt die Datei unverändert. Ein pausierter Crawl reiht nur ein; „Fortsetzen“ läuft später
+            // geschützt (die Engine prüft den Abrufer dort erneut).
+            let guarded = if protected && session.state == os_model::CrawlState::Completed {
+                Some(crate::session::protection::ui_fetcher(app, &session.config).await?)
+            } else {
+                None
+            };
+            let protection = match &guarded {
+                Some(fetcher) => os_fetch::Fetch::target_protection(fetcher.as_ref()),
+                None if protected => crate::session::protection::UI_PROTECTION,
+                None => os_fetch::guard::TargetProtection::Unprotected,
+            };
             let summary = app
                 .write_queue()
                 .submit_file(&session.key, move |file| {
-                    os_engine::lifecycle::add_urls_to_file(file, &args.urls, &cfg)
+                    os_engine::lifecycle::add_urls_to_file_for(file, &args.urls, &cfg, protection)
                         .map_err(engine_error)
                 })
                 .await?;
             if summary.added > 0 && session.state == os_model::CrawlState::Completed {
-                let fetch_cfg = os_fetch::FetchConfig::from_crawl_config(
-                    &session.config,
-                    &*app.config().secrets,
-                    app.config().clock.clone(),
-                )
-                .map_err(|e| {
-                    CmdError::new(ErrorCode::Engine, "err-fetch-config").with_detail(e.to_string())
-                })?;
-                let fetcher = os_fetch::HttpFetcher::new(fetch_cfg).map_err(|e| {
-                    CmdError::new(ErrorCode::Engine, "err-fetch").with_detail(e.to_string())
-                })?;
                 let deps = os_engine::EngineDeps {
                     clock: app.config().clock.clone(),
                     ids: app.config().ids.clone(),
@@ -106,10 +119,17 @@ fn perform<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture
                     super::ai_preview::switch(app),
                     &session.config,
                 );
-                let handle =
-                    os_engine::resume_crawl(Arc::new(fetcher), session.path.clone(), run, deps)
-                        .await
-                        .map_err(engine_error)?;
+                let handle = match guarded {
+                    // OUT-275 (Klärung 7): derselbe Schutz wie ein Crawl des MCP-Servers der App, ohne Positivliste.
+                    Some(fetcher) => {
+                        os_engine::resume_crawl(fetcher, session.path.clone(), run, deps).await
+                    }
+                    None => {
+                        let fetcher = plain_fetcher(app, &session.config)?;
+                        os_engine::resume_crawl(fetcher, session.path.clone(), run, deps).await
+                    }
+                }
+                .map_err(engine_error)?;
                 let progress = handle.watch();
                 session.engine = Some(Arc::new(EngineControl {
                     handle: Mutex::new(Some(handle)),
@@ -130,6 +150,22 @@ fn perform<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture
             skipped: result.duplicates + result.invalid + result.excluded,
         })
     })
+}
+
+/// Der bisherige Abruf für einen Crawl ohne Zielschutz.
+fn plain_fetcher(
+    app: &App,
+    config: &os_model::CrawlConfig,
+) -> Result<Arc<os_fetch::HttpFetcher>, CmdError> {
+    let fetch_cfg = os_fetch::FetchConfig::from_crawl_config(
+        config,
+        &*app.config().secrets,
+        app.config().clock.clone(),
+    )
+    .map_err(|e| CmdError::new(ErrorCode::Engine, "err-fetch-config").with_detail(e.to_string()))?;
+    os_fetch::HttpFetcher::new(fetch_cfg)
+        .map(Arc::new)
+        .map_err(|e| CmdError::new(ErrorCode::Engine, "err-fetch").with_detail(e.to_string()))
 }
 
 fn follow_completion(

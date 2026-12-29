@@ -14,3 +14,8 @@ fix = "An jedem img-Element width und height mit dem passenden Seitenverhältnis
 what = "Mindestens eine sichtbare Bildeinbindung lädt mehr Pixel als für ihre Anzeige nötig."
 why = "Eine passend skalierte Bilddatei kann die übertragene Datenmenge verringern. Die Einsparung ist eine Schätzung anhand des Flächenverhältnisses."
 fix = "Bilder in passenden Abmessungen ausliefern und für verschiedene Anzeigegrößen srcset und sizes verwenden."
+
+[issues.images-missing-title-attribute]
+what = "Mindestens eine Einbindung des Bildes hat kein title-Attribut oder ein leeres."
+why = "Das Attribut ist weder für Suchmaschinen noch für die Barrierefreiheit nötig; der Hinweis hilft Teams, deren Richtlinien es verlangen."
+fix = "Ergänze title nur, wenn eure Redaktionsrichtlinie es vorsieht. Wichtiger ist ein passender Alternativtext."

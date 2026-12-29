@@ -1,0 +1,16 @@
+column,type
+alt_text,TEXT
+anchor,TEXT
+follow,INTEGER
+link_origin,TEXT
+link_path,TEXT
+link_position,TEXT
+path_type,TEXT
+rel,TEXT
+source_address,TEXT
+source_url_id,INTEGER
+target,TEXT
+target_address,TEXT
+target_status_code,INTEGER
+target_url_id,INTEGER
+type,TEXT

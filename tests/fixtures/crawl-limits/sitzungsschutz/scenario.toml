@@ -1,0 +1,29 @@
+# Szenario crawl-limits/sitzungsschutz (CRAWL-120, CRAWL-154): / verlinkt /seite, /abmelden und
+# /konto/abmelden. Mit aktiver Formular-Anmeldung und dem Sitzungsschutz-Muster `.*abmelden.*` werden die beiden
+# Abmelde-URLs nicht abgerufen.
+
+[[route]]
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Start</title></head><body><h1>Start</h1><a href=\"/seite\">/seite</a><a href=\"/abmelden\">/abmelden</a><a href=\"/konto/abmelden\">/konto/abmelden</a></body></html>"
+
+[[route]]
+path = "/seite"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Seite</title></head><body><h1>Seite</h1></body></html>"
+
+[[route]]
+path = "/abmelden"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Abmelden</title></head><body><h1>Abmelden</h1></body></html>"
+
+[[route]]
+path = "/konto/abmelden"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Konto abmelden</title></head><body><h1>Konto abmelden</h1></body></html>"
+
+[[route]]
+path = "/login"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Login</title></head><body><h1>Login</h1></body></html>"
+

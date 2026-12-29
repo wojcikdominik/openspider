@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Providers } from "../../../app/Providers";
 import { setLanguage } from "../../../i18n";
 import { createClient, setClient } from "../../../ipc/client";
@@ -33,7 +33,10 @@ beforeEach(async () => {
   useSidebarNavigation.setState({ scope: {}, target: null });
   await setLanguage("en");
 });
-afterEach(() => { cleanup(); setClient(null); });
+afterEach(() => { cleanup(); setClient(null); vi.useRealTimers(); });
+
+/** Holds `Date` (timers keep running): the shown age is exactly `ageMs`, however long a slow runner needs for the first render. */
+const holdClock = () => vi.useFakeTimers({ toFake: ["Date"] });
 
 const newVersion = (seq: number) => act(() => useSession.getState().applyTick({ ...tick, seq, countsVersion: seq, issuesVersion: seq, sidebarVersion: seq } as unknown as Tick));
 const issueButton = () => screen.getByRole("button", { name: new RegExp(`${first.tab}: ${first.filter}`) });
@@ -76,10 +79,12 @@ it("Issues tab keeps its list visible while a new data version is counted", asyn
 
 // spec: UI-018
 it("Overview names the age of a running crawl's shared count from 2 s on, keeps the line below that, and never shows it for exact answers", async () => {
+  holdClock();
   let ageMs: number | undefined = 12_000;
   core.handlers.set("sidebar.overview", () => ({ ...fixture.overview, ...(ageMs === undefined ? {} : { ageMs }) }));
   render(<Providers><SidebarFrame /></Providers>);
   expect(await screen.findByText("As of 12 s ago")).toBeVisible();
+  vi.useRealTimers();
   // Exact answer (no age): nothing shown.
   ageMs = undefined;
   newVersion(70);
@@ -97,6 +102,7 @@ it("Overview names the age of a running crawl's shared count from 2 s on, keeps 
 
 // spec: UI-018
 it("after a pause the throttled state keeps its age until the exact count of the paused state replaces it", async () => {
+  holdClock();
   let ageMs: number | undefined = 30_000;
   core.handlers.set("sidebar.overview", () => ({ ...fixture.overview, ...(ageMs === undefined ? {} : { ageMs }) }));
   render(<Providers><SidebarFrame /></Providers>);
@@ -113,6 +119,7 @@ it("after a pause the throttled state keeps its age until the exact count of the
 // spec: UI-018
 it("names the age in German", async () => {
   await setLanguage("de");
+  holdClock();
   core.handlers.set("sidebar.overview", () => ({ ...fixture.overview, ageMs: 12_400 }));
   render(<Providers><SidebarFrame /></Providers>);
   // Windows-Runner rendern den ersten Aufbau teils langsamer als die Standard-Wartezeit von 1 s.
@@ -122,6 +129,7 @@ it("names the age in German", async () => {
 // spec: UI-018
 it("names a fresh state in German", async () => {
   await setLanguage("de");
+  holdClock();
   core.handlers.set("sidebar.overview", () => ({ ...fixture.overview, ageMs: 0 }));
   render(<Providers><SidebarFrame /></Providers>);
   expect(await screen.findByText("Stand aktuell", {}, { timeout: 5_000 })).toBeVisible();

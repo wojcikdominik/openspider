@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use os_model::Timestamp;
-use os_sched::history::{HistoryStore, RunRecord, RunResult};
+use os_sched::history::{EvnxtRunState, HistoryStore, RunRecord, RunResult};
 use os_sched::planner::{self, OsPlanner, PlannerSpec, SystemRunner};
 use os_sched::tasks::bundle;
 use os_sched::tasks::model as m;
@@ -24,9 +24,9 @@ use serde_json::Value;
 use crate::dto::{
     ApiKind, CmdError, ErrorCode, ExportFormatDto, ExportMultiArgs, ExportSel, FileResult, IdArgs,
     OpHandle, PathArgs, PlannerBackend, PlannerFile, PlannerPreview, ScheduleDef, TaskArgs,
-    TaskCrawl, TaskDef, TaskExecution, TaskExport, TaskExportKind, TaskInfo, TaskNotify,
-    TaskOverlap, TaskRegisterArgs, TaskRunRow, TaskRunState, TaskSource, TasksExportArgs,
-    TasksHistoryArgs, ValidationIssue,
+    TaskCrawl, TaskDef, TaskEvnxt, TaskEvnxtConsent, TaskEvnxtRun, TaskEvnxtState, TaskExecution,
+    TaskExport, TaskExportKind, TaskInfo, TaskNotify, TaskOverlap, TaskRegisterArgs, TaskRunRow,
+    TaskRunState, TaskSource, TasksExportArgs, TasksHistoryArgs, ValidationIssue,
 };
 use crate::registry::{CmdResult, CommandMeta, Handler, Registry};
 use crate::runtime::error::{parse_args, to_json};
@@ -334,6 +334,20 @@ fn export_kind_from(name: &str) -> Option<TaskExportKind> {
     }
 }
 
+/// Start-URL einer Aufgabe ohne Zugangsdaten, sonst wie eingegeben.
+fn without_credentials(url: &str) -> String {
+    os_url::start_text_without_credentials(url).unwrap_or_else(|| url.to_owned())
+}
+
+/// Quellen einer Listen-Aufgabe (eine je Zeile): Adressen ohne Zugangsdaten, Dateipfade unverändert.
+fn list_without_credentials(path: &str) -> String {
+    let clean = |line: &str| match line.contains("://") {
+        true => without_credentials(line),
+        false => line.to_owned(),
+    };
+    path.split('\n').map(clean).collect::<Vec<_>>().join("\n")
+}
+
 /// Aufgabe → Dialogmodell.
 fn to_def(task: &Task) -> TaskDef {
     TaskDef {
@@ -344,8 +358,13 @@ fn to_def(task: &Task) -> TaskDef {
         schedule: schedule_to_dto(&task.schedule),
         crawl: TaskCrawl {
             source: match &task.crawl.source {
-                m::Source::Spider { url } => TaskSource::Spider { url: url.clone() },
-                m::Source::List { path } => TaskSource::List { path: path.clone() },
+                // Eine Aufgabe von früher kann Zugangsdaten enthalten (CRAWL-001); sie erscheinen nicht im Dialog.
+                m::Source::Spider { url } => TaskSource::Spider {
+                    url: without_credentials(url),
+                },
+                m::Source::List { path } => TaskSource::List {
+                    path: list_without_credentials(path),
+                },
             },
             profile: task.crawl.config.clone(),
             auth_profile: task.crawl.auth_profile.clone(),
@@ -365,6 +384,7 @@ fn to_def(task: &Task) -> TaskDef {
             timeout_min: task.execution.timeout_min,
             run_if_missed: task.execution.run_if_missed,
             auto_compare: task.execution.auto_compare,
+            max_pause_h: task.execution.max_pause_h,
         },
         apis: task.apis.iter().filter_map(|a| api_from_name(a)).collect(),
         exports: task
@@ -409,7 +429,27 @@ fn to_def(task: &Task) -> TaskDef {
                 target: c.target.clone(),
                 metrics: c.metrics.clone(),
             }),
+        evnxt: task.output.evnxt.as_ref().map(|e| TaskEvnxt {
+            website: e.website.clone(),
+            accept_publish_warning: e.accept_publish_warning,
+            consent: e.consent.as_ref().map(|c| TaskEvnxtConsent {
+                account_id: c.account_id.clone(),
+                content_version: c.content_version,
+            }),
+        }),
     }
+}
+
+/// Senden an evnxt laut Dialog. Die Einwilligung der Aufgabe selbst (Rechner ohne App) zeigt der Dialog nur an: Es bleibt die der
+/// gespeicherten Aufgabe, damit keine Anfrage eine erteilen kann.
+fn evnxt_from_dto(dto: Option<&TaskEvnxt>, existing: Option<&Task>) -> Option<m::EvnxtSend> {
+    dto.map(|e| m::EvnxtSend {
+        website: e.website.trim().to_string(),
+        accept_publish_warning: e.accept_publish_warning,
+        consent: existing
+            .and_then(|t| t.output.evnxt.as_ref())
+            .and_then(|e| e.consent.clone()),
+    })
 }
 
 /// Dialogmodell → Aufgabe. Felder, die das Dialogmodell nicht führt, kommen aus `existing`.
@@ -470,8 +510,12 @@ fn from_def(def: &TaskDef, existing: Option<&Task>) -> Result<Task, CmdError> {
         schedule: schedule_from_dto(&def.schedule, existing.map(|t| &t.schedule)),
         crawl: m::CrawlSpec {
             source: match &def.crawl.source {
-                TaskSource::Spider { url } => m::Source::Spider { url: url.clone() },
-                TaskSource::List { path } => m::Source::List { path: path.clone() },
+                TaskSource::Spider { url } => m::Source::Spider {
+                    url: without_credentials(url),
+                },
+                TaskSource::List { path } => m::Source::List {
+                    path: list_without_credentials(path),
+                },
             },
             config: def.crawl.profile.clone().filter(|p| !p.trim().is_empty()),
             auth_profile: def
@@ -492,9 +536,13 @@ fn from_def(def: &TaskDef, existing: Option<&Task>) -> Result<Task, CmdError> {
             wake: old_exec.wake,
             timeout_min: def.execution.timeout_min,
             auto_compare: def.execution.auto_compare,
+            max_pause_h: def.execution.max_pause_h.or(old_exec.max_pause_h),
         },
         apis: def.apis.iter().map(|a| api_name(*a)).collect(),
-        output: existing.map(|t| t.output.clone()).unwrap_or_default(),
+        output: m::Output {
+            evnxt: evnxt_from_dto(def.evnxt.as_ref(), existing),
+            ..existing.map(|t| t.output.clone()).unwrap_or_default()
+        },
         exports,
         export_options,
         preset: def.export_preset.clone().filter(|p| !p.trim().is_empty()),
@@ -515,6 +563,7 @@ fn from_def(def: &TaskDef, existing: Option<&Task>) -> Result<Task, CmdError> {
 fn run_state(result: RunResult) -> TaskRunState {
     match result {
         RunResult::Running => TaskRunState::Running,
+        RunResult::Paused => TaskRunState::Paused,
         RunResult::Completed | RunResult::CompletedWithWarnings => TaskRunState::Succeeded,
         RunResult::Failed => TaskRunState::Failed,
         RunResult::Skipped => TaskRunState::Skipped,
@@ -549,6 +598,17 @@ fn to_row(record: &RunRecord, operation: Option<OpHandle>) -> TaskRunRow {
         urls_crawled: record.urls_crawled,
         output_folder: record.output_folder.clone(),
         log_path: record.log_path.clone(),
+        evnxt: record.evnxt.as_ref().map(|e| TaskEvnxtRun {
+            website: e.website.clone(),
+            state: match e.state {
+                EvnxtRunState::Sent => TaskEvnxtState::Sent,
+                EvnxtRunState::AlreadySent => TaskEvnxtState::AlreadySent,
+                EvnxtRunState::Failed => TaskEvnxtState::Failed,
+                EvnxtRunState::Cancelled => TaskEvnxtState::Cancelled,
+            },
+            error: e.error.clone(),
+            message: e.message.clone(),
+        }),
     }
 }
 
@@ -776,7 +836,7 @@ fn info_of(app: &App, task: &Task, now: Timestamp) -> TaskInfo {
     let state = app.ext::<TasksState>();
     let zone = state.zone();
     let last = history(app).last(&task.id).map(|record| {
-        let operation = if record.result == RunResult::Running {
+        let operation = if record.result.is_open() {
             Some(watch_run(app, &record.task_id, &record.run_id, None))
         } else {
             None
@@ -869,7 +929,7 @@ async fn follow_run(
     let mut last_reconcile = tokio::time::Instant::now();
     loop {
         if let Some(record) = history.get(task_id, run_id) {
-            if record.result != RunResult::Running {
+            if !record.result.is_open() {
                 reap(child.as_mut()).await;
                 if cancel_sent.is_some() && record.result == RunResult::Aborted {
                     return Err(CmdError::new(ErrorCode::Cancelled, "err-cancelled"));
@@ -889,7 +949,7 @@ async fn follow_run(
                     let mut record = history
                         .get(task_id, run_id)
                         .unwrap_or_else(|| RunRecord::start(run_id, task_id, task_id, clock.now()));
-                    if record.result == RunResult::Running {
+                    if record.result.is_open() {
                         record.message = Some("unexpected termination".into());
                         record.finish(RunResult::Failed, None, clock.now());
                     }
@@ -912,7 +972,7 @@ async fn follow_run(
                     let _ = c.kill();
                 }
                 if let Some(mut record) = history.get(task_id, run_id) {
-                    if record.result == RunResult::Running {
+                    if record.result.is_open() {
                         record.message = Some("aborted".into());
                         record.finish(RunResult::Aborted, Some(130), clock.now());
                         let _ = history.write(&record);
@@ -923,6 +983,29 @@ async fn follow_run(
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
+}
+
+/// OUT-286: Gehörte der fortgesetzte Crawl zu einem geplanten Lauf, der schon zu Ende ist, entstehen dessen Exporte und
+/// Benachrichtigungen nicht mehr; darauf weist die App beim Fortsetzen hin.
+pub(crate) fn note_resumed(app: &App, key: crate::pool::CrawlKey) {
+    let app = app.clone();
+    app.handle().spawn_blocking(move || {
+        let runs = history(&app).list(None, 0, usize::MAX);
+        if let Some(run) = runs
+            .into_iter()
+            .find(|r| r.crawl_id.as_deref() == Some(key.0.as_str()))
+            .filter(|r| {
+                // Ein noch offener Eintrag gehört zu einem abgestürzten Prozess: Sonst hätte der Crawl einen Besitzer.
+                r.result.is_open() || matches!(r.result, RunResult::Aborted | RunResult::Failed)
+            })
+        {
+            app.push_notice(crate::dto::Notice {
+                level: crate::dto::NoticeLevel::Info,
+                code: "crawl-resumed-without-task".into(),
+                args: BTreeMap::from([("task".to_string(), Value::String(run.task_name))]),
+            });
+        }
+    });
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1006,6 +1089,13 @@ fn save<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult>
         })
         .await
         .map_err(io_error)??;
+        let removed = match &def.crawl.source {
+            TaskSource::Spider { url } => without_credentials(url) != *url,
+            TaskSource::List { path } => list_without_credentials(path) != *path,
+        };
+        if removed {
+            app.push_notice(crate::session::control::start_credentials_notice());
+        }
         // Eine bereits eingetragene Aufgabe zeigt nach dem Bearbeiten den neuen Zeitplan (OUT-160); neue
         // Aufgaben trägt der Aufrufer mit `tasks.register` ein.
         if registered_before {
@@ -1074,7 +1164,9 @@ fn history_cmd<'a>(app: &'a App, _ctx: CallCtx, args: Value) -> BoxFuture<'a, Cm
             )
             .iter()
             .map(|r| {
-                let operation = (r.result == RunResult::Running)
+                let operation = r
+                    .result
+                    .is_open()
                     .then(|| watch_run(&app2, &r.task_id, &r.run_id, None));
                 to_row(r, operation)
             })
@@ -1138,7 +1230,7 @@ fn config_files(app: &App, tasks: &[Task]) -> Vec<(String, PathBuf)> {
             continue;
         };
         let path = Path::new(reference);
-        if path.extension().is_some_and(|e| e == "osconfig") || path.components().count() > 1 {
+        if os_model::config::is_profile_file_name(path) || path.components().count() > 1 {
             continue;
         }
         let file = settings_dir(app)
@@ -1448,5 +1540,92 @@ mod tests {
                 .unwrap();
             assert!(Arc::ptr_eq(&resolved, &injected));
         }
+    }
+}
+
+#[cfg(test)]
+mod evnxt_tests {
+    use super::*;
+
+    // spec: CLOUD-015
+    #[test]
+    fn the_dialog_switches_sending_on_and_off_and_keeps_the_consent_of_the_task() {
+        let def: TaskDef = serde_json::from_str(include_str!(
+            "../../../../apps/desktop/src/ipc/__fixtures__/TaskDef.json"
+        ))
+        .unwrap();
+        let mut task = from_def(&def, None).unwrap();
+        assert_eq!(task.output.evnxt, None);
+        task.output.evnxt = Some(m::EvnxtSend {
+            website: "35".into(),
+            accept_publish_warning: false,
+            consent: Some(m::EvnxtConsent {
+                account_id: "17".into(),
+                content_version: 1,
+            }),
+        });
+        let mut def = to_def(&task);
+        let evnxt = def.evnxt.as_mut().unwrap();
+        assert_eq!(evnxt.website, "35");
+        evnxt.accept_publish_warning = true;
+        let saved = from_def(&def, Some(&task)).unwrap().output.evnxt.unwrap();
+        assert!(saved.accept_publish_warning);
+        assert_eq!(saved.consent.unwrap().account_id, "17");
+        def.evnxt = None;
+        assert_eq!(from_def(&def, Some(&task)).unwrap().output.evnxt, None);
+    }
+
+    // spec: CLOUD-015
+    // spec: CLOUD-017
+    #[test]
+    fn the_own_consent_of_a_task_is_shown_but_no_request_can_grant_or_change_it() {
+        let mut def: TaskDef = serde_json::from_str(include_str!(
+            "../../../../apps/desktop/src/ipc/__fixtures__/TaskDef.json"
+        ))
+        .unwrap();
+        def.evnxt = Some(TaskEvnxt {
+            website: "35".into(),
+            accept_publish_warning: false,
+            consent: Some(TaskEvnxtConsent {
+                account_id: "17".into(),
+                content_version: 1,
+            }),
+        });
+        let mut task = from_def(&def, None).unwrap();
+        assert_eq!(task.output.evnxt.as_ref().unwrap().consent, None);
+        let stored = m::EvnxtConsent {
+            account_id: "18".into(),
+            content_version: 1,
+        };
+        task.output.evnxt.as_mut().unwrap().consent = Some(stored.clone());
+        let saved = from_def(&def, Some(&task)).unwrap().output.evnxt.unwrap();
+        assert_eq!(saved.consent, Some(stored));
+        let shown = serde_json::to_value(to_def(&task).evnxt).unwrap();
+        assert_eq!(
+            shown["consent"],
+            serde_json::json!({"accountId": "18", "contentVersion": 1})
+        );
+    }
+
+    // spec: CLOUD-015
+    #[test]
+    fn a_run_row_shows_the_result_of_the_send() {
+        let now = os_model::Timestamp::UNIX_EPOCH;
+        let mut record = RunRecord::start("r", "t", "Aufgabe", now);
+        assert_eq!(to_row(&record, None).evnxt, None);
+        record.evnxt = Some(os_sched::history::EvnxtRun {
+            website: "35".into(),
+            state: EvnxtRunState::Failed,
+            upload_id: None,
+            report_url: None,
+            error: Some("quota_exhausted".into()),
+            message: Some("Kontingent verbraucht".into()),
+        });
+        let row = serde_json::to_value(to_row(&record, None).evnxt).unwrap();
+        assert_eq!(
+            row,
+            serde_json::json!({"website": "35", "state": "failed", "error": "quota_exhausted",
+                               "message": "Kontingent verbraucht"})
+        );
     }
 }

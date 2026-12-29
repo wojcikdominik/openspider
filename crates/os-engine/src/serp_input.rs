@@ -11,6 +11,11 @@ pub struct SerpRow {
     pub description: String,
 }
 
+/// Pixel width of a text (UI-038), for callers without `os-parse`.
+pub fn pixel_width(text: &str, size_px: f64) -> u32 {
+    os_parse::pixel::width_px(text, size_px, false)
+}
+
 /// Reads delimited TXT/CSV or an XLS/XLSX workbook (first sheet).
 pub fn read(path: &Path) -> Result<Vec<SerpRow>, EngineError> {
     let ext = path

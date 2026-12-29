@@ -8,8 +8,8 @@ import type { AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
 import { expect, test as alphaTest, type Alpha } from "../alpha/fixture";
 
-// 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
-const AI_TABS = ["AI Decisions", "AI Suggestions", "AI Search"];
+// 05 UI-004: vier KI-Tabs; „AI“ ist mit INTEG-174 gebaut (in 1.1 drei, K4-106).
+const AI_TABS = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
 
 interface Guard {
   base: string;

@@ -3,6 +3,7 @@
 .os-config-dialog { height:100%; gap:var(--os-size-8); }
 .os-config-head { display:flex; align-items:flex-end; justify-content:space-between; gap:var(--os-size-12); }
 .os-config-profile { min-width:var(--os-size-220); }
+.os-config-head-end { display:flex; align-items:flex-end; gap:var(--os-size-8); }
 .os-config-body { flex:1; min-height:0; display:grid; grid-template-columns:var(--os-size-240) minmax(0, 1fr); grid-template-rows:minmax(0, 1fr); gap:var(--os-size-12); }
 
 .os-config-nav { display:flex; flex-direction:column; gap:var(--os-size-8); min-height:0; overflow:auto; border-right:var(--os-line) solid var(--os-border); padding-right:var(--os-size-8); }

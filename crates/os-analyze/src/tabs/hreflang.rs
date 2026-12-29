@@ -101,6 +101,60 @@ const MISSING: &str =
     "u.is_internal = 1 AND u.content_class = 'HTML' AND u.status_code BETWEEN 200 AND 299 \
     AND NOT EXISTS (SELECT 1 FROM hreflang h WHERE h.url_id = u.id)";
 
+/// Mindestens eine Selbstreferenz und kein Alternate (TECH-090); alle Quellen zusammen. Eine Annotation ohne auflösbare
+/// URL benennt keine andere Seite und zählt nicht als Alternate.
+const SELF_REFERENCE_ONLY: &str =
+    "EXISTS (SELECT 1 FROM hreflang h WHERE h.url_id = u.id AND h.target_id = u.id) \
+    AND NOT EXISTS (SELECT 1 FROM hreflang h WHERE h.url_id = u.id AND h.target_id IS NOT u.id \
+        AND (h.target_id IS NOT NULL OR h.url IS NOT NULL))";
+
+/// Der Selbstcode (Begriffe vor TECH-070): der erste Code mit der URL der Seite, in der Reihenfolge HTML, HTTP, Sitemap.
+/// `x-default` ist kein Sprachcode und gilt nur, wenn es keinen anderen gibt.
+macro_rules! self_code {
+    ($select:literal) => {
+        concat!(
+            "(SELECT ",
+            $select,
+            " FROM hreflang h WHERE h.url_id = u.id AND h.target_id = u.id \
+             ORDER BY h.code_norm = 'x-default', CASE h.source WHEN 'html' THEN 0 WHEN 'http' THEN 1 ELSE 2 END, \
+             h.sitemap_id, h.position LIMIT 1)"
+        )
+    };
+}
+
+/// Primärer Sprach-Subtag: alles vor dem ersten `-` oder `_`, kleingeschrieben.
+macro_rules! primary_subtag {
+    ($text:literal) => {
+        concat!(
+            "lower(substr(",
+            $text,
+            ", 1, instr(replace(",
+            $text,
+            ", '_', '-') || '-', '-') - 1))"
+        )
+    };
+}
+
+/// Sprachangabe des `<html>` als Rohwert (TECH-091).
+const HTML_LANG: &str =
+    "(SELECT e.v_text FROM url_ext e WHERE e.url_id = u.id AND e.key = 'hreflang.html_lang')";
+
+/// Selbstcode und `<html lang>` nennen verschiedene Sprachen (TECH-091). `x-default` und ungültige Codes ergeben NULL
+/// und werden damit nicht bewertet.
+const LANG_DIFFERS: &str = concat!(
+    "EXISTS (SELECT 1 FROM (SELECT trim(e.v_text, char(9, 10, 12, 13, 32)) AS lang FROM url_ext e \
+     WHERE e.url_id = u.id AND e.key = 'hreflang.html_lang') l WHERE l.lang <> '' AND ",
+    primary_subtag!("l.lang"),
+    " <> ",
+    self_code!(
+        "CASE WHEN h.code_norm <> 'x-default' AND h.code_valid = 1 AND NOT (:allow_script = 0 AND \
+         (h.code_norm GLOB '[a-z][a-z]-[a-z][a-z][a-z][a-z]' \
+          OR h.code_norm GLOB '[a-z][a-z]-[a-z][a-z][a-z][a-z]-*')) \
+         THEN substr(h.code_norm, 1, instr(replace(h.code_norm, '_', '-') || '-', '-') - 1) END"
+    ),
+    ")"
+);
+
 /// Liste der Codes einer Quelle (`?1` = URL-Kennung), in Quelltext- bzw. Header-Reihenfolge (TECH-004).
 macro_rules! codes_sql {
     ($source:literal) => {
@@ -228,6 +282,8 @@ pub fn tab() -> TabDef {
             paired("Sitemap hreflang", paired_parts!("sitemap")),
             ColumnDef::new("Indexability", "u.indexability", ColumnKind::Text, true),
             ColumnDef::new("Indexability Status", "u.indexability_status", ColumnKind::Text, true),
+            ColumnDef::new("HTML Lang", HTML_LANG, ColumnKind::Text, true),
+            ColumnDef::new("Hreflang Self Code", self_code!("h.code_raw"), ColumnKind::Text, true),
         ],
         filters: vec![
             filter("All", "1"),
@@ -245,6 +301,11 @@ pub fn tab() -> TabDef {
             filter("Not Using Canonical", "EXISTS (SELECT 1 FROM hreflang h WHERE h.url_id = u.id) AND u.canonical_count > 0 AND u.canonical_self = 0 AND NOT EXISTS (SELECT 1 FROM hreflang h WHERE h.url_id = u.id AND h.url = u.canonical_url)"),
             filter("Missing X-Default", "EXISTS (SELECT 1 FROM hreflang h WHERE h.url_id = u.id) AND NOT EXISTS (SELECT 1 FROM hreflang h WHERE h.url_id = u.id AND h.code_norm = 'x-default')"),
             outside_filter(),
+            filter("Self Reference Only", SELF_REFERENCE_ONLY),
+            FilterDef {
+                requires: vec![Requirement::Captured(super::links::HTML_FACTS_CAPTURED)],
+                ..filter("Hreflang Language Differs From HTML Lang", LANG_DIFFERS)
+            },
         ],
         default_sort: vec![SortKey {
             column: "Address".to_string(),

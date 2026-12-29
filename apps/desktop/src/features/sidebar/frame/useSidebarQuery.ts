@@ -1,8 +1,11 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { sidebar } from "../../../ipc/sidebar";
 import { analysis } from "../../../ipc/analysis";
 import type { IssuesArgs } from "../../../ipc/gen/IssuesArgs";
+import type { OverviewDto } from "../../../ipc/gen/OverviewDto";
+import type { SegmentFilter } from "../../../ipc/gen/SegmentFilter";
+import { hasCount } from "../analysis/FilterStatus";
 import { registerEndBarrier, useSession, type SessionState } from "../../../state/session";
 import { useSidebarNavigation } from "./state";
 
@@ -137,6 +140,26 @@ export function useOverview() {
   useBundledRefetch(crawl, revision, query.refetch, JSON.stringify(scope), started);
   useEndBarrier(crawl, query.refetch, started, overviewRevision, rendered);
   return query;
+}
+
+/**
+ * UI-006 (Nachtrag 11.12.2026, ruhige Filterleiste): the count of one filter in the shared count of the sidebar (UI-061),
+ * read from the answer the sidebar or the dashboard already holds – no request of its own, no refresh loop, no end
+ * barrier. `undefined` without a value: no consumer holds an answer, the filter has no count yet („–“), or the answer
+ * belongs to another crawl or another range than the table's (segment `segment`, no comparison).
+ */
+export function useSharedFilterCount(tab: string, filter: string, segment: SegmentFilter | null): number | undefined {
+  const client = useContext(QueryClientContext);
+  const scope = useSidebarNavigation(s => s.scope);
+  const crawl = useSession(s => s.crawl?.crawlId);
+  const subscribe = useCallback((changed: () => void) => client ? client.getQueryCache().subscribe(changed) : () => undefined, [client]);
+  const sameRange = !scope.compare && JSON.stringify(scope.segment ?? null) === JSON.stringify(segment ?? null);
+  return useSyncExternalStore(subscribe, () => {
+    if (!client || !crawl || !sameRange) return undefined;
+    const data = client.getQueryData<OverviewDto>(["sidebar", "overview", crawl, scope]);
+    const row = data?.tabs.find(t => t.tab === tab)?.filters.find(f => f.id === filter);
+    return row && hasCount(row.state) && row.count != null ? row.count : undefined;
+  });
 }
 
 /**

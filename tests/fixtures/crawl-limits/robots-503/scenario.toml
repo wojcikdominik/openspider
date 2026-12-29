@@ -1,0 +1,26 @@
+# Szenario crawl-limits/robots-503 (CRAWL-100, CRAWL-154): / auf site.test verlinkt http://kaputt.site.test/a und
+# /b; die robots.txt von kaputt.site.test antwortet mit 503. Mit „Alle Subdomains“ sind beide URLs intern und wegen der
+# nicht erreichbaren robots.txt gesperrt.
+
+[[route]]
+path = "/robots.txt"
+host = "kaputt.site.test"
+status = 503
+content_type = "text/plain"
+body = "Service Unavailable"
+
+[[route]]
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Start</title></head><body><h1>Start</h1><a href=\"http://kaputt.site.test/a\">http://kaputt.site.test/a</a><a href=\"http://kaputt.site.test/b\">http://kaputt.site.test/b</a></body></html>"
+
+[[route]]
+path = "/a"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>A</title></head><body><h1>A</h1></body></html>"
+
+[[route]]
+path = "/b"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>B</title></head><body><h1>B</h1></body></html>"
+

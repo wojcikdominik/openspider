@@ -1,0 +1,75 @@
+# S1b (OUT-275): Zielschutz für CLI-Crawls. Alle Hostnamen unter `.test` lenkt der Test per `--resolve *.test=127.0.0.1`
+# (ohne Port) auf diesen Server auf Loopback. `eigen.test` steht im Test auf der Positivliste, `fremd.test` nicht;
+# `127.0.0.1` ist ein literales privates Ziel. Für jeden Abrufzweck der Engine verweist die Startseite auf ein privates
+# Ziel: Link (Prüfung externer Ziele), Weiterleitungsziel, Ressourcen (Bild, Stylesheet, Skript), anderer Port desselben
+# Hosts, Sitemap aus der robots.txt. Der Server zählt Requests je Host; abgelehnte Ziele bekommen 0 Requests.
+
+[[route]]
+host = "eigen.test"
+path = "/robots.txt"
+content_type = "text/plain"
+body = "User-agent: *\nAllow: /\nSitemap: http://fremd.test:{{PORT}}/sitemap-fremd.xml\n"
+
+[[route]]
+host = "eigen.test"
+path = "/"
+body = '''<!doctype html><html><head><title>Eigen</title>
+<link rel="stylesheet" href="http://127.0.0.1:{{PORT}}/stil.css">
+<script src="http://fremd.test:{{PORT}}/skript.js"></script>
+</head><body><h1>Eigen</h1>
+<a href="/seite">Seite</a>
+<a href="/weiter">Weiter</a>
+<a href="http://127.0.0.1:{{PORT}}/intern">Intern</a>
+<a href="http://fremd.test:{{PORT}}/extern">Fremd</a>
+<a href="http://eigen.test:{{PORT2}}/anderer-port">Anderer Port</a>
+<img src="http://fremd.test:{{PORT}}/bild.png" alt="Bild">
+</body></html>'''
+
+[[route]]
+host = "eigen.test"
+path = "/seite"
+body = '<!doctype html><html><head><title>Seite</title></head><body><h1>Seite</h1></body></html>'
+
+[[route]]
+host = "eigen.test"
+path = "/weiter"
+status = 302
+# `location` kennt keine Platzhalter: Standardport 80; der Test prüft den Status „Blocked (private target)“.
+location = "http://fremd.test/ziel"
+
+[[route]]
+host = "eigen.test"
+path = "/sitemap.xml"
+content_type = "application/xml"
+body = '''<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>http://eigen.test:{{PORT}}/seite</loc></url>
+<url><loc>http://fremd.test:{{PORT}}/aus-sitemap</loc></url>
+<url><loc>http://127.0.0.1:{{PORT}}/aus-sitemap</loc></url>
+</urlset>
+'''
+
+# IDN-Host der Positivliste (Unicode `bücher.test`, Punycode `xn--bcher-kva.test`).
+[[route]]
+host = "xn--bcher-kva.test"
+path = "/idn"
+body = '<!doctype html><html><head><title>IDN</title></head><body><h1>IDN</h1></body></html>'
+
+# Jeder andere Host und Pfad (fremd.test, 127.0.0.1, sub.eigen.test …): eine Seite, damit ein fälschlich durchgelassener
+# Abruf sichtbar Erfolg hätte; der Test erwartet für diese Hosts 0 Requests.
+[[route]]
+path = "/"
+body = '<!doctype html><html><head><title>Intern</title></head><body><h1>Intern</h1><a href="/intern">Intern</a></body></html>'
+
+[[route]]
+path = "/intern"
+body = '<!doctype html><html><head><title>Intern</title></head><body><h1>Intern</h1></body></html>'
+
+[[route]]
+path = "/liste.xml"
+content_type = "application/xml"
+body = '''<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>http://eigen.test:{{PORT}}/seite</loc></url>
+</urlset>
+'''

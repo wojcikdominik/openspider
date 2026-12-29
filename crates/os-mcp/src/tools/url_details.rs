@@ -540,6 +540,11 @@ fn crawl_status(crawl: &OpenCrawl, facts: &UrlFacts) -> CrawlStatus {
         Some("redirect_limit") => "redirect_limit",
         Some("external_not_checked") => "external_not_checked",
         Some("list_mode_depth") => "list_mode_depth",
+        Some("pattern_cap") => "pattern_cap",
+        Some("trap_guard") => "trap_guard",
+        Some("external_budget") => "external_budget",
+        Some("resource_limit") => "resource_limit",
+        Some("position_rule") => "position_rule",
         _ => {
             // Kein ausdrücklicher Grund: Die URL wartete noch in der Warteschlange.
             if crawl.meta.end_reason == Some(EndReason::LimitReached) {
@@ -578,6 +583,11 @@ pub fn reason_text(reason: &str) -> &'static str {
         "redirect_limit" => "Das Weiterleitungslimit des Crawls verhinderte den Abruf.",
         "external_not_checked" => "Externe URL; externe Links werden in dieser Konfiguration nicht geprüft.",
         "list_mode_depth" => "Listenmodus: Nur die URLs der Liste werden abgerufen, nicht deren Verweise.",
+        "pattern_cap" => "Der Musterdeckel (Höchstzahl URLs je URL-Muster) war für das Muster dieser URL erreicht; sie wurde nicht aufgenommen.",
+        "trap_guard" => "Der Fallenwächter hat das Muster dieser URL als mögliche Crawler-Falle gebremst; sie wurde nicht aufgenommen.",
+        "external_budget" => "Das Budget für externe Prüfungen (je Crawl oder je Host) war erschöpft; die externe URL wurde nicht geprüft.",
+        "resource_limit" => "Die Höchstzahl abgerufener Ressourcen dieses Typs (Bilder, CSS, JavaScript oder Medien) war erreicht; die Ressource wurde nicht abgerufen.",
+        "position_rule" => "Nur über Links erreichbar, die eine Positionsregel der Konfiguration nicht verfolgt (link_positions.exclude).",
         "queued" => "Noch nicht abgerufen: Die URL wartet in der Warteschlange, der Crawl ist nicht zu Ende gelaufen.",
         "robots_txt" => "Durch die robots.txt gesperrt und deshalb nicht abgerufen.",
         _ => "Die URL wurde nicht abgerufen; der Crawl nennt keinen Grund.",
@@ -848,19 +858,21 @@ fn priority_rank(p: IssuePriority) -> u8 {
 fn url_issues(crawl: &OpenCrawl, tab_defs: &[TabDef], id: UrlId) -> Result<UrlIssues, ToolError> {
     let cfg_json = serde_json::to_value(&crawl.cfg).unwrap_or(Json::Null);
     let snapshot = AnalysisSnapshot::load(&crawl.file).map_err(internal)?;
-    let mut found: Vec<(&'static CatalogEntry, &TabDef, String)> = Vec::new();
+    let catalog = issues::Issues::new(&crawl.cfg);
+    let mut found: Vec<(&CatalogEntry, &TabDef, String)> = Vec::new();
     let mut not_evaluated = 0;
     for tab in tab_defs {
         for filter in &tab.filters {
-            let Some(entry) = issues::entry_for(tab.id, filter.id) else {
+            let Some(entry) = catalog.entry_for(tab.id, filter.id) else {
                 continue;
             };
             if filter_state(filter, &crawl.cfg, &cfg_json, &snapshot) != FilterState::Ready {
                 not_evaluated += 1;
                 continue;
             }
-            let plan =
-                views::plan(&ViewQuery::new(tab.id, filter.id), &crawl.cfg).map_err(view_error)?;
+            // Die Tabs der Datei (05 UI-145: Form der KI-Grundmenge nach `links_target`).
+            let plan = views::plan_in(tab_defs, &ViewQuery::new(tab.id, filter.id), &crawl.cfg)
+                .map_err(view_error)?;
             let sql = format!(
                 "SELECT EXISTS(SELECT 1 FROM {} WHERE {} AND {} AND u.id = ?1)",
                 views::URLS_FROM,
@@ -1049,12 +1061,25 @@ mod tests {
             "redirect_limit",
             "external_not_checked",
             "list_mode_depth",
+            "pattern_cap",
+            "trap_guard",
+            "external_budget",
+            "resource_limit",
             "queued",
             "robots_txt",
         ];
         let texts: std::collections::BTreeSet<&str> =
             reasons.iter().map(|r| reason_text(r)).collect();
         assert_eq!(texts.len(), reasons.len());
+    }
+
+    // spec: INTEG-085, AGENT-012
+    #[test]
+    fn the_position_rule_has_its_own_reason_text() {
+        let text = reason_text(os_model::NotCrawledReason::PositionRule.as_str());
+        assert!(text.contains("link_positions.exclude"), "{text}");
+        assert_ne!(text, reason_text("nofollow"));
+        assert_ne!(text, reason_text("unbekannt"));
     }
 
     // spec: AGENT-012

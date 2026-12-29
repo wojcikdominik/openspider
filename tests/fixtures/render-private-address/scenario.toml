@@ -1,0 +1,113 @@
+# CRAWL-078, Nachtrag 14.12.2026: Seiten auf privaten Adressen (F2).
+# Alle Hosts (`site.test`, `other.test`) zeigen im Test auf Loopback; Ports {{PORT}} und {{PORT2}}.
+
+[[route]]
+path = "/page.html"
+requires_chromium = true
+
+[[route]]
+path = "/public.html"
+requires_chromium = true
+
+[[route]]
+path = "/ext-same.js"
+content_type = "application/javascript"
+body = '(window.loaded = window.loaded || []).push("ext-same"); document.documentElement.setAttribute("data-ext-same", "ran");'
+[[route]]
+path = "/ext-port.js"
+content_type = "application/javascript"
+body = '(window.loaded = window.loaded || []).push("ext-port"); document.documentElement.setAttribute("data-ext-port", "ran");'
+[[route]]
+path = "/ext-host.js"
+content_type = "application/javascript"
+body = '(window.loaded = window.loaded || []).push("ext-host"); document.documentElement.setAttribute("data-ext-host", "ran");'
+
+[[route]]
+path = "/style-same.css"
+content_type = "text/css"
+body = "p { color: rgb(1, 2, 3); }"
+[[route]]
+path = "/style-port.css"
+content_type = "text/css"
+body = "body { margin: 3px; }"
+[[route]]
+path = "/style-host.css"
+content_type = "text/css"
+body = "html { padding: 2px; }"
+
+[[route]]
+path = "/fetch-same"
+content_type = "text/plain"
+body = "ok"
+[[route]]
+path = "/fetch-port"
+content_type = "text/plain"
+body = "ok"
+[route.headers]
+Access-Control-Allow-Origin = "*"
+[[route]]
+path = "/fetch-host"
+content_type = "text/plain"
+body = "ok"
+[route.headers]
+Access-Control-Allow-Origin = "*"
+
+[[route]]
+path = "/public-target"
+png_size = 200
+[route.headers]
+Access-Control-Allow-Origin = "*"
+
+[[route]]
+path = "/probe-public"
+png_size = 200
+[route.headers]
+Access-Control-Allow-Origin = "*"
+[[route]]
+path = "/probe-intra"
+content_type = "text/plain"
+body = "ok"
+[route.headers]
+Access-Control-Allow-Origin = "*"
+
+# Nacharbeit F2: Seiten, deren Hauptdokument der Browser nicht so bekommt wie die Engine.
+# Die Engine (erster Abruf) erhält 200; der Browser (zweiter Abruf) erhält einen anderen Status.
+# `tls.html` wird über HTTPS gerendert; dem Zertifikat der Test-CA vertraut nur der Abruf.
+[[route]]
+path = "/tls.html"
+requires_chromium = true
+
+[[route]]
+path = "/status-503.html"
+sequence = [200, 503]
+content_type = "text/html"
+body = '<!doctype html><html><head><link rel="icon" href="data:,"><title>raw</title></head><body><p id="probe">status-page</p><script>document.title = "rendered";</script></body></html>'
+requires_chromium = true
+
+[[route]]
+path = "/status-302.html"
+sequence = [200, 302]
+location = "/elsewhere.html"
+content_type = "text/html"
+body = '<!doctype html><html><head><link rel="icon" href="data:,"><title>raw</title></head><body><p id="probe">status-page</p><script>document.title = "rendered";</script></body></html>'
+requires_chromium = true
+
+[[route]]
+path = "/status-401.html"
+sequence = [200, 401]
+content_type = "text/html"
+body = '<!doctype html><html><head><link rel="icon" href="data:,"><title>raw</title></head><body><p id="probe">status-page</p><script>document.title = "rendered";</script></body></html>'
+requires_chromium = true
+[route.headers]
+WWW-Authenticate = 'Digest realm="f2", nonce="f2nonce", qop="auth"'
+
+[[route]]
+path = "/elsewhere.html"
+content_type = "text/html"
+body = '<!doctype html><html><head><link rel="icon" href="data:,"><title>elsewhere</title></head><body>elsewhere</body></html>'
+
+# Antwortet nie: Der Browser bekommt sein Hauptdokument nicht rechtzeitig.
+[[route]]
+path = "/hang.html"
+hang = true
+requires_chromium = true

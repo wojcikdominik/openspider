@@ -1,7 +1,7 @@
 //! Aufnahme abgerufener Sitemaps; Besitzer M2-E02.
 use crate::{
     decide,
-    frontier::{Cand, Classify, Core, Purpose, F_QUEUED, F_RULE_OK},
+    frontier::{Cand, Classify, Core, FoundVia, Purpose, F_QUEUED, F_RULE_OK},
     sitemaps::{self, FetchedSitemap, SitemapSeed},
     worker::{header_rows, plain_page, synth_link, Failure, Shared},
 };
@@ -37,7 +37,15 @@ pub(crate) async fn ingest_sitemaps<F: Fetch>(
     if fresh.is_empty() {
         return Ok(());
     }
-    let out = sitemaps::ingest_configured(&*sh.fetcher, fresh, 3, &known, &sh.cfg.rewrite).await;
+    let out = sitemaps::ingest_configured(
+        &*sh.fetcher,
+        fresh,
+        3,
+        &known,
+        &sh.cfg.rewrite,
+        &|url: &Url| crate::robots_glue::foreign(sh, url),
+    )
+    .await;
     let fetched = out.sitemaps;
     if fetched.is_empty() && out.warnings.is_empty() {
         return Ok(());
@@ -81,7 +89,7 @@ pub(crate) async fn ingest_sitemaps<F: Fetch>(
             if target.host_str() == source.host_str() {
                 continue;
             }
-            let check = sh.gate.check(&*sh.fetcher, &target).await;
+            let check = crate::robots_glue::check_robots(sh, &target).await;
             if let Some((fetch, write)) = check.robots_fetch {
                 crate::robots_glue::record_robots(sh, fetch, write).await?;
             }
@@ -187,6 +195,9 @@ fn build_authorized_batch(
                     });
                     let mut page = plain_page(id, &fs.fetch, cfg);
                     page.headers = header_rows(&fs.fetch, cfg);
+                    batch
+                        .ext
+                        .extend(crate::worker::content_length_fact(id, &fs.fetch, cfg));
                     batch.pages.push(page);
                     url_id = Some(id);
                 }
@@ -241,6 +252,12 @@ fn build_authorized_batch(
                     norm: &norm,
                     internal: true,
                     kind: entry_kind,
+                    via: if entry_kind == DiscoveryKind::ListInput {
+                        FoundVia::List
+                    } else {
+                        FoundVia::SitemapEntry
+                    },
+                    resource: None,
                     store: true,
                     crawl: true,
                     reason: None,
@@ -310,6 +327,7 @@ fn build_authorized_batch(
         batch.sitemaps.push(SitemapWrite {
             id: sid,
             url: fs.url.clone(),
+            final_url: Some(fs.fetch.url.to_string()),
             url_id,
             parent,
             kind,
@@ -372,6 +390,8 @@ fn sitemap_hreflang(
                 norm: &norm,
                 internal,
                 kind: DiscoveryKind::Sitemap,
+                via: FoundVia::SitemapHreflang,
+                resource: None,
                 // K-62: nur per hreflang bekannt = keine Tabellen-Sichtbarkeit
                 store: d.store && !decide::is_hreflang_store_only(LinkType::Hreflang, &d),
                 crawl: d.crawl,

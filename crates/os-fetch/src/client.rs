@@ -195,13 +195,17 @@ impl FetchConfig {
 /// HTTP-Abrufer.
 pub struct HttpFetcher {
     cfg: FetchConfig,
-    hsts: hsts::Policies,
+    /// HSTS-Zustand; festgelegte Clients (OUT-275) teilen ihn mit ihrem Abrufer.
+    hsts: Arc<hsts::Policies>,
+    /// Wie der Client verbindet: normal oder festgelegt auf geprüfte Adressen (OUT-275).
+    transport: Transport,
     connect_timeout: Duration,
     client: reqwest::Client,
     /// Verbindungen je Host (CRAWL-151); Spur 0 ist `client`.
     lanes: Arc<lanes::Lanes>,
     auth: AuthMatcher,
-    digest: crate::auth::digest::DigestAuth,
+    /// Digest-Zustand (Nonce, Zähler); festgelegte Clients teilen ihn mit ihrem Abrufer.
+    digest: Arc<crate::auth::digest::DigestAuth>,
     challenge_digest: AuthMatcher,
     challenge_ntlm: AuthMatcher,
     ntlm_clients: std::sync::Mutex<std::collections::HashMap<(url::Origin, String), Arc<NtlmPool>>>,
@@ -209,6 +213,8 @@ pub struct HttpFetcher {
     limiter: Option<RateLimiter>,
     /// Gemeinsamer Speicher für `CookieMode::Persistent`, wenn die Anfrage keinen mitbringt.
     global_jar: Arc<CookieJar>,
+    /// Kündigt `Content-Length` mehr als die Body-Grenze an, wird kein Body gelesen ([`Self::refusing_declared_oversize`]).
+    refuse_declared_oversize: bool,
 }
 
 // Deliberately has no Debug implementation: it owns authenticated connections.
@@ -266,7 +272,13 @@ impl HttpFetcher {
 
     /// Injects the authentication nonce source; deterministic tests use SeededIds.
     pub fn with_auth_ids(mut self, ids: Arc<dyn os_model::IdSource>) -> Self {
-        self.digest.set_ids(ids.clone(), self.cfg.clock.clone());
+        if let Some(digest) = Arc::get_mut(&mut self.digest) {
+            digest.set_ids(ids.clone(), self.cfg.clock.clone());
+        } else {
+            let mut digest = crate::auth::digest::DigestAuth::default();
+            digest.set_ids(ids.clone(), self.cfg.clock.clone());
+            self.digest = Arc::new(digest);
+        }
         self.auth_ids = ids;
         self
     }
@@ -296,10 +308,10 @@ impl HttpFetcher {
 
         validate_headers(&cfg.http)?;
         crate::net::certificates::roots(&cfg.network).map_err(FetchError::Config)?;
-        let client = build_client(&cfg, connect_timeout)?;
+        let client = build_client(&cfg, connect_timeout, &Transport::Direct)?;
         let factory: lanes::ClientFactory = {
             let cfg = cfg.clone();
-            Arc::new(move || build_client(&cfg, connect_timeout))
+            Arc::new(move || build_client(&cfg, connect_timeout, &Transport::Direct))
         };
         let lanes = Arc::new(lanes::Lanes::new(
             cfg.connections_per_host,
@@ -307,29 +319,55 @@ impl HttpFetcher {
             factory,
         ));
         Ok(HttpFetcher {
-            hsts: hsts::Policies::default(),
+            hsts: Arc::default(),
+            transport: Transport::Direct,
             cfg,
             connect_timeout,
             client,
             lanes,
             auth,
-            digest: crate::auth::digest::DigestAuth::default(),
+            digest: Arc::default(),
             challenge_digest: AuthMatcher::default(),
             challenge_ntlm: AuthMatcher::default(),
             ntlm_clients: std::sync::Mutex::default(),
             auth_ids: Arc::new(os_model::RandomIds),
             limiter,
             global_jar: Arc::new(CookieJar::new()),
+            refuse_declared_oversize: false,
         })
     }
 
-    /// Abrufer mit einem auf `addresses` festgelegten Client (AGENT-020), ohne eigenes Rate-Limit.
-    fn pinned(&self, host: &str, addresses: &[std::net::SocketAddr]) -> Result<Self, FetchError> {
-        let client = build_pinned(&self.cfg, self.connect_timeout, host, addresses)?;
+    /// Hilfsabrufe (AI-026): Meldet `Content-Length` mehr als die Body-Grenze der Anfrage, endet der Abruf ohne ein
+    /// gelesenes Byte des Körpers (`truncated`, leerer `body`). Der Crawl selbst liest weiter bis zur Grenze.
+    pub fn refusing_declared_oversize(mut self) -> Self {
+        self.refuse_declared_oversize = true;
+        self
+    }
+
+    /// Abrufer mit einem auf `addresses` festgelegten Client (AGENT-020, OUT-275), ohne eigenes Rate-Limit.
+    ///
+    /// Der festgelegte Abrufer verhält sich wie dieser (OUT-275 „Sonst ändert der Schutz nichts“): gleiche
+    /// Client-Optionen und Zertifikate, geteilter HSTS- und Digest-Zustand, dieselbe Challenge-Anmeldung und
+    /// dieselben persistenten Cookies. Anders sind nur Proxy (keiner) und Namensauflösung (nur `addresses`).
+    pub(crate) fn pinned_with(
+        &self,
+        host: &str,
+        addresses: &[std::net::SocketAddr],
+        on_connect: Option<ConnectHook>,
+    ) -> Result<Self, FetchError> {
+        if addresses.is_empty() {
+            return Err(FetchError::Config("empty resolved address set".into()));
+        }
+        let transport = Transport::Pinned(Arc::new(Pinning {
+            host: host.trim_end_matches('.').to_ascii_lowercase(),
+            addresses: addresses.to_vec(),
+            on_connect,
+        }));
+        let client = build_client(&self.cfg, self.connect_timeout, &transport)?;
         let factory: lanes::ClientFactory = {
-            let (cfg, timeout) = (self.cfg.clone(), self.connect_timeout);
-            let (host, addresses) = (host.to_string(), addresses.to_vec());
-            Arc::new(move || build_pinned(&cfg, timeout, &host, &addresses))
+            let (cfg, timeout, transport) =
+                (self.cfg.clone(), self.connect_timeout, transport.clone());
+            Arc::new(move || build_client(&cfg, timeout, &transport))
         };
         Ok(Self {
             cfg: self.cfg.clone(),
@@ -340,16 +378,30 @@ impl HttpFetcher {
                 factory,
             )),
             client,
-            auth: AuthMatcher::new(&self.cfg.basic_auth).map_err(FetchError::Config)?,
-            digest: crate::auth::digest::DigestAuth::default(),
-            challenge_digest: AuthMatcher::default(),
-            challenge_ntlm: AuthMatcher::default(),
+            transport,
+            auth: self.auth.clone(),
+            digest: self.digest.clone(),
+            challenge_digest: self.challenge_digest.clone(),
+            challenge_ntlm: self.challenge_ntlm.clone(),
+            // NTLM bindet die Anmeldung an Verbindungen; diese laufen hier über die festgelegten Adressen.
             ntlm_clients: std::sync::Mutex::default(),
-            auth_ids: Arc::new(os_model::RandomIds),
-            hsts: hsts::Policies::default(),
+            auth_ids: self.auth_ids.clone(),
+            hsts: self.hsts.clone(),
             limiter: None,
             global_jar: self.global_jar.clone(),
+            refuse_declared_oversize: self.refuse_declared_oversize,
         })
+    }
+
+    fn pinned(&self, host: &str, addresses: &[std::net::SocketAddr]) -> Result<Self, FetchError> {
+        self.pinned_with(host, addresses, None)
+    }
+
+    /// Ob ein Abruf von `url` ohne Verbindung als HSTS-Umleitung beantwortet würde (CRAWL-018).
+    pub(crate) fn hsts_upgrade_pending(&self, url: &url::Url) -> bool {
+        self.cfg.http.respect_hsts
+            && !self.hsts.is_empty()
+            && self.hsts.upgrade(url, self.cfg.clock.monotonic()).is_some()
     }
 
     /// Fetch using addresses already resolved and approved by the caller (AGENT-020).
@@ -368,7 +420,7 @@ impl HttpFetcher {
             return Err(FetchError::Config("empty resolved address set".into()));
         }
         let pinned = self.pinned(host, addresses)?;
-        Ok(pinned.fetch_impl(req, self.limiter.as_ref()).await)
+        Ok(pinned.fetch_impl(req, self.limiter.as_ref(), false).await)
     }
 
     /// Create a reusable client pinned to an approved address set. Shares persistent cookies.
@@ -386,9 +438,19 @@ impl HttpFetcher {
 
     /// Fetch with a cached pinned client, retaining the parent's rate limiter.
     pub async fn fetch_with_pinned(&self, req: FetchRequest, pinned: &Self) -> FetchResult {
+        self.fetch_scoped_with_pinned(req, pinned, false).await
+    }
+
+    /// Like [`Self::fetch_with_pinned`]; `foreign` as in [`Fetch::fetch_scoped`] (CRAWL-115).
+    pub async fn fetch_scoped_with_pinned(
+        &self,
+        req: FetchRequest,
+        pinned: &Self,
+        foreign: bool,
+    ) -> FetchResult {
         // The protected fetch path is polled below the engine and robots state
         // machines. Bound its caller's frame independently of the HTTP future.
-        Box::pin(pinned.fetch_impl(req, self.limiter.as_ref())).await
+        Box::pin(pinned.fetch_impl(req, self.limiter.as_ref(), foreign)).await
     }
 
     /// Die wirksame Konfiguration.
@@ -424,7 +486,13 @@ impl HttpFetcher {
     }
 
     /// Ein Abruf. `limiter` ersetzt das eigene Rate-Limit (festgelegte Clients nutzen das ihres Abrufers).
-    async fn fetch_impl(&self, req: FetchRequest, limiter: Option<&RateLimiter>) -> FetchResult {
+    /// `foreign`: Host außerhalb der Crawl-Domain, keine eigenen Header (CRAWL-115).
+    async fn fetch_impl(
+        &self,
+        req: FetchRequest,
+        limiter: Option<&RateLimiter>,
+        foreign: bool,
+    ) -> FetchResult {
         let clock = &self.cfg.clock;
         let mut url = req.url.clone();
         if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
@@ -510,7 +578,7 @@ impl HttpFetcher {
         let budget = self.cfg.response_timeout + OVERALL_SLACK;
         let exchange = self.exchange(
             &url,
-            req.purpose,
+            (req.purpose, foreign),
             jar.as_deref(),
             max_body,
             req.body_limit.abort_media_after,
@@ -595,7 +663,7 @@ impl HttpFetcher {
     async fn exchange(
         &self,
         url: &url::Url,
-        purpose: FetchPurpose,
+        (purpose, foreign): (FetchPurpose, bool),
         jar: Option<&CookieJar>,
         max_body: u64,
         media_limit: Option<u64>,
@@ -624,7 +692,9 @@ impl HttpFetcher {
                 headers.insert(header::COOKIE, v);
             }
         }
-        self.custom_headers(url, purpose, &mut headers);
+        if !foreign {
+            self.custom_headers(url, purpose, &mut headers);
+        }
         for (name, value) in &headers {
             tracing::trace!(
                 header = %name,
@@ -680,13 +750,13 @@ impl HttpFetcher {
                     let mut cfg = self.cfg.clone();
                     cfg.http.version = os_model::HttpVersion::Http1;
                     slots.push(NtlmClient {
-                        client: Self::new(cfg)
-                            .map_err(|_| Failure {
+                        client: build_client(&cfg, self.connect_timeout, &self.transport).map_err(
+                            |_| Failure {
                                 proxy_auth_required: false,
                                 reason: NoResponseReason::Malformed,
                                 detail: "NTLM-Client konnte nicht erstellt werden".into(),
-                            })?
-                            .client,
+                            },
+                        )?,
                         exchange: Arc::new(tokio::sync::Mutex::new(())),
                     });
                 }
@@ -874,9 +944,28 @@ impl HttpFetcher {
         } else {
             max_body
         };
-        let (decoded, wire_body_bytes) = decode::stream(&mut response, &encodings, max_body)
-            .await
-            .map_err(|e| classify(&e))?;
+        // CRAWL-156: Bei einer externen Prüfung mit kleiner Body-Grenze endet der Empfang an der Grenze, gleich welche
+        // Länge der Server ankündigt.
+        let read_small_whole = purpose != FetchPurpose::External || max_body >= decode::SMALL_BODY;
+        let declared_oversize = self.refuse_declared_oversize
+            && raw_headers
+                .iter()
+                .filter(|(n, _)| n == "content-length")
+                .filter_map(|(_, v)| v.trim().parse::<u64>().ok())
+                .any(|n| n > max_body);
+        let (decoded, wire_body_bytes) = if declared_oversize {
+            (
+                decode::Decoded {
+                    truncated: true,
+                    ..decode::Decoded::default()
+                },
+                0,
+            )
+        } else {
+            decode::stream(&mut response, &encodings, max_body, read_small_whole)
+                .await
+                .map_err(|e| classify(&e))?
+        };
         let raw_body = decoded.body;
         let truncated = decoded.truncated;
         let decode_error = decoded.error;
@@ -1059,48 +1148,82 @@ fn root_certs(cfg: &FetchConfig, invalid: &str) -> Result<Vec<reqwest::Certifica
     Ok(certs)
 }
 
+/// Wird unmittelbar vor jedem Verbindungsaufbau eines festgelegten Clients gerufen (Testschnittstelle OUT-275).
+pub(crate) type ConnectHook = Arc<dyn Fn() + Send + Sync + 'static>;
+
+/// Wie ein Client seine Ziele erreicht.
+#[derive(Clone)]
+enum Transport {
+    /// Normal: Proxy nach den Netzeinstellungen, Namensauflösung über [`HostResolver`].
+    Direct,
+    /// Festgelegt (AGENT-020, OUT-275): ohne Proxy, `host` nur über die geprüften Adressen.
+    Pinned(Arc<Pinning>),
+}
+
+struct Pinning {
+    host: String,
+    addresses: Vec<std::net::SocketAddr>,
+    on_connect: Option<ConnectHook>,
+}
+
+/// Namensauflösung eines festgelegten Clients: liefert für den festgelegten Host die geprüften Adressen und
+/// sonst nichts. reqwest fragt sie bei jedem Verbindungsaufbau (nicht bei wiederverwendeten Verbindungen).
+struct PinnedResolver(Arc<Pinning>);
+
+impl reqwest::dns::Resolve for PinnedResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().trim_end_matches('.').to_ascii_lowercase();
+        let result: Result<reqwest::dns::Addrs, Box<dyn std::error::Error + Send + Sync>> =
+            if host == self.0.host {
+                if let Some(hook) = &self.0.on_connect {
+                    hook();
+                }
+                Ok(Box::new(self.0.addresses.clone().into_iter()))
+            } else {
+                Err(Box::new(crate::resolve::ResolveError::Failed {
+                    host,
+                    detail: "Host nicht freigegeben".to_string(),
+                }))
+            };
+        Box::pin(std::future::ready(result))
+    }
+}
+
 /// HTTP-Client des Abrufers; jede Spur (CRAWL-151) ist ein weiterer Client derselben Bauart.
+///
+/// Ein festgelegter Client (OUT-275) entsteht aus denselben Optionen; nur Proxy und Namensauflösung sind ersetzt.
 fn build_client(
     cfg: &FetchConfig,
     connect_timeout: Duration,
+    transport: &Transport,
 ) -> Result<reqwest::Client, FetchError> {
-    let resolver = HostResolver::new(&cfg.resolve, connect_timeout).map_err(FetchError::Config)?;
-    let mut builder =
-        crate::net::client_builder_with_password(&cfg.network, cfg.proxy_password.as_deref())
-            .tls_danger_accept_invalid_certs(cfg.http.ignore_certificate_errors)
-            .retry(reqwest::retry::never())
-            .user_agent(user_agent_header(cfg)?)
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(connect_timeout)
-            .tcp_nodelay(true)
-            .dns_resolver(Arc::new(resolver));
+    let mut builder = match transport {
+        Transport::Direct => {
+            let resolver =
+                HostResolver::new(&cfg.resolve, connect_timeout).map_err(FetchError::Config)?;
+            crate::net::client_builder_with_password(&cfg.network, cfg.proxy_password.as_deref())
+                .dns_resolver(Arc::new(resolver))
+        }
+        Transport::Pinned(pinning) => {
+            // Zertifikate aus den Netzeinstellungen bleiben, der Proxy entfällt (OUT-275, Klärung 5).
+            let mut network = cfg.network.clone();
+            network.proxy.mode = os_model::ProxyMode::None;
+            crate::net::client_builder_with_password(&network, None)
+                .no_proxy()
+                .dns_resolver(Arc::new(PinnedResolver(pinning.clone())))
+        }
+    };
+    builder = builder
+        .tls_danger_accept_invalid_certs(cfg.http.ignore_certificate_errors)
+        .retry(reqwest::retry::never())
+        .user_agent(user_agent_header(cfg)?)
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(connect_timeout)
+        .tcp_nodelay(true);
     if cfg.http.version == os_model::HttpVersion::Http1 {
         builder = builder.http1_only();
     }
     let certs = root_certs(cfg, "ungültiges Zertifikat")?;
-    if !certs.is_empty() {
-        builder = builder.tls_certs_merge(certs);
-    }
-    builder
-        .build()
-        .map_err(|e| FetchError::Config(redact::text(&e.to_string())))
-}
-
-/// Client, der `host` nur über `addresses` erreicht (AGENT-020): ohne Proxy und zweite Namensauflösung.
-fn build_pinned(
-    cfg: &FetchConfig,
-    connect_timeout: Duration,
-    host: &str,
-    addresses: &[std::net::SocketAddr],
-) -> Result<reqwest::Client, FetchError> {
-    let mut builder = reqwest::Client::builder()
-        .user_agent(&cfg.user_agent)
-        .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
-        .connect_timeout(connect_timeout)
-        .tcp_nodelay(true)
-        .resolve_to_addrs(host, addresses);
-    let certs = root_certs(cfg, "invalid certificate")?;
     if !certs.is_empty() {
         builder = builder.tls_certs_merge(certs);
     }
@@ -1185,7 +1308,13 @@ impl Fetch for HttpFetcher {
             .map_or(Duration::ZERO, RateLimiter::pending)
     }
     fn fetch(&self, req: FetchRequest) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
-        Box::pin(self.fetch_impl(req, None))
+        Box::pin(self.fetch_impl(req, None, false))
+    }
+    fn fetch_foreign(
+        &self,
+        req: FetchRequest,
+    ) -> Pin<Box<dyn Future<Output = FetchResult> + Send + '_>> {
+        Box::pin(self.fetch_impl(req, None, true))
     }
 }
 

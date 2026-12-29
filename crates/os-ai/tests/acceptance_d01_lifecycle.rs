@@ -361,11 +361,13 @@ async fn ai020_answer_processing_is_atomic() {
     );
     assert_eq!(bench.sent_rows().len(), 2);
     assert_eq!(bench.cache_rows(), 2, "Cache-Eintrag trotz Fehlerinjektion");
-    assert_eq!(
-        bench.spent(),
-        bench.logged_cost(),
-        "verbuchte Kosten trotz Fehlerinjektion"
-    );
+    // Die nicht gespeicherte Antwort ist bezahlt und zählt zum Budget, steht aber nicht in der Datei
+    // (AI-013, Klarstellung 23.12.2026; Ja des Nutzers vom 25.12.2026).
+    let lost = bench
+        .spent()
+        .checked_sub(bench.logged_cost())
+        .expect("Verbrauch unter der Protokollsumme");
+    assert!(lost > 0, "bezahlte Antwort zählt nicht zum Budget");
     assert_eq!(bench.reserved(), 0);
     // Ohne Injektion alle vier.
     bench.run(&qs, &items, s::options()).await;
@@ -373,7 +375,7 @@ async fn ai020_answer_processing_is_atomic() {
     assert!(bench.answer(id, "page-type").answer_json.is_some());
     assert_eq!(bench.sent_rows().len(), 3);
     assert_eq!(bench.cache_rows(), 3);
-    assert_eq!(bench.spent(), bench.logged_cost());
+    assert_eq!(bench.spent(), bench.logged_cost() + lost);
 }
 
 // spec: AI-020 [M4]

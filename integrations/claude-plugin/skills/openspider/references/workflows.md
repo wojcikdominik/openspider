@@ -17,6 +17,14 @@ a focused technical or indexability question.
 4. Return priority, count, concrete URL evidence, explanation, proposed fix and retest.
    Distinguish intended exclusions from defects; ask about intent if it changes the advice.
 
+## Incomplete or failing crawl
+
+1. Call `diagnose_crawl` if it is exposed; add `host` to look at one host only.
+2. Explain the findings in the returned order with their numbers and name the suggested settings.
+   An empty list means that no checked cause reached its threshold, not that every page is fine.
+3. Verify with the returned `query` before you recommend a new crawl. Without the tool, use the
+   `Response Codes` filters in `query_urls` and say that the causes are your own reading.
+
 ## Redirects and internal links
 
 Use the relevant issue query, or `query_urls` on `Response Codes` with the live filter

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Strenge CSP</title>
+<script nonce="probe">
+  const verstoesse = [];
+  document.addEventListener("securitypolicyviolation", (e) => verstoesse.push(e.violatedDirective));
+  let n = 0;
+  addEventListener("load", () => {
+    const uhr = setInterval(() => {
+      document.body.dataset.n = ++n;
+      if (n === 10) {
+        clearInterval(uhr);
+        const p = document.createElement("p");
+        p.id = "da-" + "spaet";
+        p.textContent = "Verstöße: " + verstoesse.length;
+        document.body.append(p);
+      }
+    }, 300);
+  });
+</script></head>
+<body><h1>Strenge CSP</h1></body></html>

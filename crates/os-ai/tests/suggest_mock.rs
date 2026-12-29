@@ -340,3 +340,36 @@ async fn a_small_budget_ends_further_entries_with_budget_exceeded() {
         .sum();
     assert!(spent <= 600, "{spent}");
 }
+
+// spec: AI-013
+// spec: AI-015
+// Cache-Treffer laufen auch nach erreichtem Budget: Die erste Seite hat kein Ergebnis im Cache und kein Budget mehr, die
+// folgenden Seiten kommen aus dem Cache.
+#[tokio::test]
+async fn cached_entries_continue_after_the_budget_is_reached() {
+    let dir = TempDir::new("mock-budget-cache");
+    let fixture = title_pages();
+    let file = crawl_file(&dir.0, &fixture);
+    let mut kit = Kit::new(file, Element::Title, &fixture, Kit::unlimited());
+    let mock = Mock::start().await;
+    let provider = mock.provider();
+    let pages = only(&inputs(&fixture, &BTreeMap::new()), &["/a/", "/b/", "/c/"]);
+    let (new, known): (Vec<_>, Vec<_>) =
+        pages.into_iter().partition(|p| p.address.ends_with("/b/"));
+    kit.engine(&provider)
+        .run(&kit.job(Element::Title, &known))
+        .await
+        .unwrap();
+    let before = mock.responses().len();
+    kit.ledger = os_model::budget::CrawlBudgetLedger::new(BudgetLimits {
+        crawl: MicroUsd(1),
+        ..BudgetLimits::default()
+    });
+    let pages: Vec<_> = new.into_iter().chain(known).collect();
+    let mut engine = kit.engine(&provider);
+    engine.workers = 1;
+    let summary = engine.run(&kit.job(Element::Title, &pages)).await.unwrap();
+    assert_eq!(mock.responses().len(), before, "kein Request ohne Budget");
+    assert_eq!(summary.statuses.get("Budget exceeded"), Some(&1));
+    assert_eq!(summary.cache_hits, 2);
+}

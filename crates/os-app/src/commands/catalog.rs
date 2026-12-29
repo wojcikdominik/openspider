@@ -77,10 +77,12 @@ pub(crate) fn priority(p: os_model::IssuePriority) -> IssuePriorityDto {
     }
 }
 pub(crate) fn info(tab: &str, filter: &defs::FilterDef, cfg: &CrawlConfig) -> FilterInfo {
-    let issue = os_analyze::issues::entry_for(tab, filter.id).map(|e| IssueBadge {
-        issue_type: issue_type(e.issue_type),
-        priority: priority(e.priority),
-    });
+    let issue = os_analyze::issues::Issues::new(cfg)
+        .entry_for(tab, filter.id)
+        .map(|e| IssueBadge {
+            issue_type: issue_type(e.issue_type),
+            priority: priority(e.priority),
+        });
     FilterInfo {
         comparison: None,
         id: names::label(filter.id, cfg),

@@ -161,6 +161,27 @@ pub enum SourceMode {
     Html,
     /// Reiner Text.
     Text,
+    /// Markdown (OUT-289).
+    Markdown,
+}
+
+/// Schalter der Markdown-Ansicht (OUT-289).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceMarkdown {
+    /// Nur der Inhaltsbereich (ONPAGE-140) statt des ganzen `<body>`.
+    pub content_area: bool,
+    /// Kopfdaten als YAML-Block voranstellen.
+    pub front_matter: bool,
+}
+
+impl Default for SourceMarkdown {
+    fn default() -> Self {
+        Self {
+            content_area: true,
+            front_matter: false,
+        }
+    }
 }
 
 /// Argumente von `detail.sourceOpen`.
@@ -175,6 +196,10 @@ pub struct SourceOpenArgs {
     pub mode: SourceMode,
     /// Formatiert ausgeben.
     pub pretty: bool,
+    /// Schalter der Darstellung `markdown` (OUT-289); fehlt die Angabe, gelten die Vorgaben der Ansicht.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub markdown: Option<SourceMarkdown>,
 }
 
 /// Antwort von `detail.sourceOpen` (UI-041; bis 20 MB virtualisiert).
@@ -219,6 +244,10 @@ pub struct SourceDiffArgs {
     pub url_id: i64,
     /// Granularität.
     pub mode: DiffMode,
+    /// Vergleicht die Markdown-Fassungen mit diesen Schaltern statt HTML bzw. Text (OUT-289); `mode` ist dann `lines`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub markdown: Option<SourceMarkdown>,
 }
 
 /// Art einer Diff-Zeile.
@@ -390,6 +419,8 @@ pub enum DupKind {
     Exact,
     /// Nahezu-Duplikate.
     Near,
+    /// Semantisch ähnliche Seiten (INTEG-183).
+    Semantic,
 }
 
 /// Argumente von `detail.duplicates`.
@@ -433,7 +464,7 @@ pub struct DupPartner {
     pub url_id: i64,
     /// Adresse.
     pub address: String,
-    /// Ähnlichkeit in Prozent (nur Nahezu-Duplikate).
+    /// Ähnlichkeit in Prozent (Nahezu-Duplikate) bzw. Kosinus-Ähnlichkeit (semantisch).
     pub similarity: Option<f64>,
 }
 
@@ -451,8 +482,17 @@ pub struct DuplicatesResult {
     pub next_offset: Option<u64>,
     /// Partner.
     pub partners: Vec<DupPartner>,
-    /// Text des Inhaltsbereichs der Fokus-URL.
+    /// Text des Inhaltsbereichs der Fokus-URL; bei `semantic` der an das Modell gesendete Text.
     pub text: Option<String>,
+    /// `semantic`: Zahl aller Partner ab der Schwelle; mehr als `total`, wenn die Datei nur die ähnlichsten hält.
+    #[serde(default)]
+    pub similar_total: Option<u64>,
+    /// `semantic`: Zeichen, auf die der Text für das Modell gekürzt wurde; fehlt, wenn er vollständig ist.
+    #[serde(default)]
+    pub truncated_chars: Option<u64>,
+    /// `semantic`: Der Text gehört nicht mehr zum gespeicherten Vektor und wird deshalb nicht gezeigt.
+    #[serde(default)]
+    pub text_outdated: Option<bool>,
 }
 
 /// Argumente von `detail.lighthouse` (P2).
@@ -553,8 +593,12 @@ pub struct SourceSaveArgs {
     pub url_id: i64,
     /// Stored version.
     pub which: SourceWhich,
-    /// HTML or visible text.
+    /// HTML, visible text or Markdown.
     pub mode: SourceMode,
+    /// Schalter der Darstellung `markdown` (OUT-289); fehlt die Angabe, gelten die Vorgaben der Ansicht.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub markdown: Option<SourceMarkdown>,
     /// Destination chosen with dialog.save.
     pub path: String,
 }

@@ -1,0 +1,273 @@
+# Szenario agent-diagnose (AGENT-022): drei Hosts mit bekannten Problemen. Start: http://a.diag.test/ mit
+# scope.all_subdomains und advanced.response_timeout_s = 1; insgesamt 109 interne URLs.
+#
+# a.diag.test (59): Startseite, 30 per robots.txt gesperrte URLs unter /intern/, 12 Ketten (/kette/n -> /kette/n/mitte
+#   -> /ziel.html), eine Schleife (/schleife auf sich selbst), zwei Seiten, deren Rendering der Test-Renderer abbricht.
+# b.diag.test (40): 26 gute Seiten, 10 mit 500 (25 %), 4 ohne Antwort.
+# c.diag.test (10): Startseite und 9 URLs mit 429. Der Server kennt keine Grenze je Sekunde; feste Antworten halten die
+#   Zahlen unabhaengig vom Zeitverlauf.
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/1"
+status = 301
+location = "/kette/1/mitte"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/1/mitte"
+status = 302
+location = "/ziel.html"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/2"
+status = 301
+location = "/kette/2/mitte"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/2/mitte"
+status = 302
+location = "/ziel.html"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/3"
+status = 301
+location = "/kette/3/mitte"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/3/mitte"
+status = 302
+location = "/ziel.html"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/4"
+status = 301
+location = "/kette/4/mitte"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/4/mitte"
+status = 302
+location = "/ziel.html"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/5"
+status = 301
+location = "/kette/5/mitte"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/5/mitte"
+status = 302
+location = "/ziel.html"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/6"
+status = 301
+location = "/kette/6/mitte"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/6/mitte"
+status = 302
+location = "/ziel.html"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/7"
+status = 301
+location = "/kette/7/mitte"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/7/mitte"
+status = 302
+location = "/ziel.html"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/8"
+status = 301
+location = "/kette/8/mitte"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/8/mitte"
+status = 302
+location = "/ziel.html"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/9"
+status = 301
+location = "/kette/9/mitte"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/9/mitte"
+status = 302
+location = "/ziel.html"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/10"
+status = 301
+location = "/kette/10/mitte"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/10/mitte"
+status = 302
+location = "/ziel.html"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/11"
+status = 301
+location = "/kette/11/mitte"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/11/mitte"
+status = 302
+location = "/ziel.html"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/12"
+status = 301
+location = "/kette/12/mitte"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/12/mitte"
+status = 302
+location = "/ziel.html"
+
+[[route]]
+host = "a.diag.test"
+path = "/schleife"
+status = 302
+location = "/schleife"
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler-1"
+status = 500
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler-2"
+status = 500
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler-3"
+status = 500
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler-4"
+status = 500
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler-5"
+status = 500
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler-6"
+status = 500
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler-7"
+status = 500
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler-8"
+status = 500
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler-9"
+status = 500
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler-10"
+status = 500
+
+[[route]]
+host = "b.diag.test"
+path = "/haengt-1"
+hang = true
+
+[[route]]
+host = "b.diag.test"
+path = "/haengt-2"
+hang = true
+
+[[route]]
+host = "b.diag.test"
+path = "/haengt-3"
+hang = true
+
+[[route]]
+host = "b.diag.test"
+path = "/haengt-4"
+hang = true
+
+[[route]]
+host = "c.diag.test"
+path = "/gebremst-1"
+status = 429
+
+[[route]]
+host = "c.diag.test"
+path = "/gebremst-2"
+status = 429
+
+[[route]]
+host = "c.diag.test"
+path = "/gebremst-3"
+status = 429
+
+[[route]]
+host = "c.diag.test"
+path = "/gebremst-4"
+status = 429
+
+[[route]]
+host = "c.diag.test"
+path = "/gebremst-5"
+status = 429
+
+[[route]]
+host = "c.diag.test"
+path = "/gebremst-6"
+status = 429
+
+[[route]]
+host = "c.diag.test"
+path = "/gebremst-7"
+status = 429
+
+[[route]]
+host = "c.diag.test"
+path = "/gebremst-8"
+status = 429
+
+[[route]]
+host = "c.diag.test"
+path = "/gebremst-9"
+status = 429

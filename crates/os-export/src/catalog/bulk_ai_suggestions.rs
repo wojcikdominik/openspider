@@ -14,7 +14,8 @@
 use os_analyze::defs::ColumnKind;
 use os_model::{CrawlConfig, Value};
 use os_store::ai::suggestions::{
-    self, ExportRecord, ReviewStatus, ELEMENT_META_DESCRIPTION, ELEMENT_TITLE,
+    self, ExportRecord, ReviewStatus, ELEMENT_ALT, ELEMENT_H1, ELEMENT_META_DESCRIPTION,
+    ELEMENT_TITLE,
 };
 
 use super::{DynamicEntry, TableEntry, TableJob};
@@ -83,9 +84,12 @@ pub fn dynamic_entries(_cfg: &CrawlConfig) -> Vec<DynamicEntry> {
     ]
 }
 
-const ELEMENTS: [(&str, &str); 2] = [
+const ELEMENTS: [(&str, &str); 4] = [
     (ELEMENT_TITLE, "Title"),
     (ELEMENT_META_DESCRIPTION, "Meta Description"),
+    (ELEMENT_H1, "H1"),
+    // AI-073, Nachtrag 22.12.2026: `Address` = Bildadresse, `Element` = `alt`.
+    (ELEMENT_ALT, "alt"),
 ];
 
 fn records(job: &TableJob<'_>) -> Result<Vec<(&'static str, ExportRecord)>, ExportError> {
@@ -113,7 +117,7 @@ pub fn mask(v: &str) -> String {
 
 /// Maskiert nur im CSV (OUT-016, für die Vorschlagsexporte immer an); im XLSX bleibt der Wert unverändert als Textzelle
 /// (OUT-003). Unbekanntes Format zählt als CSV.
-fn masks(writer: &dyn TableWriter) -> bool {
+pub(super) fn masks(writer: &dyn TableWriter) -> bool {
     writer.format() != Some(crate::types::Format::Xlsx)
 }
 

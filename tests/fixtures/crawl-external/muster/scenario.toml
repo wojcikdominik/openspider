@@ -1,0 +1,13 @@
+# Szenario crawl-external/muster (CRAWL-152, CRAWL-156): Start /blog/ im Unterordner-Modus. /blog/eintrag/1 … 6 sind Seiten
+# eines Musters, /shop/1 … 8 externe Prüfungen auf dem eigenen Host mit derselben Bauart. /blog/spaeter verlinkt /shop/8
+# erneut und /shop/9 zum ersten Mal. Die Ziele antworten mit 404 (keine Route).
+
+[[route]]
+path = "/blog/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Blog</title></head><body><h1>Blog</h1><a href=\"/shop/1\">x</a><a href=\"/shop/2\">x</a><a href=\"/shop/3\">x</a><a href=\"/shop/4\">x</a><a href=\"/shop/5\">x</a><a href=\"/shop/6\">x</a><a href=\"/shop/7\">x</a><a href=\"/shop/8\">x</a><a href=\"/blog/eintrag/1\">x</a><a href=\"/blog/eintrag/2\">x</a><a href=\"/blog/eintrag/3\">x</a><a href=\"/blog/eintrag/4\">x</a><a href=\"/blog/eintrag/5\">x</a><a href=\"/blog/eintrag/6\">x</a><a href=\"/blog/spaeter\">x</a></body></html>"
+
+[[route]]
+path = "/blog/spaeter"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Später</title></head><body><h1>Später</h1><a href=\"/shop/8\">x</a><a href=\"/shop/9\">x</a></body></html>"

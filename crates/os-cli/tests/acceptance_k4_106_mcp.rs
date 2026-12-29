@@ -6,7 +6,7 @@
 //!   (Maßnahmenplan, Zugänglichkeit für KI-Crawler, AI-Search-Übersicht) – in beiden Stellungen des Schalters; mit
 //!   Schalter an genau die drei KI-Tabs. Ein `export` eines ausgeblendeten Namens wird abgelehnt wie ein unbekannter Name
 //!   und schreibt keine Datei.
-//! * 10 AGENT-042, Nachtrag 01.12.2026 (K4-104): `tools/list` nennt mit und ohne Schalter dieselben 17 Werkzeuge.
+//! * 10 AGENT-042, Nachtrag 01.12.2026 (K4-104): `tools/list` nennt mit und ohne Schalter dieselben 18 Werkzeuge.
 //!
 //! Alle Klassen freigegeben (`--allow read,crawl,write,cost`), Datenordner, Home und Crawl-Ordner je Test eigene
 //! Temp-Verzeichnisse, Schlüsselspeicher im Arbeitsspeicher.
@@ -23,12 +23,9 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 const AI_TAB_IDS: [&str; 4] = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
-const OFFERED_AI_TABS: [&str; 3] = ["AI Decisions", "AI Suggestions", "AI Search"];
-const HIDDEN_BULK: [&str; 3] = [
-    "AI:Embeddings",
-    "AI:All Generated Images",
-    "AI:All Generated Audio",
-];
+/// „AI“ seit 1.2 (INTEG-174).
+const OFFERED_AI_TABS: [&str; 4] = AI_TAB_IDS;
+const HIDDEN_BULK: [&str; 2] = ["AI:All Generated Images", "AI:All Generated Audio"];
 const HIDDEN_REPORTS: [&str; 3] = [
     "AI:Action Plan",
     "AI:AI Crawler Accessibility",
@@ -255,7 +252,6 @@ fn is_hidden_export(name: &str) -> bool {
         .chain(HIDDEN_REPORTS.iter())
         .any(|h| h.to_lowercase() == n)
         || [
-            "embedding",
             "generated image",
             "generated audio",
             "action plan",
@@ -347,6 +343,13 @@ fn check_catalog(server: &mut Server, crawl_id: Option<&str>, on: bool) -> Vec<S
             }
         }
     }
+    // „AI:Embeddings“ seit 1.2 (OUT-069), wie jeder KI-Export nur bei Schalter an.
+    let vectors = catalog_items(server, "bulk_exports", crawl_id)
+        .iter()
+        .any(|v| v == "AI:Embeddings");
+    if vectors != on {
+        problems.push(format!("bulk_exports nennt AI:Embeddings: {vectors}"));
+    }
     for kind in ["reports", "bulk_exports"] {
         for item in catalog_items(server, kind, crawl_id) {
             let name = item
@@ -370,21 +373,24 @@ fn check_catalog(server: &mut Server, crawl_id: Option<&str>, on: bool) -> Vec<S
 // spec: AGENT-042 [M4]
 // spec: UI-004 [M4]
 // acceptance: independent
-// `tools/list`: mit Schalter an (Standard) und aus dieselben 17 Werkzeuge.
+// `tools/list`: aus 18 Werkzeuge, mit Schalter an (Standard) dazu die vier KI-Werkzeuge (AGENT-030).
 #[test]
-fn tools_list_offers_the_same_17_tools_in_both_positions() {
-    let mut on = Iso::new(true).server();
-    let mut off = Iso::new(false).server();
+fn tools_list_adds_only_the_ai_tools_with_the_switch_on() {
+    // Der Server liest den Schalter bei jedem Aufruf: Die Einstellungsdatei muss bis zum Ende bestehen.
+    let (iso_on, iso_off) = (Iso::new(true), Iso::new(false));
+    let (mut on, mut off) = (iso_on.server(), iso_off.server());
     let a = on.tools();
     let b = off.tools();
-    assert_eq!(a.len(), 17, "an: {a:?}");
-    assert_eq!(a, b, "gleiche Werkzeuge in beiden Stellungen");
+    assert_eq!(b.len(), 18, "aus: {b:?}");
+    let added: Vec<_> = a.iter().filter(|t| !b.contains(*t)).collect();
+    assert_eq!(added.len(), 4, "an: {a:?}");
+    assert_eq!(a.len(), 22, "an: {a:?}");
 }
 
 // spec: UI-004 [M4]
 // acceptance: independent
 // `list_catalog` (Tabs mit Filtern, Berichte, Bulk-Exporte) ohne und mit Crawl-Datei, Schalter an und aus: kein
-// ausgeblendeter Eintrag; mit Schalter an genau die drei KI-Tabs, ohne Schalter keiner.
+// ausgeblendeter Eintrag; mit Schalter an genau die vier KI-Tabs, ohne Schalter keiner.
 #[tokio::test]
 async fn list_catalog_names_no_hidden_entry_in_both_positions() {
     let mut problems = Vec::new();
@@ -435,7 +441,6 @@ async fn export_of_a_hidden_name_is_rejected_like_an_unknown_name() {
             (
                 "tab",
                 vec![
-                    "AI:All",
                     "AI Search:Blocked For AI Search Bots",
                     "AI Search:Structured Data Only Via JavaScript",
                 ],

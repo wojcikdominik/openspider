@@ -260,7 +260,7 @@ impl Rejection {
             ProviderError::Http { status, message } if Self::STATUSES.contains(status) => {
                 Some(Self {
                     http_status: *status,
-                    message: message.clone(),
+                    message: super::echo::shorten(message),
                     error_code: failure.error_code.clone(),
                 })
             }
@@ -325,6 +325,12 @@ impl QuotaLatch {
         if let Some(rejection) = Rejection::from_failure(failure) {
             self.state().rejection.get_or_insert(rejection);
         }
+    }
+
+    /// Merkt eine Kontoablehnung, die der Adapter am Fehlergrund statt am Status 401 erkennt (Gemini: HTTP 400 mit
+    /// `API_KEY_INVALID`); eine frühere bleibt erhalten.
+    pub(crate) fn reject(&self, rejection: Rejection) {
+        self.state().rejection.get_or_insert(rejection);
     }
 
     /// Fehler eines nicht gesendeten Eintrags: `Quota exceeded` ohne HTTP-Status (es ging kein Request hinaus).
@@ -413,18 +419,22 @@ pub(crate) fn redact_failure(mut failure: AttemptFailure, key: &str) -> AttemptF
 }
 
 /// K4-102: Antwort eines Versuchs ohne Schlüssel in den Begleittexten (Refusal-Grund, Stoppgrund, Request-ID,
-/// Parse-Fehler). Der Antworttext des Modells selbst bleibt unverändert (Bericht, verwandte Lecks).
+/// Parse-Fehler) und – ganze Vorkommen – im Antworttext selbst, bevor er geprüft, gespeichert oder angezeigt wird
+/// (INTEG-161 (16)).
 pub(crate) fn redact_reply(mut reply: AdapterReply, key: &str) -> AdapterReply {
     let r = |text: Option<String>| text.map(|t| crate::keys::redact_key(&t, key));
     reply.refusal_reason = r(reply.refusal_reason);
     reply.stop_reason = r(reply.stop_reason);
     reply.provider_request_id = r(reply.provider_request_id);
     reply.output_limit = r(reply.output_limit);
-    if let RawAnswer::Unparsable { detail } = reply.raw {
-        reply.raw = RawAnswer::Unparsable {
+    reply.raw = match reply.raw {
+        RawAnswer::Unparsable { detail } => RawAnswer::Unparsable {
             detail: crate::keys::redact_key(&detail, key),
-        };
-    }
+        },
+        RawAnswer::Json(value) => RawAnswer::Json(crate::keys::redact_json(value, key)),
+        RawAnswer::Text(text) => RawAnswer::Text(crate::keys::redact_content(&text, key)),
+        RawAnswer::Refusal => RawAnswer::Refusal,
+    };
     reply
 }
 
@@ -458,12 +468,18 @@ pub(crate) fn rate_limited(retry_after: Option<Duration>, http_status: u16) -> A
     failure
 }
 
-/// Sonstiger HTTP-Fehler (`Error: <HTTP-Code> <Meldung>`); 429/5xx werden vom Limiter wiederholt.
+/// Sonstiger HTTP-Fehler (`Error: <HTTP-Code> <Meldung>`); 429/5xx werden vom Limiter wiederholt. Eine 3xx-Antwort ist
+/// endgültig und trägt statt des Antworttextes [`crate::http::REDIRECT_MESSAGE`] (INTEG-161).
 pub(crate) fn http_failure(
     http_status: u16,
     message: String,
     retry_after: Option<Duration>,
 ) -> AttemptFailure {
+    let message = if (300..400).contains(&http_status) {
+        crate::http::REDIRECT_MESSAGE.to_string()
+    } else {
+        message
+    };
     let mut failure = AttemptFailure::from(ProviderError::Http {
         status: http_status,
         message,

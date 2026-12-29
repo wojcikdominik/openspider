@@ -16,6 +16,17 @@ fn args(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| (*s).to_string()).collect()
 }
 
+// spec: OUT-288
+#[test]
+fn a_json_profile_is_a_configuration_but_other_json_files_are_not() {
+    let reqs = requests_from_args(
+        &args(&["openspider", "kunde.osconfig.json", "package.json"]),
+        None,
+    );
+    assert_eq!(reqs.len(), 1);
+    assert_eq!(reqs[0].kind, OpenKind::Config);
+}
+
 // spec: OUT-232
 #[test]
 fn files_with_the_five_extensions_are_recognised_in_the_arguments() {

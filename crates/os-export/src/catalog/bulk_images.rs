@@ -111,6 +111,16 @@ const ENTRIES: &[TableEntry] = &[
         owner: "M2-D03",
         run: background,
     },
+    TableEntry {
+        name: "Images:Images Missing Title Attribute",
+        aliases: &[],
+        file_stem: "Images:Images Missing Title Attribute",
+        header: crate::catalog::IMAGE_HEADER,
+        header_fn: None,
+        requires: &[],
+        owner: "M4-R0a",
+        run: missing_title,
+    },
 ];
 
 macro_rules! runners {
@@ -121,7 +131,8 @@ macro_rules! runners {
     )*};
 }
 runners! { all=>All, missing_alt_text=>MissingAltText, missing_alt_attribute=>MissingAltAttribute,
-long_alt=>LongAlt, over_size=>OverSize, missing_size=>MissingSize, incorrect_size=>IncorrectSize, background=>Background }
+long_alt=>LongAlt, over_size=>OverSize, missing_size=>MissingSize, incorrect_size=>IncorrectSize, background=>Background,
+missing_title=>MissingTitle }
 
 fn run(
     job: &crate::catalog::TableJob<'_>,

@@ -1,0 +1,33 @@
+[Anfragen]
+GET site.test/robots.txt
+GET site.test/
+GET site.test/a
+GET ext.test/robots.txt
+GET ext.test/1
+GET ext.test/2
+GET ext.test/bild.png
+GET site.test/r-extern
+GET zu.test/robots.txt
+GET weg.test/robots.txt
+GET ext.test/zurueck
+GET site.test/b
+GET ext.test/3
+GET ext.test/5
+GET site.test/neu
+GET sub.ext.test/robots.txt
+GET sub.ext.test/4
+GET ext.test/6
+[Zeilen]
+http://ext.test/1 Row { internal: false, crawled: true, code: Some(200), status: Some("OK"), title: None, h1: None, size: Some(160), outlinks: 0 }
+http://ext.test/2 Row { internal: false, crawled: true, code: Some(200), status: Some("OK"), title: None, h1: None, size: Some(115), outlinks: 0 }
+http://ext.test/3 Row { internal: false, crawled: true, code: Some(200), status: Some("OK"), title: None, h1: None, size: Some(300000), outlinks: 0 }
+http://ext.test/5 Row { internal: false, crawled: true, code: Some(301), status: Some("Moved Permanently"), title: None, h1: None, size: Some(0), outlinks: 1 }
+http://ext.test/6 Row { internal: false, crawled: true, code: Some(200), status: Some("OK"), title: None, h1: None, size: Some(115), outlinks: 0 }
+http://ext.test/bild.png Row { internal: false, crawled: true, code: Some(200), status: Some("OK"), title: None, h1: None, size: Some(16), outlinks: 0 }
+http://ext.test/zurueck Row { internal: false, crawled: true, code: Some(301), status: Some("Moved Permanently"), title: None, h1: None, size: Some(0), outlinks: 1 }
+http://site.test/ Row { internal: true, crawled: true, code: Some(200), status: Some("OK"), title: Some("Titel /"), h1: Some("Kopf /"), size: Some(450), outlinks: 8 }
+http://site.test/a Row { internal: true, crawled: true, code: Some(200), status: Some("OK"), title: Some("Titel /a"), h1: Some("Kopf /a"), size: Some(229), outlinks: 3 }
+http://site.test/b Row { internal: true, crawled: true, code: Some(200), status: Some("OK"), title: Some("Titel /b"), h1: Some("Kopf /b"), size: Some(162), outlinks: 1 }
+http://site.test/neu Row { internal: true, crawled: true, code: Some(200), status: Some("OK"), title: Some("Titel /neu"), h1: Some("Kopf /neu"), size: Some(119), outlinks: 0 }
+http://site.test/r-extern Row { internal: true, crawled: true, code: Some(301), status: Some("Moved Permanently"), title: None, h1: None, size: Some(0), outlinks: 1 }
+http://sub.ext.test/4 Row { internal: false, crawled: true, code: Some(200), status: Some("OK"), title: None, h1: None, size: Some(115), outlinks: 0 }

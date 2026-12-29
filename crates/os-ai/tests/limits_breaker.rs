@@ -245,3 +245,22 @@ fn transport_messages_are_classified() {
         );
     }
 }
+
+// spec: AI-020
+// Klarstellung 23.12.2026: Eine gespeicherte Antwort setzt die Zählung zurück; nach drei Fehlern in Folge bleibt die Begrenzung
+// angehalten, auch wenn eine schon laufende Antwort noch gespeichert wird.
+#[tokio::test(start_paused = true)]
+async fn three_unsaved_answers_in_a_row_stop_the_run() {
+    let limiter = new_limiter(LimitsConfig::default());
+    for saved in [false, false, true, false, false] {
+        limiter.note_save(saved);
+        assert!(!limiter.saves_exhausted());
+    }
+    assert_eq!(ok(&limiter, "openai").await.attempts, 1);
+    limiter.note_save(false);
+    assert!(limiter.saves_exhausted());
+    limiter.note_save(true);
+    limiter.set_halted(false);
+    assert!(limiter.saves_exhausted());
+    assert_eq!(ok(&limiter, "openai").await.attempts, 0, "nichts gesendet");
+}

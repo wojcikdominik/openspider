@@ -68,6 +68,23 @@ pub struct LinkOverlay {
     pub total: u64,
 }
 
+/// Andere interne Seiten, die auf die URL verlinken (`inbound`) bzw. auf die sie verlinkt, je Seite einmal; Zählweise wie oben,
+/// ohne Selbstlinks (Cluster-Diagramm, INTEG-186).
+pub fn linked_pages(file: &CrawlFile, url_id: i64, inbound: bool) -> Result<Vec<i64>, StoreError> {
+    let (here, other) = if inbound {
+        ("target_id", "source_id")
+    } else {
+        ("source_id", "target_id")
+    };
+    let mut stmt = file.conn().prepare(&format!(
+        "SELECT DISTINCT l.{other} FROM links l JOIN urls o ON o.id = l.{other} \
+         WHERE l.{here} = ?1 AND l.{other} <> ?1 AND l.link_type = 'Hyperlink' AND l.crawlable = 1 \
+         AND o.is_internal = 1 ORDER BY l.{other}"
+    ))?;
+    let rows = stmt.query_map([url_id], |r| r.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 impl Snapshot {
     /// Links eines Knotens bzw. seiner direkten Kinder; `shown` = aktuell dargestellte Knoten.
     pub fn link_overlay(

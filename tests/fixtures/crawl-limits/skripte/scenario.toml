@@ -1,0 +1,21 @@
+# Szenario crawl-limits/skripte (CRAWL-157, CRAWL-041): Seite mit drei Skripten für einen Crawl mit JavaScript-Rendering.
+
+[[route]]
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = '<!doctype html><html><head><meta charset="utf-8"><title>Skripte</title><link rel="icon" href="data:,"><script src="/js/1.js"></script><script src="/js/2.js"></script><script src="/js/3.js"></script></head><body><h1>Skripte</h1><p>Text</p></body></html>'
+
+[[route]]
+path = "/js/1.js"
+content_type = "application/javascript"
+body = "window.s1 = 1;"
+
+[[route]]
+path = "/js/2.js"
+content_type = "application/javascript"
+body = "window.s2 = 1;"
+
+[[route]]
+path = "/js/3.js"
+content_type = "application/javascript"
+body = "window.s3 = 1;"

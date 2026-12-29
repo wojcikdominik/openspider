@@ -13,7 +13,7 @@ use crate::{
     worker::{header_rows, plain_page, Shared},
     writer_thread::WriterGone,
 };
-use os_fetch::robots::RobotsDecision;
+use os_fetch::robots::{RobotsCheck, RobotsDecision};
 use os_fetch::{Fetch, FetchResult};
 use os_model::{Clock, CrawlConfig, FetchFacts, NoResponseReason, RobotsMode};
 use os_model::{
@@ -25,6 +25,20 @@ use std::sync::Arc;
 use url::Url;
 
 use crate::sitemaps::SitemapSeed;
+
+/// Liegt `url` außerhalb der Crawl-Domain? Dann gehen keine eigenen Header und kein `Accept-Language` dorthin (CRAWL-115).
+/// Es gilt dieselbe Zugehörigkeit wie für Ressourcen und Weiterleitungsziele: nur der Host, nicht der Startordner.
+pub(crate) fn foreign<F: Fetch>(sh: &Shared<F>, url: &Url) -> bool {
+    sh.scope.classify(&os_url::normalize(url)) != ScopeClass::Internal
+}
+
+/// robots.txt-Prüfung des Crawls; fremde Hosts bekommen beim Abruf der Datei keine eigenen Header, je Sprung neu
+/// entschieden (CRAWL-115).
+pub(crate) async fn check_robots<F: Fetch>(sh: &Shared<F>, url: &Url) -> RobotsCheck {
+    sh.gate
+        .check_scoped(&*sh.fetcher, url, &|hop: &Url| foreign(sh, hop))
+        .await
+}
 
 /// Herkunft der Seeds aus der robots.txt.
 const FOUND_VIA_ROBOTS: &str = "robots";
@@ -266,6 +280,9 @@ pub(crate) async fn record_robots<F: Fetch>(
             });
             let mut page = plain_page(id, &result, cfg);
             page.headers = header_rows(&result, cfg);
+            batch
+                .ext
+                .extend(crate::worker::content_length_fact(id, &result, cfg));
             batch.pages.push(page);
         }
         batch.robots.push(write);

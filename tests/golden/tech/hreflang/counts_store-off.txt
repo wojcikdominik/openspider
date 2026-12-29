@@ -13,3 +13,5 @@ Missing Self Reference: 0
 Not Using Canonical: 0
 Missing X-Default: 0
 Outside <head>: 0
+Self Reference Only: 0
+Hreflang Language Differs From HTML Lang: 0

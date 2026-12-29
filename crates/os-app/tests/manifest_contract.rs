@@ -42,7 +42,10 @@ const CATALOG_4_4: &[&str] = &[
     "crawl.saveAs",
     "crawl.recrawl",
     "crawl.remove",
+    "crawl.errorRecheckPreview", // CRAWL-131, UI-114 (Nachtrag 27.12.2026)
+    "crawl.errorRecheck",
     "crawl.addUrls",
+    "crawl.hostAction", // CRAWL-149
     "crawl.path",
     "analysis.start",
     "analysis.status",
@@ -88,6 +91,8 @@ const CATALOG_4_4: &[&str] = &[
     "config.schema",
     "config.diff",
     "config.testRules",
+    "config.issueCatalog",        // UI-151
+    "config.positionRulePreview", // INTEG-085: Vorschau der Trefferzahl
     "crawls.list",
     "crawls.rename",
     "crawls.move",
@@ -121,6 +126,12 @@ const CATALOG_4_4: &[&str] = &[
     "viz.words",
     "viz.exportCsv",
     "viz.focusInMain",
+    // M4-E02 (UI-101, INTEG-186)
+    "viz.clusterInfo",
+    "viz.cluster",
+    "viz.clusterResult",
+    "viz.clusterLinks",
+    "viz.clusterCsv",
     "mcp.status",
     "mcp.start",
     "mcp.stop",
@@ -172,6 +183,11 @@ const CATALOG_3_6A: &[&str] = &[
     "diag.previewBundle",
     "projects.list",
     "crawls.checkLocation",
+    // OUT-287: Projekt löschen, Vergleiche der Löschrückfrage, Änderungszähler des gemeinsamen Index.
+    "projects.delete",
+    "crawls.comparisons",
+    "crawls.generation",
+    "crawls.control",
     "export.multi",
     "export.presetList",
     "export.presetSave",
@@ -262,20 +278,82 @@ const CATALOG_M4: &[&str] = &[
     "ai.suggestCheck",
     "ai.suggestRecheck",
     "ai.suggestFocusImport",
+    // M4-V02 (additiv): „Bild anzeigen“ (AI-026), Umsetzungskontrolle (AI-078).
+    "ai.suggestImage",
+    "ai.suggestImplementation",
     // M4-D02b (additiv): Zustand der KI-Läufe (Stoppen, Kostenbestätigung, Rate-Limit-Hinweis).
     "ai.runStatus",
+    // M4-E01: Sätze (INTEG-188) und Suche (INTEG-185).
+    "ai.semanticStatus",
+    "ai.semanticSelect",
+    "ai.semanticSearch",
+    // M4-L01: interne Linkvorschläge (AI-090 bis AI-093).
+    "ai.linksPlan",
+    "ai.linksList",
+    "ai.linksSet",
+    "ai.linksReview",
+    // M4-R01: Redirect-Mapping (AI-080 bis AI-084).
+    "ai.redirectsPlan",
+    "ai.redirectsList",
+    "ai.redirectsSet",
+    "ai.redirectsCheck",
+    "ai.redirectsExport",
+    // M4-M01: Maßnahmenplan (AI-106, AI-107).
+    "ai.auditPlan",
+    "ai.auditGet",
+    "ai.auditExport",
     // M4-U02 (AI-015, Freigabe des Orchestrators 01.12.2026, F3 (a)): KI-Cache übernehmen und leeren.
     "ai.cacheImport",
     "ai.cacheClear",
     // M4-D06 (AI-030/AI-031, additiv): Fragenbibliothek und Fragen-Editor.
     "ai.questionsSave",
     "ai.questionsActivate",
+    // M4-D06b (AI-035, additiv): Ausführung je Frage, auch für Systemfragen.
+    "ai.questionsRouting",
     "ai.questionsCopy",
     "ai.questionsEditCopy",
     "ai.questionsDelete",
     "ai.questionsImport",
     "ai.questionsExport",
     "ai.questionsDiff",
+    // M4-P02 (INTEG-162): Prüfung im Editor und Lauf der eigenen Prompts.
+    "ai.promptsCheck",
+    "ai.promptsRun",
+    // M4-P03 (INTEG-168 bis -170, additiv): Prompt-Bibliothek und Prompt-Tester.
+    "ai.promptsLibrary",
+    "ai.promptsTest",
+    // M4-B01 (AI-100 bis AI-105, additiv): „Frag den Crawl“.
+    "ai.askSchema",
+    "ai.askPlan",
+    "ai.askExecute",
+    "ai.askRows",
+    "ai.askFilter",
+    "ai.askQueries",
+    "ai.askSave",
+    "ai.askDelete",
+];
+
+/// evnxt (12-evnxt.md, Abschnitt E, Zeile EV-04): Befehle zu CLOUD-001 bis 003, 010 bis 014, 017 und 018.
+const CATALOG_EVNXT: &[&str] = &[
+    "evnxt.status",
+    "evnxt.connect",
+    "evnxt.disconnect",
+    "evnxt.refresh",
+    "evnxt.openService",
+    "evnxt.consentStatus",
+    "evnxt.consentGrant",
+    "evnxt.consentWithdraw",
+    "evnxt.prepare",
+    "evnxt.send",
+    "evnxt.resume",
+    "evnxt.cancel",
+    "evnxt.retryNow",
+    "evnxt.answer",
+    "evnxt.discard",
+    "evnxt.sends",
+    "evnxt.uploads",
+    "evnxt.openReport",
+    "evnxt.cloudCrawlPreview",
 ];
 
 /// `long_running` laut den Tabellen (liefert sofort einen `OpHandle`).
@@ -292,6 +370,7 @@ const LONG_RUNNING: &[&str] = &[
     "tasks.run",
     "tasks.export",
     "tasks.import",
+    "projects.delete",
     "segment.preview",
     "segment.reassign",
     "auth.openLogin",
@@ -301,6 +380,7 @@ const LONG_RUNNING: &[&str] = &[
     "crawl.saveAs",
     "crawl.recrawl",
     "crawl.remove",
+    "crawl.errorRecheck",
     "crawl.addUrls",
     "analysis.start",
     "detail.sourceDiff",
@@ -317,6 +397,7 @@ const LONG_RUNNING: &[&str] = &[
     "export.issues",
     "export.sidebar",
     "viz.exportCsv",
+    "viz.cluster",
     // Plan M4 3.3 (M4-F02): KI-Läufe
     "ai.accountsTest",
     "ai.decisionsRun",
@@ -328,6 +409,8 @@ const LONG_RUNNING: &[&str] = &[
     "ai.auditRun",
     "ai.semanticRun",
     "ai.searchRun",
+    "ai.promptsRun",
+    "ai.promptsTest",
 ];
 
 fn names() -> Vec<&'static str> {
@@ -346,6 +429,7 @@ fn registry_contains_exactly_the_documented_commands() {
         .iter()
         .chain(CATALOG_3_6A)
         .chain(CATALOG_M4)
+        .chain(CATALOG_EVNXT)
         .copied()
         .collect();
     let missing: Vec<_> = want.difference(&have).collect();
@@ -369,7 +453,8 @@ fn domains_are_the_documented_ones() {
         // M3-K01 (K3-01)
         "chromium", // M3-C01 (OUT-246/OUT-247)
         "crash",    // Plan M4 3.3 (M4-F02)
-        "ai",
+        "ai",       // 12-evnxt.md (EV-04)
+        "evnxt",
     ]
     .into_iter()
     .collect();

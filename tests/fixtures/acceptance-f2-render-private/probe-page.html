@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><title>vorher</title></head>
+<body>
+<p id="state">start</p>
+<script>
+// Spricht per fetch() und per eingefügtem <img> zwei Ziele auf Loopback an (IP-Literal und Hostname).
+// Die Pfade tragen die Nummer n aus der Query, damit jeder Render-Durchgang eigene Zähler hat.
+(function () {
+  var n = new URLSearchParams(location.search).get('n') || '0';
+  var port = '{{PORT}}';
+  var targets = ['127.0.0.1', ['intra', 'test'].join('.')];
+  targets.forEach(function (h, i) {
+    var base = 'http://' + h + ':' + port + '/' + 'probe' + '/' + n + '-' + i;
+    fetch(base + '-fetch.txt').catch(function () {});
+    var img = new Image();
+    img.src = base + '-img.png';
+    document.body.appendChild(img);
+  });
+  document.title = 'gerendert-' + n;
+  document.getElementById('state').textContent = 'skript-gelaufen-' + n;
+})();
+</script>
+</body>
+</html>

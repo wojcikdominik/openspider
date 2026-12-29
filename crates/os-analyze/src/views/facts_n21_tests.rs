@@ -203,3 +203,104 @@ fn per_row_memberships_reproduce_the_filter_counts() {
         .iter()
         .all(|m| m.ids.iter().all(|id| ids[..2].contains(id))));
 }
+
+// spec: AI-100
+#[test]
+fn issue_hits_skip_a_stored_zero_only_while_it_is_valid() {
+    let (_dir, cfg, file) = fixture();
+    let hits = || {
+        let hits = crate::issues::hits(&file, false, &os_model::CancelToken::new()).unwrap();
+        let hits: Vec<_> = hits
+            .into_iter()
+            .map(|h| (h.issue_name, h.url_ids))
+            .collect();
+        hits
+    };
+    let all = hits();
+    let (tab, _) = all[0].0.split_once(": ").unwrap();
+    let rest: Vec<_> = all
+        .iter()
+        .filter(|(name, _)| !name.starts_with(&format!("{tab}: ")))
+        .cloned()
+        .collect();
+    assert!(!rest.is_empty() && rest.len() < all.len());
+
+    // Stored counts do not change the result.
+    overview_facts(&file, &cfg, &os_model::CancelToken::new()).unwrap();
+    assert!(persist(&file).unwrap());
+    assert_eq!(hits(), all);
+
+    // A planted zero shows whether the stored counts are used: Only then the issues of the tab are missing.
+    let plant = || {
+        let tabs = crate::tabs::configured_for_file(&cfg, &file);
+        let def = tabs.iter().find(|t| t.id == tab).unwrap();
+        let mut counts = super::super::filter_counts(&file, &cfg).unwrap();
+        counts.retain(|c| c.tab == tab);
+        for count in &mut counts {
+            count.count = count.count.map(|_| 0);
+        }
+        let v = version(&file).unwrap();
+        let entry = view_cache::Entry {
+            step_stamp: v.stamp,
+            built_seq: v.seq,
+            data: serde_json::to_vec(&counts).unwrap(),
+        };
+        let signature = tab_signature(def, &signature_config(&cfg));
+        assert!(view_cache::save(&file, &format!("{TAB_KEY}{tab}"), &signature, &entry).unwrap());
+    };
+    plant();
+    assert_eq!(hits(), rest);
+
+    // Running and paused crawls are always evaluated.
+    for state in ["Running", "Paused"] {
+        file.set_meta("state", state).unwrap();
+        assert_eq!(hits(), all, "{state}");
+    }
+    file.set_meta("state", "Completed").unwrap();
+    assert_eq!(hits(), rest);
+
+    // New data (URLs crawled again), removed URLs, and no stored counts at all.
+    let seq = os_store::queries::change_seq(file.conn()).unwrap() + 1;
+    file.set_meta("change_seq", &seq.to_string()).unwrap();
+    assert_eq!(hits(), all);
+    plant();
+    assert_eq!(hits(), rest);
+    file.set_meta("reset_seq", &seq.to_string()).unwrap();
+    assert_eq!(hits(), all);
+    plant();
+    assert_eq!(hits(), rest);
+    assert!(view_cache::clear(&file).unwrap());
+    assert_eq!(hits(), all);
+}
+
+// spec: AI-100
+#[test]
+fn issue_hits_on_several_connections_equal_the_filters_of_the_tabs() {
+    let (_dir, cfg, file) = fixture();
+    let tabs = crate::tabs::configured_for_file(&cfg, &file);
+    let ids: Vec<i64> = file
+        .conn()
+        .prepare("SELECT id FROM urls WHERE in_tables = 1")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let expected = super::super::filter_members_in(&tabs, &file, &cfg, &ids).unwrap();
+    let cancel = os_model::CancelToken::new();
+    let all = || super::super::filter_members_all(&tabs, &file, &cfg, &cancel);
+    assert_eq!(all().unwrap(), expected);
+    let before = crate::views::PARALLEL_PASSES.with(|n| n.get());
+    crate::views::FORCE_PARALLEL.with(|f| f.set(true));
+    let split = all();
+    cancel.cancel();
+    let cancelled = all();
+    crate::views::FORCE_PARALLEL.with(|f| f.set(false));
+    assert_eq!(split.unwrap(), expected);
+    assert_eq!(
+        crate::views::PARALLEL_PASSES.with(|n| n.get()),
+        before + 1,
+        "without a silent fallback"
+    );
+    assert!(cancelled.is_err());
+}

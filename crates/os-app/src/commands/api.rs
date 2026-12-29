@@ -888,6 +888,7 @@ fn data_settings(mut value: serde_json::Value) -> serde_json::Value {
             "account",
             "oauth_client_id",
             "lighthouse_path",
+            "send_headers",
         ] {
             object.remove(key);
         }
@@ -1875,6 +1876,11 @@ pub fn register(r: &mut Registry) {
 
 // Additive export access to the same persisted/session-only accounts (M2-X03, K2-61).
 pub fn export_credentials(app: &App) -> Arc<Credentials> {
+    app.ext::<ApiState>().credentials(app).clone()
+}
+
+/// Zugangsdaten aller API-Quellen samt Sitzungsschlüsseln (evnxt: Suche nach bekannten Geheimnissen, CLOUD-011).
+pub(crate) fn credentials(app: &App) -> Arc<Credentials> {
     app.ext::<ApiState>().credentials(app).clone()
 }
 

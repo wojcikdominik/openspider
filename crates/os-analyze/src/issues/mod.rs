@@ -12,7 +12,9 @@
 //! Schreibweisen mit `_` statt `.` und ein führendes `:` (benannter SQL-Parameter) gelten gleich. Fehlt der
 //! Parameter, gilt der Standardwert aus `CrawlConfig::default()`.
 
+mod ai;
 mod catalog;
+mod overrides;
 mod render;
 
 use std::sync::OnceLock;
@@ -21,10 +23,15 @@ use os_model::{IssuePriority, IssueType, Value};
 
 use crate::views::FilterCount;
 
+pub(crate) use ai::required_questions;
+pub use ai::{Issues, DETECTION, DETECTION_AI};
 pub use catalog::{
-    m1_source, override_share, parse_catalog, texts_m1_source, validate, CatalogError,
-    CatalogProblem, SplitFiles, ALLOWED_PLACEHOLDERS, OVERRIDE_REASON_PREFIXES, PRIORITY_RULES,
-    SPLIT_FILES, TYPE_RULES,
+    m1_source, override_share, parse_catalog, prepared_entries, texts_m1_source, validate,
+    CatalogError, CatalogProblem, SplitFiles, ALLOWED_PLACEHOLDERS, OVERRIDE_REASON_PREFIXES,
+    PREPARED_FILES, PRIORITY_RULES, SPLIT_FILES, TYPE_RULES,
+};
+pub use overrides::{
+    normalize as normalize_overrides, warnings as override_warnings, IssueShow, UNKNOWN_ISSUE,
 };
 pub use render::{doc_page, filter_label, matches_filter};
 
@@ -69,6 +76,8 @@ pub struct CatalogEntry {
     pub priority_rule: String,
     /// Begründung, wenn der Benchmark von der Herleitung abweicht.
     pub override_reason: Option<String>,
+    /// Voraussetzungen (`ai-question:<id>`, 08 AI-041); mit `|` getrennte Fragen sind Alternativen.
+    pub requires: Vec<String>,
     /// Filter braucht die Crawl-Analyse.
     pub needs_crawl_analysis: bool,
     /// Schlüssel der Texte.
@@ -76,6 +85,15 @@ pub struct CatalogEntry {
     /// Platzhalter der Texte (`{max}`, `{min}`, `{unit}`, `{threshold}`) und der Konfigurationspfad, aus dem
     /// ihr Wert stammt, z. B. `("max", "title.max_chars")`.
     pub text_params: Vec<(String, String)>,
+    /// Ab Werk eingeschaltet (UI-151); sonst erscheint der Befund erst, wenn der Nutzer ihn einschaltet.
+    pub default_enabled: bool,
+}
+
+impl CatalogEntry {
+    /// Kennzeichen `Detection` (08 AI-041): `AI` für Issues aus KI-Antworten.
+    pub fn detection(&self) -> Option<&'static str> {
+        required_questions(self).next().map(|_| DETECTION_AI)
+    }
 }
 
 /// Beschreibung und Behebung eines Issues.
@@ -121,9 +139,21 @@ pub fn catalog() -> &'static [CatalogEntry] {
     })
 }
 
-/// Der Katalogeintrag zu einem `doc_key`.
+/// Einträge, die nur bei aktiver Frage gelten (08 AI-041). Ausgabewege nehmen [`Issues`], nie diese Liste.
+fn conditional() -> &'static [CatalogEntry] {
+    static ENTRIES: OnceLock<Vec<CatalogEntry>> = OnceLock::new();
+    ENTRIES.get_or_init(|| match catalog::load_conditional() {
+        Ok(entries) => entries,
+        Err(e) => panic!("Issue-Katalog ist ungültig: {e}"),
+    })
+}
+
+/// Der Katalogeintrag zu einem `doc_key`, auch der eines Issues, das eine aktive Frage voraussetzt.
 pub fn entry_by_doc_key(doc_key: &str) -> Option<&'static CatalogEntry> {
-    catalog().iter().find(|e| e.doc_key == doc_key)
+    catalog()
+        .iter()
+        .chain(conditional())
+        .find(|e| e.doc_key == doc_key)
 }
 
 /// Der Katalogeintrag zu Tab und Filter. Der Filtername darf der Katalogschreibweise mit Platzhaltern
@@ -167,14 +197,79 @@ fn priority_order(p: IssuePriority) -> u8 {
     }
 }
 
+/// Alle Befunde mit den betroffenen URLs, aus denselben Filtern wie [`Issues::from_counts`]: Quelle der Sicht `q_issues`
+/// (08 AI-100, [`os_store::readonly_sql::IssueSource`]). `ai_on` = Schalter „KI (Vorschau)“. Ausgewertet werden nur
+/// Filter mit Eintrag im Katalog, und davon nicht die, deren gespeicherter Zähler für genau diesen Datenstand 0 ist.
+pub fn hits(
+    file: &os_store::CrawlFile,
+    ai_on: bool,
+    cancel: &os_model::CancelToken,
+) -> Result<Vec<os_store::read_api::IssueHits>, String> {
+    let text = |e: &dyn std::fmt::Display| e.to_string();
+    // Zähler und Auswertung sehen denselben Stand.
+    let _snapshot = file.conn().unchecked_transaction().map_err(|e| text(&e))?;
+    let cfg = file.config().map_err(|e| text(&e))?;
+    let mut tabs = crate::tabs::configured_for_switch(&cfg, Some(file), ai_on);
+    let issues = Issues::new(&cfg);
+    let entry = |tab: &str, filter: &str, label: &str| {
+        issues
+            .entry_for(tab, filter)
+            .or_else(|| issues.entry_for(tab, label))
+    };
+    let cfg_json = serde_json::to_value(&cfg).map_err(|e| text(&e))?;
+    for tab in &mut tabs {
+        let counts = crate::views::stored_counts(file, &cfg, tab).map_err(|e| text(&e))?;
+        let empty = |filter: &str| {
+            let mut counts = counts.iter().flatten();
+            counts.any(|c| c.filter == filter && c.count == Some(0))
+        };
+        let id = tab.id;
+        tab.filters.retain(|f| {
+            let label = crate::names::label_with(f.id, &cfg_json);
+            entry(id, f.id, &label).is_some() && !empty(f.id)
+        });
+    }
+    tabs.retain(|t| !t.filters.is_empty());
+    let members =
+        crate::views::filter_members_all(&tabs, file, &cfg, cancel).map_err(|e| text(&e))?;
+    Ok(members
+        .into_iter()
+        .filter(|m| !m.ids.is_empty())
+        .filter_map(|m| {
+            let label = crate::names::label_with(&m.filter, &cfg_json);
+            let entry = entry(&m.tab, &m.filter, &label)?;
+            Some(os_store::read_api::IssueHits {
+                issue_id: entry.id.clone(),
+                issue_name: format!("{}: {label}", m.tab),
+                tab: m.tab,
+                filter: label,
+                issue_type: entry.issue_type.to_string(),
+                issue_priority: entry.priority.to_string(),
+                url_ids: m.ids,
+            })
+        })
+        .collect())
+}
+
 /// Issue-Zeilen aus den Filterzählern (nur Zähler > 0 im Zustand „bereit“), sortiert nach Typ
-/// (Issue → Warning → Opportunity), Priorität (High → Medium → Low), `count` absteigend, Name (UI-062).
+/// (Issue → Warning → Opportunity), Priorität (High → Medium → Low), `count` absteigend, Name (UI-062). Nur der
+/// mitgelieferte Katalog; Ausgabewege mit Konfiguration nehmen [`Issues::from_counts`].
 pub fn issues_from_counts(counts: &[FilterCount]) -> Vec<IssueRow> {
+    rows_from_counts(counts, 1, &|tab, filter| {
+        entry_for(tab, filter).filter(|e| e.default_enabled)
+    })
+}
+
+fn rows_from_counts<'a>(
+    counts: &[FilterCount],
+    min: u64,
+    entry_for: &dyn Fn(&str, &str) -> Option<&'a CatalogEntry>,
+) -> Vec<IssueRow> {
     let mut rows: Vec<IssueRow> = counts
         .iter()
         .filter(|c| c.state.yields_rows())
         .filter_map(|c| {
-            let n = c.count.filter(|n| *n > 0)?;
+            let n = c.count.filter(|n| *n >= min)?;
             let entry = entry_for(&c.tab, &c.filter).or_else(|| entry_for(&c.tab, &c.label))?;
             Some(IssueRow {
                 id: entry.id.clone(),

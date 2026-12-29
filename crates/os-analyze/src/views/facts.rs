@@ -58,11 +58,13 @@ fn memory() -> &'static Memory {
 /// wird neu gezählt. Jede andere Änderung des Profils ändert diese Zeichenkette und verwirft weiter alle Stücke; ein neuer
 /// Datenstand (`change_seq`, Analyse-Stempel) verwirft sie ohnehin ([`with_entry`], [`stored`]).
 fn signature_config(cfg: &CrawlConfig) -> String {
-    if cfg.ai.thresholds.is_empty() {
+    if cfg.ai.thresholds.is_empty() && cfg.issues.overrides.is_empty() {
         return serde_json::to_string(cfg).unwrap_or_default();
     }
     let mut without = cfg.clone();
     without.ai.thresholds.clear();
+    // UI-151: Anpassungen ändern nur die Einstufung, nie einen Zähler; sie wirken ohne neue Zählung.
+    without.issues.overrides.clear();
     serde_json::to_string(&without).unwrap_or_default()
 }
 
@@ -114,6 +116,28 @@ fn stored<T: serde::de::DeserializeOwned>(
     Ok(view_cache::load(file, key, signature)?
         .filter(|e| e.built_seq == v.seq && e.step_stamp == v.stamp)
         .and_then(|e| serde_json::from_slice(&e.data).ok()))
+}
+
+/// Counts of `tab` for a finished crawl, if `view_cache` holds them for exactly the current data version, analysis state,
+/// configuration and tab definition. A running or paused crawl has none.
+pub(crate) fn stored_counts(
+    file: &CrawlFile,
+    cfg: &CrawlConfig,
+    tab: &TabDef,
+) -> Result<Option<Vec<FilterCount>>, ViewError> {
+    if matches!(
+        file.get_meta("state")?.as_deref(),
+        None | Some("Running" | "Paused")
+    ) {
+        return Ok(None);
+    }
+    let signature = tab_signature(tab, &signature_config(cfg));
+    stored(
+        file,
+        &format!("{TAB_KEY}{}", tab.id),
+        &signature,
+        &version(file)?,
+    )
 }
 
 /// Runs `f` on the memory entry of this file and data version, replacing an outdated entry.

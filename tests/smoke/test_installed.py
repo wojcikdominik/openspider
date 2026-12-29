@@ -126,8 +126,16 @@ class CrossPlatformContract(unittest.TestCase):
             self.assertIn('Hardware prüfen', compare.compare(root))
             changed = root / 'windows-11-arm/nsis/javascript.csv'
             changed.write_bytes(changed.read_bytes().replace(b'200', b'500'))
-            with self.assertRaises(AssertionError):
+            other = root / 'macos-15/dmg/text.csv'
+            other.write_bytes(other.read_bytes() + b'{BASE}/extra,200\n')
+            with self.assertRaises(AssertionError) as caught:
                 compare.compare(root)
+            message = str(caught.exception)
+            # Every deviating export is listed, with address, column and both values.
+            self.assertIn("windows-11-arm/nsis/javascript", message)
+            self.assertIn("['{BASE}/'] 'Status Code': '500', reference '200'", message)
+            self.assertIn("macos-15/dmg/text", message)
+            self.assertIn("row 3: only in export: ['{BASE}/extra']", message)
             changed.unlink()
             with self.assertRaises(FileNotFoundError):
                 compare.compare(root)

@@ -100,6 +100,7 @@ describe("Bibliotheksdialog (AI-031 [M4])", () => {
     expect(calls("ai.questionsEditCopy").map((c) => c.args)).toEqual([{ id: "page-type" }]);
     const editor = editorDialog();
     expect(editor.textContent).toContain("AI Page Type (custom)");
+    fireEvent.click(within(editor).getByRole("tab", { name: "JSON" }));
     const area = within(editor).getByRole("textbox") as HTMLTextAreaElement;
     expect(area.value).toContain('"page-type-custom"');
     expect(calls("ai.questionsSave").filter((c) => !(c.args as { dryRun?: boolean }).dryRun)).toEqual([]);
@@ -188,6 +189,7 @@ describe("Fragen-Editor, JSON-Ansicht (AI-030 [M4])", () => {
     await waitFor(() => expect(document.querySelector("[data-ai-question-editor]")).not.toBeNull());
     const scope = () => scopeOf(editorDialog(), "Scope");
     expect(scope().textContent).not.toContain(HINT_EN);
+    fireEvent.click(within(editorDialog()).getByRole("tab", { name: "JSON" }));
     const area = within(editorDialog()).getByRole("textbox") as HTMLTextAreaElement;
     const def = JSON.parse(area.value) as Record<string, unknown>;
     fireEvent.change(area, { target: { value: JSON.stringify({ ...def, scope: { segment: "Blog" } }, null, 2) } });
@@ -209,6 +211,7 @@ describe("Fragen-Editor, JSON-Ansicht (AI-030 [M4])", () => {
     await openLibrary();
     fireEvent.click(button(libraryDialog(), "New question …"));
     await waitFor(() => expect(document.querySelector("[data-ai-question-editor]")).not.toBeNull());
+    fireEvent.click(within(editorDialog()).getByRole("tab", { name: "JSON" }));
     const area = within(editorDialog()).getByRole("textbox") as HTMLTextAreaElement;
     const def = JSON.parse(area.value) as Record<string, unknown>;
     fireEvent.change(area, { target: { value: JSON.stringify({ ...def, id: "Product-Page" }, null, 2) } });

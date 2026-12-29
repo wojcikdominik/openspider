@@ -1,0 +1,8 @@
+{
+  "_comment": "CRAWL-146 (Nachtrag 11.12.2026): Meldungen, wie os-app sie aus der Host-Steuerung des Kerns in den Tick legt.",
+  "throttledSite": { "level": "warning", "code": "crawl-throttled", "args": { "host": "site.test" } },
+  "clearedSite": { "level": "info", "code": "crawl-throttle-cleared", "args": { "host": "site.test" } },
+  "throttledShop": { "level": "warning", "code": "crawl-throttled", "args": { "host": "shop.site.test" } },
+  "clearedShop": { "level": "info", "code": "crawl-throttle-cleared", "args": { "host": "shop.site.test" } },
+  "crawlDelay": { "level": "info", "code": "crawl-delay", "args": { "origin": "https://site.test", "seconds": 2, "applied": false, "effectiveSeconds": 0, "capped": false } }
+}

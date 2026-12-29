@@ -1,0 +1,11 @@
+Address,Closest Semantically Similar Address,Semantic Similarity Score,No. Semantically Similar,Semantic Relevance Score
+https://embed.test/dehnen,https://embed.test/halbmarathon,0.640000,0,0.771432
+https://embed.test/ernaehrung,https://embed.test/halbmarathon,0.640000,0,0.771432
+https://embed.test/halbmarathon,https://embed.test/dehnen,0.640000,0,0.771432
+https://embed.test/laufschuhe-a,https://embed.test/laufschuhe-b,0.970000,2,0.905508
+https://embed.test/laufschuhe-b,https://embed.test/laufschuhe-a,0.970000,2,0.904847
+https://embed.test/laufschuhe-c,https://embed.test/laufschuhe-a,0.965000,2,0.904187
+https://embed.test/lauftechnik,https://embed.test/dehnen,0.640000,0,0.771432
+https://embed.test/regeneration,https://embed.test/dehnen,0.640000,0,0.771432
+https://embed.test/steuerrecht,https://embed.test/dehnen,0.080000,0,0.227203
+https://embed.test/trainingsplan,https://embed.test/dehnen,0.640000,0,0.771432

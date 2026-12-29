@@ -38,7 +38,7 @@ use crate::decide::{self, LinkDecision};
 use crate::diag;
 use crate::error::EngineError;
 use crate::frontier::{
-    Cand, Core, CrawlScope, Purpose, QueueItem, COUNTER_REDIRECT_LIMIT, F_IN_TABLES,
+    Cand, Core, CrawlScope, FoundVia, Purpose, QueueItem, COUNTER_REDIRECT_LIMIT, F_IN_TABLES,
 };
 use crate::progress::ProgressTracker;
 use crate::redirect::{self, RedirectTarget};
@@ -69,6 +69,12 @@ pub(crate) struct Control {
     pub stop: AtomicU8,
     /// Grund einer Pause, die die Engine selbst auslöst (Speicherplatz): `(Code, Meldung)`.
     pub reason: Mutex<Option<(&'static str, String)>>,
+    /// Eingriffe des Nutzers bei pausierten Hosts (CRAWL-149).
+    pub host_actions: Mutex<Vec<(String, crate::host_pause::HostAction)>>,
+    /// Alle Host-Pausen aufheben („Fortsetzen“ aus einem anderen Prozess, OUT-286).
+    pub resume_hosts: std::sync::atomic::AtomicBool,
+    /// Der Prozess behält den Crawl nach der Pause und wartet auf das Fortsetzen (OUT-286).
+    pub hold: std::sync::atomic::AtomicBool,
 }
 
 /// Kein Stopp angefordert.
@@ -86,6 +92,17 @@ pub(crate) fn page_body_limit(cfg: &CrawlConfig) -> u64 {
     }
 }
 
+/// Body-Grenze eines Abrufs: Von einer externen Prüfung wird nur der Status gebraucht (CRAWL-156,
+/// `limits.external_body_kb`); wird eine externe Seite wegen „immer folgen“ ausgewertet, gilt „Max. Seitengröße“
+/// (Klärung 6). Der kleinere der beiden Werte gewinnt.
+fn body_limit(cfg: &CrawlConfig, purpose: Purpose) -> u64 {
+    let page = page_body_limit(cfg);
+    match cfg.limits.external_body_kb {
+        kb if kb != 0 && purpose == Purpose::External => page.min(kb.saturating_mul(1024)),
+        _ => page,
+    }
+}
+
 /// Zustand, den alle Worker und die Steuerschleife teilen.
 pub(crate) struct Shared<F: Fetch> {
     pub render_session: crate::render_glue::Session,
@@ -96,7 +113,9 @@ pub(crate) struct Shared<F: Fetch> {
     pub clock: Arc<dyn Clock>,
     pub scope: CrawlScope,
     pub rules: os_url::RuleSet,
-    pub gate: RobotsGate,
+    /// „Nicht verfolgen“ nach Link-Position (INTEG-085).
+    pub position_rules: crate::position_rules::PositionRules,
+    pub gate: Arc<RobotsGate>,
     pub pcfg: ParseConfig,
     pub core: Mutex<Core>,
     pub ctl: Arc<Control>,
@@ -114,6 +133,11 @@ pub(crate) struct Shared<F: Fetch> {
     /// Sitzung der KI-Warteschlange dieses Laufs (M4-D05; leer ohne `EngineDeps::ai_queue`): erhält je interner
     /// Seiten-URL die Eingabefelder nach AI-032.
     pub ai: std::sync::OnceLock<Arc<dyn os_model::ai::hook::AiQueueSession>>,
+    /// „Neu crawlen“ mit Schalter und Option „KI-Eingaben speichern“ (08 AI-032): Die Eingaben gehen mit der Seite in die
+    /// Crawl-Datei; ohne Sitzung, also ohne KI-Request.
+    pub store_ai_inputs: AtomicBool,
+    /// Prüfung der Social-Bilder (TECH-323).
+    pub social: crate::social::Social,
 }
 
 impl<F: Fetch> Shared<F> {
@@ -127,6 +151,11 @@ impl<F: Fetch> Shared<F> {
         self.ctl.notify.notify_one();
     }
 
+    /// Werden die Eingabefelder nach AI-032 gebraucht (KI-Warteschlange bzw. „Neu crawlen“)?
+    fn wants_ai_fields(&self) -> bool {
+        self.ai.get().is_some() || self.store_ai_inputs.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn lock_core(&self) -> std::sync::MutexGuard<'_, Core> {
         self.core.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -137,20 +166,32 @@ impl<F: Fetch> Shared<F> {
 }
 
 struct ActiveGuard<F: Fetch> {
+    id: i64,
     page: bool,
     sh: Arc<Shared<F>>,
 }
 
 impl<F: Fetch> Drop for ActiveGuard<F> {
     fn drop(&mut self) {
-        self.sh.lock_core().finish_worker(self.page);
+        {
+            let mut core = self.sh.lock_core();
+            core.finish_worker(self.page);
+            core.finish_probe(self.id);
+            core.finished_undisturbed = self.sh.ctl.stop.load(Ordering::SeqCst) == STOP_NONE;
+        }
         self.sh.ctl.notify.notify_one();
     }
 }
 
 /// Bearbeitet eine URL der Warteschlange (der Abruf ist bereits reserviert, `active` erhöht).
 pub(crate) async fn process<F: Fetch>(sh: Arc<Shared<F>>, item: QueueItem) {
+    process_stored(sh, item).await;
+}
+
+/// Wie [`process`]; `true`, wenn neue Daten der URL an den Writer gingen (Neu crawlen mit Abbruch, CRAWL-131).
+pub(crate) async fn process_stored<F: Fetch>(sh: Arc<Shared<F>>, item: QueueItem) -> bool {
     let _guard = ActiveGuard {
+        id: item.id.0,
         page: item.priority == 0,
         sh: Arc::clone(&sh),
     };
@@ -160,12 +201,13 @@ pub(crate) async fn process<F: Fetch>(sh: Arc<Shared<F>>, item: QueueItem) {
     diag::inc(&diag::STATS.items);
     diag::add(&diag::STATS.item_ns, started);
     match outcome {
-        Ok(()) => {}
+        Ok(stored) => return stored,
         Err(Failure::Writer) => {
             sh.abort.store(true, Ordering::SeqCst);
         }
         Err(Failure::Engine(e)) => sh.fail(e),
     }
+    false
 }
 
 pub(crate) enum Failure {
@@ -180,25 +222,63 @@ impl From<WriterGone> for Failure {
     }
 }
 
-async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(), Failure> {
+/// Der eigentliche Abruf eines Eintrags.
+pub(crate) async fn send<F: Fetch>(sh: &Shared<F>, item: &QueueItem, url: &Url) -> FetchResult {
+    // CRAWL-115: Auch als Seite behandelte Ziele („Canonicals immer folgen“) können auf fremden Hosts liegen. Externe
+    // Prüfungen senden schon wegen ihres Zwecks keine eigenen Header.
+    let foreign = item.purpose != Purpose::External && crate::robots_glue::foreign(sh, url);
+    let cookies = sh.lock_core().session_jar(item.session);
+    sh.fetcher
+        .fetch_scoped(
+            FetchRequest {
+                url: url.clone(),
+                purpose: item.purpose.fetch_purpose(),
+                cookies,
+                max_body_bytes: body_limit(&sh.cfg, item.purpose),
+                attempt: item.attempt,
+                body_limit: os_fetch::BodyLimit {
+                    max_decoded_bytes: body_limit(&sh.cfg, item.purpose),
+                    abort_media_after: Some(64 * 1024),
+                },
+            },
+            foreign,
+        )
+        .await
+}
+
+/// `true`, wenn neue Daten der URL gespeichert sind; `false`, wenn sie unverändert blieb (Pause, Stopp, Wiederholung folgt).
+async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<bool, Failure> {
     let url = Url::parse(&item.url)
         .map_err(|e| Failure::Engine(EngineError::Invalid(format!("{}: {e}", item.url))))?;
     let cfg = &*sh.cfg;
+    if let Some(stored) =
+        crate::heap(|| crate::host_pause::without_regular_fetch(sh, item, &url)).await?
+    {
+        return Ok(stored);
+    }
     let t = std::time::Instant::now();
     let _host = sh.host_pacer.acquire(&url).await;
     diag::add(&diag::STATS.host_wait_ns, t);
+    // Steht der Host inzwischen unter Verdacht, gehen die Wartenden sofort zurück, statt nacheinander noch je einen
+    // Mindestabstand abzuwarten; so lange fände seine Gegenprobe keinen freien Worker (CRAWL-149).
+    if crate::host_pause::hold_back(sh, item) {
+        return Ok(false);
+    }
 
+    // CRAWL-125: keine neue Arbeit, solange Abgerufenes zu lange ungeschrieben ist (langsame Platte). Hier für alle
+    // Wege, die eine URL erledigen (auch Sperren ohne Abruf), und nach dem Warten auf robots.txt noch einmal.
+    sh.writer.wait_for_fresh().await;
     if sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE {
         sh.lock_core().requeue(item.clone());
-        return Ok(());
+        return Ok(false);
     }
     // Optional fetcher policy: preserve an explicit target denial instead of masking it as robots failure.
     if crate::heap(|| record_target_denial(sh, item, &url)).await? {
-        return Ok(());
+        return Ok(true);
     }
     // 1. robots.txt
     let t = std::time::Instant::now();
-    let check = crate::heap(|| sh.gate.check(&*sh.fetcher, &url)).await;
+    let check = crate::heap(|| crate::robots_glue::check_robots(sh, &url)).await;
     diag::add(&diag::STATS.robots_ns, t);
     let mut sitemap_seeds = Vec::new();
     if let Some((fetch_result, write)) = check.robots_fetch {
@@ -206,38 +286,42 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
     }
     if sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE {
         sh.lock_core().requeue(item.clone());
-        return Ok(());
+        return Ok(false);
     }
     // DNS may have changed while robots.txt was fetched; check the policy again before its decision.
     if crate::heap(|| record_target_denial(sh, item, &url)).await? {
-        return Ok(());
+        return Ok(true);
     }
     match &check.decision {
         RobotsDecision::Blocked { .. } => {
             crate::heap(|| crate::robots_glue::record_blocked(sh, item, &check.decision)).await?;
-            return Ok(());
+            return Ok(true);
         }
         RobotsDecision::Allowed | RobotsDecision::ReportOnly { .. } => {}
     }
 
     // 2. Abruf: Tempo-Fachmodul erhält die inzwischen geladene robots.txt sowie die injizierte Uhr.
     sh.writer.wait_for_bytes().await;
+    sh.writer.wait_for_fresh().await;
     // Stop is checked again after byte backpressure, before opening a request.
     if sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE {
         sh.lock_core().requeue(item.clone());
-        return Ok(());
+        return Ok(false);
     }
-    sh.host_pacer
-        .before_fetch(
-            &url,
-            sh.gate.crawl_delay(&url.origin().ascii_serialization()),
-            cfg,
-            &*sh.clock,
-        )
-        .await;
+    // Wer beim Warten auf den Abstand zurückgestellt wird, belegt keinen Startplatz (CRAWL-149).
+    let go = sh.host_pacer.before_fetch_unless(
+        &url,
+        sh.gate.crawl_delay(&url.origin().ascii_serialization()),
+        cfg,
+        &*sh.clock,
+        || crate::host_pause::hold_back(sh, item),
+    );
+    if !go.await {
+        return Ok(false);
+    }
     if sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE {
         sh.lock_core().requeue(item.clone());
-        return Ok(());
+        return Ok(false);
     }
     // CRAWL-113/126: wait for the transport's global start slot here, where pause and stop still
     // cancel the wait. Inside `fetch` the request would start after the pause had been requested.
@@ -246,25 +330,14 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
         sh.host_pacer.sleep_unless_cancelled(start_delay).await;
         if sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE {
             sh.lock_core().requeue(item.clone());
-            return Ok(());
+            return Ok(false);
         }
     }
-    let cookies = sh.lock_core().session_jar(item.session);
+    if crate::host_pause::hold_back(sh, item) {
+        return Ok(false);
+    }
     let t = std::time::Instant::now();
-    let result = sh
-        .fetcher
-        .fetch(FetchRequest {
-            url: url.clone(),
-            purpose: item.purpose.fetch_purpose(),
-            cookies,
-            max_body_bytes: page_body_limit(cfg),
-            attempt: item.attempt,
-            body_limit: os_fetch::BodyLimit {
-                max_decoded_bytes: page_body_limit(cfg),
-                abort_media_after: Some(64 * 1024),
-            },
-        })
-        .await;
+    let result = crate::heap(|| send(sh, item, &url)).await;
     let fetched = diag::add_max(&diag::STATS.fetch_ns, &diag::STATS.fetch_max_ns, t);
     if fetched >= diag::SLOW_FETCH_NS {
         diag::inc(&diag::STATS.fetch_slow);
@@ -282,16 +355,23 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
         &diag::STATS.mem_fetch_bytes_max,
         fetched_bytes,
     );
-    sh.host_pacer.on_result(&url, &result, cfg, &*sh.clock);
-    if let crate::retry::RetryDecision::RetryAfter(delay) =
-        crate::retry::decide(&result, item.attempt, cfg)
+    sh.host_pacer
+        .on_item_result(&url, Some(item), &result, cfg, &*sh.clock);
+    if crate::host_pause::withhold(sh, item, &result) {
+        return Ok(false);
+    }
+    // Neu crawlen (`replace`) hat keine Warteschlange zum Fortsetzen: Nach einem Abbruch gilt das Ergebnis des laufenden
+    // Abrufs und wird gespeichert, statt auf eine Wiederholung zu warten (CRAWL-131 Nr. 5).
+    let last = item.replace && sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE;
+    if let (false, crate::retry::RetryDecision::RetryAfter(delay)) =
+        (last, crate::retry::decide(&result, item.attempt, cfg))
     {
         let mut retry = item.clone();
         retry.attempt = retry.attempt.saturating_add(1);
         sh.lock_core()
             .defer(retry, sh.clock_mono().saturating_add(delay));
         sh.ctl.notify.notify_one();
-        return Ok(());
+        return Ok(false);
     }
     // 3. Auswertung
     let mut parse_stage = diag::StageGuard::new(
@@ -307,7 +387,7 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
     // M4-D05: Eingabefelder nach AI-032 für die KI-Warteschlange, solange die Antwort noch vorliegt; im
     // Rendering-Modus mit dem gerenderten DOM (N01 E18).
     let rendered_dom = analysis.rendered_dom.take();
-    let ai_page = sh.ai.get().and_then(|_| {
+    let ai_page = if sh.wants_ai_fields() {
         crate::ai_queue::page_fields(
             cfg,
             &sh.pcfg,
@@ -318,7 +398,9 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
             analysis.facts.content_class,
             rendered_dom.as_deref(),
         )
-    });
+    } else {
+        None
+    };
     drop(rendered_dom);
     if let RobotsDecision::ReportOnly {
         would_block,
@@ -344,10 +426,18 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
         .response_time_ms
         .filter(|_| analysis.facts.status_code != 0);
     let t = std::time::Instant::now();
-    let batch = crate::heap(|| assemble(sh, item, analysis)).await?;
+    let mut batch = crate::heap(|| assemble(sh, item, analysis)).await?;
+    let ai_page = ai_page.map(|p| crate::ai_queue::with_batch(p, &batch));
+    if sh.store_ai_inputs.load(Ordering::Relaxed) {
+        batch.ai_inputs.extend(
+            ai_page
+                .iter()
+                .filter(|p| p.is_html_200() && p.source == os_model::ai::hook::InputSource::Parsed)
+                .cloned(),
+        );
+    }
     parse_stage.resize(crate::writer_thread::estimate_bytes(&batch));
     diag::add(&diag::STATS.assemble_ns, t);
-    let ai_page = ai_page.map(|p| crate::ai_queue::with_batch(p, &batch));
     let t = std::time::Instant::now();
     crate::heap(|| sh.writer.send_admitted(batch, fetched_charge)).await?;
     if let (Some(session), Some(page)) = (sh.ai.get(), ai_page) {
@@ -366,7 +456,7 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<(),
     if !sitemap_seeds.is_empty() && sh.ctl.stop.load(Ordering::SeqCst) == STOP_NONE {
         crate::heap(|| ingest_sitemaps(sh, sitemap_seeds)).await?;
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Additive policy hook; no effect for existing Fetch implementations (default: no denial).
@@ -378,7 +468,22 @@ async fn record_target_denial<F: Fetch>(
     let Some(result) = sh.fetcher.target_denial(url).await else {
         return Ok(false);
     };
-    let analysis = crate::heap(|| analyze(sh, item, url, &result)).await;
+    record_result(sh, item, url, &result, None).await?;
+    Ok(true)
+}
+
+/// Speichert ein Ergebnis ohne Antwort, das nicht aus dem Ablauf von [`run_item`] kommt.
+pub(crate) async fn record_result<F: Fetch>(
+    sh: &Arc<Shared<F>>,
+    item: &QueueItem,
+    url: &Url,
+    result: &FetchResult,
+    robots: Option<&RobotsDecision>,
+) -> Result<(), Failure> {
+    let mut analysis = crate::heap(|| analyze(sh, item, url, result)).await;
+    if let Some(decision @ RobotsDecision::ReportOnly { .. }) = robots {
+        crate::robots_glue::annotate_report_only(&mut analysis.facts, decision);
+    }
     let batch = crate::heap(|| assemble(sh, item, analysis)).await?;
     crate::heap(|| sh.writer.send(batch)).await?;
     sh.progress
@@ -386,7 +491,7 @@ async fn record_target_denial<F: Fetch>(
         .unwrap_or_else(|p| p.into_inner())
         .record_completion(sh.clock_mono(), None);
     sh.ctl.notify.notify_one();
-    Ok(true)
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -421,6 +526,30 @@ pub(crate) fn plain_page(id: UrlId, result: &FetchResult, cfg: &CrawlConfig) -> 
         headers: vec![],
         html: None,
     }
+}
+
+/// Wert von `Content-Length` als Zusatzfakt, unabhängig vom Speichern der HTTP-Header (ONPAGE-012): Daraus entsteht die Größe
+/// aller Ressourcen außer HTML und Bildern. Ohne den Header (z. B. `chunked`) steht dort 0; so bleibt „fehlt“ von
+/// „unbekannt“ (Datei einer älteren Version, kein Fakt) unterscheidbar.
+pub(crate) fn content_length_fact(
+    id: UrlId,
+    result: &FetchResult,
+    cfg: &CrawlConfig,
+) -> Option<os_model::ExtWrite> {
+    let FetchOutcome::Response(r) = &result.outcome else {
+        return None;
+    };
+    let class = content_class(header(&r.headers, "content-type"), cfg.advanced.assume_html);
+    if matches!(class, ContentClass::Html | ContentClass::Images) {
+        return None;
+    }
+    // „Seitengröße“ aus: wie bei `size_bytes` keine Größe.
+    let length = r.content_length.filter(|_| cfg.extraction.page_size);
+    Some(os_model::ExtWrite {
+        url: id,
+        key: os_model::ExtKey::from_static("http.content_length"),
+        value: os_model::Value::Int(length.map_or(0, |n| i64::try_from(n).unwrap_or(i64::MAX))),
+    })
 }
 
 pub(crate) fn header_rows(result: &FetchResult, cfg: &CrawlConfig) -> Vec<HeaderRow> {
@@ -577,7 +706,8 @@ impl Analysis {
                 + vec_bytes(&p.sd_findings)
                 + vec_bytes(&p.forms)
                 + vec_bytes(&p.custom_search)
-                + vec_bytes(&p.custom_extraction);
+                + vec_bytes(&p.custom_extraction)
+                + vec_bytes(&p.social);
             for texts in [
                 &p.titles,
                 &p.meta_descriptions,
@@ -604,6 +734,9 @@ impl Analysis {
                     + opt(&image.width_attr)
                     + opt(&image.height_attr)
                     + image.xpath.capacity();
+            }
+            for tag in &p.social {
+                bytes += tag.property.capacity() + tag.content.capacity() + opt(&tag.url);
             }
             bytes += p.minhash.as_ref().map_or(0, vec_bytes);
             for (_, value) in &p.ext {
@@ -659,6 +792,9 @@ async fn analyze<F: Fetch>(
         key: os_model::ExtKey::from_static("crawl.truncated"),
         value: os_model::Value::Bool(resp.truncated),
     });
+    a.extra
+        .ext
+        .extend(content_length_fact(item.id, result, cfg));
     if cfg.extraction.cookies {
         a.extra
             .cookies
@@ -676,6 +812,7 @@ async fn analyze<F: Fetch>(
         a.html = Some(os_model::PageHtml {
             encoding,
             body: resp.body.to_vec(),
+            truncated: resp.truncated,
         });
     }
     if resp.attempts > 1 {
@@ -757,8 +894,9 @@ async fn analyze<F: Fetch>(
             ContentClass::Html | ContentClass::Pdf
         )
     {
-        let opts = crate::render_glue::options(sh, item, resp);
+        let mut opts = crate::render_glue::options(sh, item, resp);
         if !opts.snippets.snippets.is_empty() {
+            opts.main_response_address = sh.render_session.page_address(url).await;
             match sh.render_session.render(url.as_str(), &opts).await {
                 Ok(rendered) => {
                     a.extra
@@ -833,7 +971,9 @@ async fn render_page<F: Fetch>(
     raw: ParsedPage,
     a: &mut Analysis,
 ) -> ParsedPage {
-    let opts = crate::render_glue::options(sh, item, resp);
+    let mut opts = crate::render_glue::options(sh, item, resp);
+    // CRAWL-078 (addendum 14.12.2026): pages on non-public addresses are loaded by the browser.
+    opts.main_response_address = sh.render_session.page_address(url).await;
     let mut render_stage = diag::StageGuard::new(
         &diag::STATS.mem_render_entries,
         &diag::STATS.mem_render_bytes,
@@ -963,15 +1103,16 @@ async fn render_page<F: Fetch>(
                     .filter(|l| l.doc_order == u32::MAX)
                     .cloned(),
             );
-            a.extra
-                .ext
-                .extend(crate::render_glue::comparison(&raw, &dom).into_iter().map(
-                    |(key, value)| os_model::ExtWrite {
+            a.extra.ext.extend(
+                crate::render_glue::comparison(&raw, &dom)
+                    .into_iter()
+                    .chain(crate::render_glue::wait_fact(rendered.wait_result))
+                    .map(|(key, value)| os_model::ExtWrite {
                         url: item.id,
                         key,
                         value,
-                    },
-                ));
+                    }),
+            );
             a.origins = crate::render_glue::merge(&raw, &mut dom);
             // Keep raw noindex authoritative even when a script removes it (TECH-006/105).
             if !raw.effective_index {
@@ -1022,6 +1163,12 @@ async fn render_page<F: Fetch>(
                     .cloned(),
             );
             crate::render_glue::add_resource_images(&mut dom, &rendered, &sh.cfg, &mut a.origins);
+            crate::render_glue::add_private_target_links(
+                &mut dom,
+                &rendered,
+                &sh.cfg,
+                &mut a.origins,
+            );
             // A document navigation is distinct from a history URL change.
             if let Some(target) = rendered
                 .navigation_url
@@ -1070,7 +1217,7 @@ async fn render_page<F: Fetch>(
             }
             .into();
             // Text des Inhaltsbereichs für die KI-Warteschlange aus dem gerenderten HTML (08 AI-032, N01 E18).
-            let keep_for_ai = sh.ai.get().is_some();
+            let keep_for_ai = sh.wants_ai_fields();
             if sh.cfg.extraction.store_rendered_html {
                 if keep_for_ai {
                     a.rendered_dom = Some(rendered.dom_html.clone());
@@ -1267,6 +1414,8 @@ struct Ref {
     row: bool,
     norm: Option<usize>,
     decision: LinkDecision,
+    /// Regel „Nicht verfolgen“, die den Link trifft (INTEG-085).
+    position_rule: Option<usize>,
     /// Security outlinks remain inspectable without enabling srcset discovery.
     captured_only: bool,
 }
@@ -1439,6 +1588,7 @@ async fn assemble<F: Fetch>(
     } = a;
     if let Some(page) = &parsed {
         transport_page(item.id, page, &mut extra);
+        sh.social.note(cfg, page);
     }
     if let Some(target) = &mut redirect {
         let rewritten = os_url::rewrite::apply_discovered(&cfg.rewrite, &target.target.encoded);
@@ -1470,12 +1620,22 @@ async fn assemble<F: Fetch>(
                 Some(true) => ScopeClass::Internal,
                 _ => ScopeClass::External,
             };
-            let decision = decide::decide(&ext, scope, cfg, page_follow);
+            let mut decision = decide::decide(&ext, scope, cfg, page_follow);
+            let position_rule = norm.and_then(|i| {
+                let (target, internal) = &targets.list[i];
+                sh.position_rules
+                    .find(&ext, &target.encoded, *internal)
+                    .filter(|_| crate::position_rules::governs(&decision))
+            });
+            if position_rule.is_some() {
+                decision = crate::position_rules::apply(decision);
+            }
             refs.push(Ref {
                 ext,
                 row,
                 norm,
                 decision,
+                position_rule,
                 captured_only: false,
             });
             refs.len() - 1
@@ -1620,12 +1780,25 @@ async fn assemble<F: Fetch>(
     let mut ids: Vec<Option<UrlId>> = Vec::with_capacity(refs.len());
     // Referenzen ohne Linkzeile: nur per hreflang bekannte Ziele ohne Tabellen-Sichtbarkeit (K-62)
     let mut hidden_rows = vec![false; refs.len()];
+    // INTEG-085: Regel je Referenz, sofern kein anderer Grund Vorrang hat.
+    let mut position_rules: Vec<Option<usize>> = refs.iter().map(|r| r.position_rule).collect();
     let mut image_ids: Vec<Option<UrlId>> = Vec::new();
     let mut redirect_id: Option<UrlId> = None;
     // Weiterleitungs-Flags (CRAWL-017, CRAWL-072) gehen mit der Seite in den Writer (M1.md 3.11).
     let mut url_flags: Vec<(UrlId, String, Option<String>)> = Vec::new();
+    let content_page = {
+        let render_status = extra.render.last().map(|r| r.status.as_str());
+        crate::trap_guard::content_page(cfg, item, &facts, parsed.as_ref(), render_status)
+    };
     {
         let mut core = sh.lock_core();
+        // CRAWL-153, Signal `content`: vor den Links der Seite, damit eine Sperre schon für sie gilt.
+        if let (Some((url, hash)), Some(guard)) = (content_page, &mut core.pattern_guard) {
+            if guard.page_fetched(item.id, &url, &item.url, hash, &mut disc) {
+                let flag = os_model::ext::FLAG_CONTENT_HASH.to_string();
+                url_flags.push((item.id, flag, Some(hash.to_hex())));
+            }
+        }
         for (ri, r) in refs.iter().enumerate() {
             let d = &r.decision;
             let Some(ti) = r.norm else {
@@ -1639,7 +1812,9 @@ async fn assemble<F: Fetch>(
             let (norm, internal) = &targets.list[ti];
             let lt = r.ext.link_type;
             let resource_like = lt.is_resource() || lt == LinkType::Other;
-            let outside_folder = *internal && !resource_like && outside_start_folder(sh, norm);
+            // Rahmen sind Seiten, keine Ressourcen (CRAWL-156, Nachtrag Punkt 4).
+            let page_like = !resource_like || lt == LinkType::Iframe;
+            let outside_folder = *internal && page_like && outside_start_folder(sh, norm);
             let follow_canonical = cfg.advanced.always_follow_canonicals
                 && matches!(lt, LinkType::Canonical | LinkType::HttpCanonical);
             let canonical_limit = follow_canonical
@@ -1664,6 +1839,8 @@ async fn assemble<F: Fetch>(
                 norm,
                 internal: *internal,
                 kind: DiscoveryKind::Link,
+                via: FoundVia::Link,
+                resource: os_model::ResourceKind::of_link(lt),
                 store: d.store
                     && !r.captured_only
                     && !hreflang_only
@@ -1696,6 +1873,12 @@ async fn assemble<F: Fetch>(
                 0
             };
             let id = core.discover(&cand, depth, hops, item.session, &sh.rules, &mut disc);
+            if r.position_rule.is_some()
+                && (cand.reason == Some(NotCrawledReason::OutsideScope)
+                    || core.rejects_target(norm))
+            {
+                position_rules[ri] = None;
+            }
             if hreflang_only
                 && !core
                     .lookup(&norm.encoded)
@@ -1769,10 +1952,20 @@ async fn assemble<F: Fetch>(
                     url_flags.push((item.id, redirect::FLAG_LIMIT.to_string(), None));
                 }
                 if store || crawl || limit_hit {
+                    // CRAWL-157: Der Typ einer Ressource geht über die ganze Kette mit (nur HTTP-Weiterleitungen, wie die
+                    // Ausnahme in CRAWL-152).
+                    let resource = core.resource_limits.kind_of(item.id).filter(|_| {
+                        matches!(r.kind, RedirectType::Http | RedirectType::HstsPolicy)
+                    });
                     let cand = Cand {
                         norm,
                         internal,
                         kind: DiscoveryKind::Redirect,
+                        via: FoundVia::Redirect {
+                            kind: r.kind,
+                            from_resource: item.purpose == Purpose::Resource || resource.is_some(),
+                        },
+                        resource,
                         store: store && !limit_hit,
                         crawl,
                         reason,
@@ -1841,10 +2034,13 @@ async fn assemble<F: Fetch>(
     let store_link_paths = cfg.link_positions.store;
     let mut links: Vec<LinkRow> = Vec::new();
     let mut position = 0u32;
-    let mut push_row = |links: &mut Vec<LinkRow>, r: &Ref, id: Option<UrlId>, follow: bool| {
+    // INTEG-085: Hyperlink-Zeilen mit ihrer Regel „Nicht verfolgen“.
+    let mut marks: Vec<(u32, Option<usize>)> = Vec::new();
+    let mut push_row = |links: &mut Vec<LinkRow>, i: usize, follow: bool| {
+        let r = &refs[i];
         let e = &r.ext;
         links.push(LinkRow {
-            target_id: id,
+            target_id: ids[i],
             // K-37: der Rohwert wie im Markup; das aufgelöste Ziel steht über `target_id`.
             target_raw: e.href_raw.clone(),
             link_type: e.link_type,
@@ -1866,6 +2062,9 @@ async fn assemble<F: Fetch>(
             uncrawlable_reason: e.uncrawlable_reason,
             pdf_page: e.pdf_page,
         });
+        if e.link_type == LinkType::Hyperlink && !sh.position_rules.is_empty() {
+            marks.push((position, position_rules[i]));
+        }
         position += 1;
     };
     // Mobile Alternates ergänzen die Seitenmetadaten, ohne die Positionen bestehender Rohlinks
@@ -1882,7 +2081,7 @@ async fn assemble<F: Fetch>(
     for &i in ordered_links {
         let r = &refs[i];
         if r.row && r.decision.store && !hidden_rows[i] {
-            push_row(&mut links, r, ids[i], page_follow && !r.ext.nofollow_rel);
+            push_row(&mut links, i, page_follow && !r.ext.nofollow_rel);
         }
     }
     for &i in map
@@ -1893,7 +2092,7 @@ async fn assemble<F: Fetch>(
     {
         let r = &refs[i];
         if r.row && r.decision.store && !hidden_rows[i] {
-            push_row(&mut links, r, ids[i], true);
+            push_row(&mut links, i, true);
         }
     }
     if let (Some((r, _)), Some(id)) = (&redirect_plan, redirect_id) {
@@ -1940,6 +2139,8 @@ async fn assemble<F: Fetch>(
             ..Default::default()
         });
     }
+
+    batch.ext.extend(sh.position_rules.facts(item.id, &marks));
 
     let images: Vec<ImageRow> = parsed
         .as_ref()
@@ -2244,6 +2445,12 @@ fn transport_page(url: UrlId, page: &ParsedPage, batch: &mut WriteBatch) {
         }));
     if let Some(signature) = &page.minhash {
         batch.minhash.push((url, signature.clone()));
+    }
+    if !page.social.is_empty() {
+        batch.social_tags.push(os_model::SocialTagsWrite {
+            url_id: url,
+            tags: page.social.clone(),
+        });
     }
 }
 

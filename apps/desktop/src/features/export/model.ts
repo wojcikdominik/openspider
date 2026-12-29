@@ -8,7 +8,7 @@ export type LocalFormat = "csv" | "xlsx";
 export type ExportRequest =
   | ({ kind: "view"; tab: string; filter: string } & Omit<ExportViewArgs, "path" | "format" | "allColumns">)
   | ({ kind: "detail"; disabledReason?: string } & Omit<ExportDetailArgs, "path" | "format">)
-  | { kind: "sidebar" | "issues"; which: PanelKind }
+  | { kind: "sidebar" | "issues"; which: PanelKind; /** Vorbelegung statt des zuletzt benutzten Formats. */ format?: LocalFormat; /** Name des Ergebnisses von „Frag den Crawl“ (AI-103). */ name?: string }
   | { kind: "bulk" | "report"; name: string }
   | { kind: "multi" }
   | { kind: "sitemap"; sitemapKind: "pages" | "images"; listMode: boolean; hreflangAvailable: boolean };
@@ -40,7 +40,10 @@ export function nameTarget(request: ExportRequest, format: LocalFormat): ExportT
     case "detail": return { kind: "detail", spec: request.spec, format };
     case "bulk": case "report": return { kind: request.kind, name: request.name, format };
     case "sitemap": return { kind: "sitemap", sitemapKind: request.sitemapKind };
-    case "sidebar": case "issues": return { kind: "report", name: request.which, format };
+    case "sidebar": case "issues": {
+      const name = request.which === "askCrawl" ? ["Ask the Crawl", request.name?.trim()].filter(Boolean).join(" – ") : request.which;
+      return { kind: "report", name, format };
+    }
     case "multi": return null;
   }
 }

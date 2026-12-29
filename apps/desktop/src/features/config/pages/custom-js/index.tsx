@@ -4,6 +4,7 @@ import { useT } from "../../../../i18n";
 import { useConfigValue } from "../../frame/context";
 import { definePage, f } from "../../frame/definePage";
 import { FieldFrame } from "../../frame/fields";
+import { SnippetLibrary } from "./SnippetLibrary";
 import { Action, Choice, Input, RowActions, RowIssues, coreGuard, moveRow } from "../custom-search/shared";
 interface Snippet { name: string; kind: string; code: string; timeout_s: number; content_types: string[] }
 const parseMime = (text: string) => text.split(",").map(s => s.trim()).filter(Boolean);
@@ -31,6 +32,7 @@ function Snippets() {
       <RowIssues path={`custom_js.snippets[${i}]`} />
       <RowActions index={i} count={value.length} disabled={disabled} remove={() => set(value.filter((_, n) => n !== i))} move={to => set(moveRow(value, i, to))} />
     </fieldset>)}<Action disabled={disabled || value.length >= 100} onClick={() => set([...value, { name: `Snippet ${value.length + 1}`, kind: "extraction", code: "", content_types: ["text/html"], timeout_s: 10 }])}>{t("fach-add-snippet")}</Action>
+    <SnippetLibrary taken={value.map((s) => s.name)} disabled={disabled || value.length >= 100} onAdd={(snippet) => set([...value, snippet])} />
     {value.length >= 100 && <p role="status">{t("fach-limit", { n: 100 })}</p>}<RowIssues path="custom_js.snippets" exact />
   </FieldFrame>;
 }

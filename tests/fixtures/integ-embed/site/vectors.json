@@ -1,0 +1,16 @@
+{
+ "description": "10 Seiten (INTEG-180): e0 ist das gemeinsame Thema. Laufschuhe a/b/c paarweise 0,97 / 0,965 / 0,96; sechs thematisch passende Seiten 0,8*e0 +- 0,6*e1..e3 (0,64 bzw. 0,28 untereinander); Steuerrecht nur 0,1 im Thema.",
+ "dimensions": 8,
+ "pages": [
+  {"address": "https://embed.test/laufschuhe-a", "vector": [0.8, 0.0, 0.0, 0.0, 0.6, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/laufschuhe-b", "vector": [0.8, 0.0, 0.0, 0.0, 0.55, 0.239791576, 0.0, 0.0]},
+  {"address": "https://embed.test/laufschuhe-c", "vector": [0.8, 0.0, 0.0, 0.0, 0.541666667, 0.092093866, 0.241072483, 0.0]},
+  {"address": "https://embed.test/dehnen", "vector": [0.8, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/ernaehrung", "vector": [0.8, -0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/halbmarathon", "vector": [0.8, 0.0, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/lauftechnik", "vector": [0.8, 0.0, -0.6, 0.0, 0.0, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/regeneration", "vector": [0.8, 0.0, 0.0, 0.6, 0.0, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/trainingsplan", "vector": [0.8, 0.0, 0.0, -0.6, 0.0, 0.0, 0.0, 0.0]},
+  {"address": "https://embed.test/steuerrecht", "vector": [0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.994987437]}
+ ]
+}

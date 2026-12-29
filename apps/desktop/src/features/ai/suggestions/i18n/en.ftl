@@ -73,3 +73,77 @@ ai-suggestions-start-next = Next
 ai-suggestions-start-cancel = Cancel
 ai-suggestions-blocked-running = Suggestions can be generated after the crawl or while it is paused.
 ai-suggestions-start-focus-invalid = The file has no valid "Address,Keyword" line with an address of this crawl; the existing focus terms are kept.
+
+# M4-V02: H1 (AI-074), alt text (AI-073), image preview (AI-026), implementation check (AI-078)
+ai-suggestions-element-h1 = Main heading (H1)
+ai-suggestions-element-alt = Alt text
+ai-suggestions-ctx-start-images = AI → Suggest alt texts for selected images…
+ai-suggestions-start-count-images = { $images } images · { $entries } entries
+ai-suggestions-start-count-mixed = { $pages } pages, { $images } images · { $entries } entries
+ai-suggestions-start-images-hint = Alt texts apply per image. The AI sees the image itself; it is briefly loaded from the website for this and not stored.
+ai-suggestions-start-excluded = { $count ->
+    [one] 1 image is left out (SVG or larger than 20 MB).
+   *[other] { $count } images are left out (SVG or larger than 20 MB).
+}
+ai-suggestions-length = { $length } characters
+ai-suggestions-leave-empty = leave empty (alt="")
+ai-suggestions-alt-missing = (no alt attribute)
+ai-suggestions-alt-empty = (empty, alt="")
+ai-suggestions-pages = Applies to
+ai-suggestions-pages-count = { $count ->
+    [one] 1 page
+   *[other] { $count } pages
+}
+ai-suggestions-context-page = Context from
+ai-suggestions-status-detail = Reason
+ai-suggestions-decorative = Decorative
+ai-suggestions-decorative-hint = The AI considers the image pure decoration. It can only be accepted individually, not in bulk.
+ai-suggestions-bulk-images = Accept candidate 1 for { $count } selected images
+ai-suggestions-bulk-decorative = { $count ->
+    [one] 1 decorative image stays open, please review it individually.
+   *[other] { $count } decorative images stay open, please review them individually.
+}
+ai-suggestions-violation-prefix = starts with “{ $arg }”
+ai-suggestions-violation-filename = is only the file name
+ai-suggestions-violation-same_as_title = same as the page title
+ai-suggestions-image-show = Show image
+ai-suggestions-image-hide = Hide image
+ai-suggestions-image-alt = The selected image
+ai-suggestions-image-loading = Loading image …
+ai-suggestions-image-crawl-running = No images are loaded while the crawl is running.
+ai-suggestions-image-robots = The image is blocked by robots.txt.
+ai-suggestions-image-private-target = The image is on a private address and is not loaded.
+ai-suggestions-image-auth = The image requires a login that is not available.
+ai-suggestions-image-redirects = The redirect of the image is not followed.
+ai-suggestions-image-timeout = The website did not respond in time.
+ai-suggestions-image-connection = No connection to the image.
+ai-suggestions-image-external = The image is on an external host. External images are switched off in the AI settings.
+ai-suggestions-image-external-consent = The image is on an external host. This has not been confirmed under “Confirm data flow”.
+ai-suggestions-image-http = The website responds with HTTP { $code }.
+ai-suggestions-image-too-large = The image is too large.
+ai-suggestions-image-too-small = The image is smaller than 10 pixels.
+ai-suggestions-image-format = The image format is not supported.
+ai-suggestions-impl-open = Check implementation…
+ai-suggestions-impl-title = Check implementation against an earlier crawl
+ai-suggestions-impl-previous = Earlier crawl with accepted suggestions
+ai-suggestions-impl-no-crawl = There is no other saved crawl.
+ai-suggestions-impl-run = Check
+ai-suggestions-impl-close = Close
+ai-suggestions-impl-busy = Comparing values …
+ai-suggestions-impl-count = { $count ->
+    [0] The earlier crawl contains no accepted suggestions.
+    [one] 1 accepted suggestion checked
+   *[other] { $count } accepted suggestions checked
+}
+ai-suggestions-impl-filter = Filter by implementation
+ai-suggestions-impl-all = All
+ai-suggestions-impl-implemented = Implemented
+ai-suggestions-impl-not-implemented = Not implemented
+ai-suggestions-impl-changed-differently = Changed differently
+ai-suggestions-impl-url-not-found = URL not found
+ai-suggestions-impl-url-not-available = URL not available
+ai-suggestions-impl-col-address = Address
+ai-suggestions-impl-col-element = Element
+ai-suggestions-impl-col-accepted = Accepted value
+ai-suggestions-impl-col-current = Current value
+ai-suggestions-impl-col-status = Implementation

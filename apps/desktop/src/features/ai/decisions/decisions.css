@@ -13,3 +13,5 @@
 .os-ai-decisions-bar-track { height:var(--os-size-8); background:var(--os-bg-hover); border-radius:var(--os-radius); overflow:hidden; }
 .os-ai-decisions-bar-fill { height:100%; background:var(--os-accent); }
 .os-ai-decisions-field-error { grid-column:1 / -1; margin:0; color:var(--os-badge-danger); }
+.os-ai-decisions-tools { display:flex; flex-wrap:wrap; gap:var(--os-size-8); }
+.os-ai-segments-values { list-style:none; margin:0; padding:0; }

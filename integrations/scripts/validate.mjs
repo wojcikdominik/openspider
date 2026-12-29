@@ -139,7 +139,9 @@ export function validate(base = root) {
   frontmatter(read(join(skillDir, 'SKILL.md')), true);
   checkReferences(skillDir);
   syncSkill(true, base);
-  const tools = registry();
+  const offered = registry();
+  // Skills may name the AI tools, but the catalog lists them in a section of its own: without the AI switch the server hides them.
+  const tools = registry(undefined, { preview: true });
   const fieldNames = new Set(['crawl_id', 'next_cursor', 'not_evaluated', 'filter_state', 'inlinks_cursor', 'outlinks_cursor',
     'top_issues', 'needs_crawl_analysis', 'filter_state_note']);
   const checkToolReferences = (file) => {
@@ -147,8 +149,11 @@ export function validate(base = root) {
       assert(name in tools || fieldNames.has(name), `Unknown tool/field reference ${name}: ${file}`);
     }
   };
-  const rows = [...read(join(skillDir, 'references/tools.md')).matchAll(/^\| `(\w+)` \| `(\w+)` \|/gm)];
-  assert.deepEqual(Object.fromEntries(rows.map(([, name, cls]) => [name, cls])), tools, 'Tool catalog differs from the tools offered by default (tools::offered, switch off)');
+  const catalog = (text) => Object.fromEntries([...text.matchAll(/^\| `(\w+)` \| `(\w+)` \|/gm)].map(([, name, cls]) => [name, cls]));
+  const sections = read(join(skillDir, 'references/tools.md')).split('\n## AI tools\n');
+  assert.equal(sections.length, 2, 'tools.md needs exactly one section "AI tools"');
+  assert.deepEqual(catalog(sections[0]), offered, 'Tool catalog differs from the tools offered by default (tools::offered, switch off)');
+  assert.deepEqual(catalog(sections[1]), Object.fromEntries(Object.entries(tools).filter(([name]) => !(name in offered))), 'AI tool catalog differs from tools::AI_TOOLS');
   for (const file of files(skillDir).filter((path) => path.endsWith('.md'))) {
     if (relative(skillDir, file).split(sep)[0] !== 'evals') checkToolReferences(file);
     for (const [, block] of read(file).matchAll(/```json\n([\s\S]*?)\n```/g)) {

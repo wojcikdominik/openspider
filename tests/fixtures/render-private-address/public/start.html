@@ -1,0 +1,15 @@
+<!doctype html>
+<html><head><link rel="icon" href="data:,"><title>public start</title></head><body><a href="/intra.html">intranet page</a><p id="probe">pending</p>
+<script>
+// Treated as a public page by the test renderer: its script must not reach loopback.
+(async () => {
+  let result;
+  try { await fetch("http://other.test:{{PORT}}/probe-public?via=fetch", { mode: "no-cors" }); result = "fetch=sent"; }
+  catch (e) { result = "fetch=blocked"; }
+  const img = document.createElement("img");
+  await new Promise(done => { img.onload = img.onerror = done; img.src = "http://other.test:{{PORT}}/probe-public?via=img"; document.body.append(img); });
+  const loaded = img.naturalWidth > 0;
+  img.remove();
+  document.getElementById("probe").textContent = "public-probe " + result + " img=" + (loaded ? "loaded" : "blocked");
+})();
+</script></body></html>

@@ -1,0 +1,96 @@
+# Zusätzliche Antworten für die Lesesichten (06 OUT-276, Paket S2). Der Test
+# `crates/os-engine/tests/read_views_out276.rs` kopiert `out-basic-site` in ein temporäres Verzeichnis,
+# legt `site/` darüber, hängt diese Datei an dessen `scenario.toml` an und ergänzt in `index.html` einen Link
+# auf `/s2/`. `out-basic-site` selbst bleibt unverändert (generiert, andere Goldens hängen daran).
+
+# Transportkodierungen auf Seiten von out-basic-site (statische Datei, kodiert ausgeliefert).
+[[route]]
+path = "/about.html"
+encoding = "gzip"
+
+[[route]]
+path = "/faq.html"
+encoding = "br"
+
+# Zeichensätze.
+[[route]]
+path = "/s2/utf8-header.html"
+content_type = "text/html; charset=utf-8"
+
+[[route]]
+path = "/s2/latin1-header.html"
+content_type = "text/html; charset=ISO-8859-1"
+
+[[route]]
+path = "/s2/meta-only.html"
+content_type = "text/html"
+
+[[route]]
+path = "/s2/no-charset.html"
+content_type = "text/html"
+
+[[route]]
+path = "/s2/empty.html"
+content_type = "text/html"
+
+# Antwort-Header: Mehrfach-Header, Cookies, Geheimnis-Header der festen Liste.
+[[route]]
+path = "/s2/headers.html"
+encoding = "gzip"
+set_cookie = "sid=S2-TESTGEHEIMNIS-7f3a; Path=/; HttpOnly"
+[route.headers]
+Link = ["</assets/site.css>; rel=preload; as=style", "</assets/site.js>; rel=preload; as=script"]
+X-Robots-Tag = "noarchive"
+Last-Modified = "Mon, 14 Dec 2026 08:00:00 GMT"
+Cache-Control = "max-age=60, public"
+Vary = "Accept-Encoding"
+ETag = '"abc"'
+Set-Cookie2 = "alt=S2-TESTGEHEIMNIS-7f3a; Version=1"
+Authorization = "S2-TESTWERT-authorization"
+Proxy-Authorization = "S2-TESTWERT-proxy-authorization"
+Cookie = "S2-TESTWERT-cookie"
+X-Api-Key = "S2-TESTWERT-x-api-key"
+Api-Key = "S2-TESTWERT-api-key"
+X-Auth-Token = "S2-TESTWERT-x-auth-token"
+X-Access-Token = "S2-TESTWERT-x-access-token"
+
+# Basic-Anmeldung: erst 401 mit Challenge, dann 200.
+[[route]]
+path = "/s2/secure.html"
+sequence = [401, 200]
+[route.headers]
+WWW-Authenticate = 'Basic realm="s2"'
+
+# Weiterleitungskette ohne Body: /s2/a -> /s2/b -> /s2/c.html.
+[[route]]
+path = "/s2/a"
+status = 301
+location = "/s2/b"
+
+[[route]]
+path = "/s2/b"
+status = 302
+location = "/s2/c.html"
+
+# Weiterleitung auf ein Ziel mit Nicht-ASCII-Zeichen im Hostnamen und im Pfad (ohne Body).
+[[route]]
+path = "/s2/idn"
+status = 301
+location = "http://bücher.test/s2/zielé"
+
+[[route]]
+path = "/s2/zielé"
+body = "<!doctype html><html><head><title>Ziel mit Umlaut</title></head><body><p>Ziel</p></body></html>"
+
+# Weiterleitung mit HTML-Body.
+[[route]]
+path = "/s2/moved"
+status = 301
+location = "/s2/c.html"
+body = "<!doctype html><html><head><title>Moved</title></head><body><a href=\"/s2/c.html\">weiter</a></body></html>"
+
+# Seite größer als „Max. Seitengröße“ (der Test setzt 64 KB).
+[[route]]
+path = "/s2/big.html"
+body = "<!doctype html><html><head><title>Gross</title></head><body><p>gross</p>"
+body_size = 200000

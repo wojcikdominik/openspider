@@ -174,6 +174,7 @@ async fn certificate_command_returns_the_chain_and_current_trust_decision() {
 }
 
 // spec: CRAWL-146
+// spec: CRAWL-097
 #[tokio::test(start_paused = true)]
 async fn host_throttling_is_delivered_as_a_notice_in_the_next_tick() {
     use os_engine::testing::{sim_deps, MemorySink, SimFetcher, SimPage, SimSite};
@@ -228,7 +229,24 @@ async fn host_throttling_is_delivered_as_a_notice_in_the_next_tick() {
         },
     );
     let tick = app.assemble_tick().unwrap();
-    assert!(tick.notices.iter().any(|n| n.code == "network-throttled"));
+    // Nachtrag 11.12.2026: Beginn und Ende je Host als `crawl-throttled` / `crawl-throttle-cleared` mit `host`;
+    // der Lauf ist schon zu Ende, also folgt das Ende der Drosselung im selben Tick.
+    let throttle: Vec<_> = tick
+        .notices
+        .iter()
+        .filter(|n| n.code.starts_with("crawl-throttle"))
+        .map(|n| (n.code.as_str(), n.args.get("host").and_then(|h| h.as_str())))
+        .collect();
+    assert_eq!(
+        throttle.first(),
+        Some(&("crawl-throttled", Some("site.test")))
+    );
+    assert_eq!(
+        throttle.last(),
+        Some(&("crawl-throttle-cleared", Some("site.test")))
+    );
+    assert!(throttle.iter().all(|(_, host)| *host == Some("site.test")));
+    assert!(tick.notices.iter().all(|n| n.code != "network-throttled"));
     assert!(app.assemble_tick().is_none_or(|t| t.notices.is_empty()));
     let handle = engine.handle.lock().unwrap().take().unwrap();
     handle.wait().await.unwrap();

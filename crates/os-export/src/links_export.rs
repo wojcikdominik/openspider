@@ -12,6 +12,8 @@
 //! * `Follow`: Text `True`/`False` (nicht der Wahrheitswert der CSV/XLSX-Schreiber, der `true` schriebe).
 //! * `Status Code`: leer, wenn das Ziel nicht gecrawlt wurde oder keine Antwort kam (Code 0); `Status` ist
 //!   dann `Not Crawled` bzw. der Grund (`DNS Lookup Failed` …).
+//! * `Position Rule` (INTEG-085) folgt als 16. Spalte, wenn der Crawl Regeln „Nicht verfolgen“ hat ([`link_header_of`]);
+//!   ohne Regeln bleibt das Format bei 15 Spalten.
 //! * Keine Deduplizierung: zwei gleiche Links auf einer Seite sind zwei Zeilen.
 //! * Sortierung: Inlinks nach `Destination`, `Source`, Dokumentreihenfolge (OUT-031); Outlinks nach `Source`,
 //!   Dokumentreihenfolge (OUT-032).
@@ -22,7 +24,7 @@ use os_analyze::defs::TabDef;
 use os_analyze::views::{self, ViewQuery};
 use os_analyze::ColumnKind;
 use os_model::{CrawlConfig, FilterState, Value};
-use os_store::{CrawlFile, StoreError};
+use os_store::{position_rules, CrawlFile, StoreError};
 
 use crate::catalog::bulk_links::{BulkLinkEntry, Selection};
 use crate::error::ExportError;
@@ -75,6 +77,29 @@ pub fn link_header() -> Vec<String> {
     LINK_COLUMNS.iter().map(|c| (*c).to_string()).collect()
 }
 
+/// Kopfzeile für eine Crawl-Datei: das Standard-Linkformat, bei Crawls mit Positionsregeln samt `Position Rule`.
+pub fn link_header_of(file: &CrawlFile) -> Result<Vec<String>, ExportError> {
+    header_for(file, link_header())
+}
+
+/// Spaltenarten passend zu [`link_header_of`].
+pub fn link_kinds_of(file: &CrawlFile) -> Result<Vec<ColumnKind>, ExportError> {
+    let mut kinds = link_kinds();
+    if position_rules::relevant(file)? {
+        kinds.push(ColumnKind::Text);
+    }
+    Ok(kinds)
+}
+
+/// Ergänzt `Position Rule`, wenn `header` das Standard-Linkformat ist und der Crawl Positionsregeln hat; andere
+/// Kopfzeilen bleiben unverändert.
+pub fn header_for(file: &CrawlFile, mut header: Vec<String>) -> Result<Vec<String>, ExportError> {
+    if header == LINK_COLUMNS && position_rules::relevant(file)? {
+        header.push(position_rules::COLUMN.to_string());
+    }
+    Ok(header)
+}
+
 /// Reihenfolge der Zeilen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkOrder {
@@ -108,12 +133,20 @@ const STATUS_SQL: &str = "CASE WHEN t.id IS NULL THEN NULL \
 const STATUS_CODE_SQL: &str =
     "CASE WHEN t.state = 'done' AND t.status_code > 0 THEN t.status_code END";
 
-fn select_sql(where_sql: &str, order: LinkOrder) -> String {
+/// Stelle von `Position Rule` in [`select_sql`].
+const RULE_INDEX: usize = 16;
+
+fn select_sql(where_sql: &str, order: LinkOrder, rule: bool) -> String {
+    let rule = if rule {
+        format!(", {}", position_rules::RULE_SQL)
+    } else {
+        String::new()
+    };
     format!(
         "SELECT l.link_type, s.address, COALESCE(t.address, l.target_raw), CASE WHEN t.is_internal = 1 AND t.state <> 'done' THEN COALESCE(t.size_bytes, 0) ELSE t.size_bytes END, l.alt_text, \
                 l.anchor, {STATUS_CODE_SQL}, {STATUS_SQL}, \
                 CASE WHEN l.follow <> 0 THEN 'True' ELSE 'False' END, \
-                l.target_attr, l.rel, l.path_type, l.link_path, l.link_position, l.link_origin, l.uncrawlable_reason \
+                l.target_attr, l.rel, l.path_type, l.link_path, l.link_position, l.link_origin, l.uncrawlable_reason{rule} \
          FROM links l \
          JOIN urls s ON s.id = l.source_id \
          LEFT JOIN urls t ON t.id = l.target_id \
@@ -149,7 +182,8 @@ macro_rules! bind_named {
     }};
 }
 
-/// Schreibt alle Zeilen der Abfrage in `writer` (ohne Kopfzeile, ohne `finish`); liefert die Zeilenzahl.
+/// Schreibt alle Zeilen der Abfrage in `writer` (ohne Kopfzeile, ohne `finish`); liefert die Zeilenzahl. `kinds` stammt
+/// aus [`link_kinds_of`] und bestimmt, ob `Position Rule` dabei ist.
 pub(crate) fn stream_links(
     file: &CrawlFile,
     where_sql: &str,
@@ -182,7 +216,8 @@ fn stream_links_with(
     layout: Layout,
 ) -> Result<u64, ExportError> {
     let conn = file.conn();
-    let mut stmt = sql(conn.prepare_cached(&select_sql(where_sql, order)))?;
+    let rule = kinds.len() > layout.indices().len();
+    let mut stmt = sql(conn.prepare_cached(&select_sql(where_sql, order, rule)))?;
     bind_named!(stmt, params);
     let mut rows = stmt.raw_query();
     let mut count = 0u64;
@@ -208,6 +243,10 @@ fn stream_links_with(
                 (_, _, value) => value,
             };
             values.push(v);
+        }
+        if rule {
+            let name = sql(row.get::<_, Option<String>>(RULE_INDEX))?;
+            values.push(name.map_or(Value::Null, Value::Text));
         }
         writer.row(kinds, &values)?;
         count += 1;
@@ -298,7 +337,7 @@ pub(crate) fn export_link_entry_with_options(
     opts: &crate::types::WriterOptions,
 ) -> Result<ExportFileInfo, ExportError> {
     let layout = Layout::for_entry(entry);
-    let kinds = layout.kinds();
+    let (header, kinds) = layout.columns(file)?;
     let mut warnings: Vec<String> = Vec::new();
     let condition = target_condition(tabs, file, cfg, &entry.selection, &mut warnings)?;
     if entry.selection == Selection::Empty {
@@ -308,7 +347,7 @@ pub(crate) fn export_link_entry_with_options(
         ));
     }
     let mut writer = open_writer(path, format, sheet, opts)?;
-    writer.header(&Layout::for_entry(entry).header())?;
+    writer.header(&header)?;
     if let Some(c) = &condition {
         stream_links_with(
             file,
@@ -339,17 +378,19 @@ pub fn export_link_entry_to(
     ctx.checkpoint()?;
     let mut warnings = Vec::new();
     let condition = target_condition(job.tabs, job.file, job.cfg, &entry.selection, &mut warnings)?;
-    writer.header(&Layout::for_entry(entry).header())?;
+    let layout = Layout::for_entry(entry);
+    let (header, kinds) = layout.columns(job.file)?;
+    writer.header(&header)?;
     let count = match condition {
         Some(c) => stream_links_with(
             job.file,
             &c.sql,
             &c.params,
             entry.order,
-            &Layout::for_entry(entry).kinds(),
+            &kinds,
             writer,
             Some(ctx),
-            Layout::for_entry(entry),
+            layout,
         )?,
         None => 0,
     };
@@ -374,6 +415,15 @@ impl Layout {
             Selection::LinkSpec("Pages With Uncrawlable Internal Outlinks") => Self::Uncrawlable,
             _ => Self::Standard,
         }
+    }
+    /// Kopfzeile und Spaltenarten für eine Crawl-Datei; die Linkformate tragen bei Bedarf `Position Rule`.
+    fn columns(self, file: &CrawlFile) -> Result<(Vec<String>, Vec<ColumnKind>), ExportError> {
+        let (mut header, mut kinds) = (self.header(), self.kinds());
+        if !matches!(self, Self::Anchors) && position_rules::relevant(file)? {
+            header.push(position_rules::COLUMN.to_string());
+            kinds.push(ColumnKind::Text);
+        }
+        Ok((header, kinds))
     }
     fn indices(self) -> &'static [usize] {
         match self {
@@ -419,9 +469,10 @@ fn link_spec_condition(
     use os_analyze::tabs::links::{LOCALHOST_LINK, NON_DESCRIPTIVE_LINK};
     let mut params = Vec::new();
     let predicate = match spec {
-        // CRAWL-056: nofollow-only destinations have no exported table row.
+        // CRAWL-056: nofollow-only destinations have no exported table row; the same holds for destinations
+        // that only links under a position rule reach (INTEG-085).
         // Keep their stored relation available in the source's link details.
-        "All Anchor Text" => "l.link_type = 'Hyperlink' AND (t.in_tables = 1 OR COALESCE(t.not_crawled_reason, '') <> 'nofollow')".to_owned(),
+        "All Anchor Text" => "l.link_type = 'Hyperlink' AND (t.in_tables = 1 OR COALESCE(t.not_crawled_reason, '') NOT IN ('nofollow', 'position_rule'))".to_owned(),
         "External Links" => "s.is_internal = 1 AND t.is_internal = 0".to_owned(),
         "Internal Nofollow Outlinks" => "s.is_internal = 1 AND t.is_internal = 1 AND l.link_type = 'Hyperlink' AND l.crawlable = 1 AND l.follow = 0".to_owned(),
         "Internal Outlinks With No Anchor Text" => "s.is_internal = 1 AND t.is_internal = 1 AND l.link_type = 'Hyperlink' AND l.crawlable = 1 AND COALESCE(l.anchor, '') COLLATE OS_ANCHOR = '' AND COALESCE(l.alt_text, '') COLLATE OS_ANCHOR = ''".to_owned(),

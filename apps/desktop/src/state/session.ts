@@ -16,9 +16,13 @@ export interface SessionState {
   /** Active per-host pacing notices, retained when a dialog is dismissed. */
   throttled: Record<string, boolean>;
   crawlDelays: Record<string, { seconds: number; effectiveSeconds: number; applied: boolean }>;
+  /** CRAWL-148: entries of „Crawl these sitemaps“ this crawl could not use. */
+  rejectedSitemaps: { entry: string; relative: boolean }[];
   openingCrawl: boolean;
   openError: Notice | null;
   crawl: CrawlStatus | null;
+  /** CRAWL-130: the core has reported `finishing` for at least 1 s; only then the status text changes (small crawls do not flicker). */
+  finishingShown: boolean;
   analysis: AnalysisStatus | null;
   analysisStarting: boolean;
   analysisResult: "done" | "cancelled" | "failed" | null;
@@ -77,13 +81,22 @@ async function releaseEnd(apply: (crawl: CrawlStatus, analysis: AnalysisStatus |
   if (crawl) apply(crawl, analysis, notices);
 }
 
+/** CRAWL-130 (addendum 28.12.2026): all fetches are done, only the end of the crawl is still being written. */
+export const isFinishing = (crawl: CrawlStatus | null): boolean => crawl?.phase === "running" && crawl.finishing === true;
+/** The status text says „Finishing crawl“; Pause and Stop are locked together with it. */
+export const finishingShown = (s: Pick<SessionState, "crawl" | "finishingShown">): boolean => s.finishingShown && isFinishing(s.crawl);
+const FINISHING_TEXT_MS = 1000;
+let finishingTimer: ReturnType<typeof setTimeout> | undefined;
+
 export const useSession = create<SessionState>((set, get) => ({
   seq: -1,
   throttled: {},
   crawlDelays: {},
+  rejectedSitemaps: [],
   openingCrawl: false,
   openError: null,
   crawl: null,
+  finishingShown: false,
   analysis: null,
   analysisResult: null,
   analysisStarting: false,
@@ -103,11 +116,17 @@ export const useSession = create<SessionState>((set, get) => ({
       heldAnalysis = tick.analysis ?? heldAnalysis;
       tick = { ...tick, crawl: null, analysis: null };
       if (start) queueMicrotask(() => void releaseEnd((crawl, analysis, notices) => {
-        if (get().crawl?.crawlId === crawl.crawlId) set(s => ({ crawl, throttled: Object.keys(s.throttled).length ? {} : s.throttled,
+        if (get().crawl?.crawlId === crawl.crawlId) set(s => ({ crawl, finishingShown: false, throttled: Object.keys(s.throttled).length ? {} : s.throttled,
           ...(analysis ? { analysis, analysisStarting: false } : {}), analysisResult: reduceAnalysisResult(s.analysisResult, notices) }));
       }));
     } else if (tick.crawl) { heldEnd = null; heldAnalysis = null; heldNotices = []; }
     else if (heldEnd && tick.analysis) { heldAnalysis = tick.analysis; tick = { ...tick, analysis: null }; }
+    const finishes = isFinishing(tick.crawl ?? null);
+    const finishingContinues = finishes && isFinishing(current) && current?.crawlId === tick.crawl?.crawlId;
+    if (tick.crawl && !finishingContinues) {
+      clearTimeout(finishingTimer);
+      if (finishes) finishingTimer = setTimeout(() => { if (isFinishing(get().crawl)) set({ finishingShown: true }); }, FINISHING_TEXT_MS);
+    }
     const holdResult = heldEnd !== null;
     if (holdResult) heldNotices = [...heldNotices, ...tick.notices];
     set((s) => {
@@ -123,9 +142,14 @@ export const useSession = create<SessionState>((set, get) => ({
       return {
         seq: tick.seq,
         ...reduceOpening(s, tick.notices),
-        throttled: tick.crawl && ["idle", "completed", "failed"].includes(tick.crawl.phase) ? (Object.keys(s.throttled).length ? {} : s.throttled) : reduceThrottle(tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? {} : s.throttled, tick.notices),
+        throttled: tick.crawl && ["idle", "completed", "failed"].includes(tick.crawl.phase) ? (Object.keys(s.throttled).length ? {} : s.throttled)
+          // CRAWL-146 (addendum 11.12.2026): host throttling ends with the run; a resumed run starts unthrottled.
+          : tick.crawl && ["paused", "incomplete"].includes(tick.crawl.phase) ? dropHostThrottles(reduceThrottle(s.throttled, tick.notices))
+          : reduceThrottle(tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? {} : s.throttled, tick.notices),
         crawlDelays: reduceDelays(tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? {} : s.crawlDelays, tick.notices),
+        rejectedSitemaps: reduceRejectedSitemaps(tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? [] : s.rejectedSitemaps, tick.notices),
         crawl: tick.crawl ?? s.crawl,
+        finishingShown: tick.crawl && !finishingContinues ? false : s.finishingShown,
         analysis: tick.analysis ?? (tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? null : s.analysis),
         analysisStarting: tick.analysis || tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? false : s.analysisStarting,
         analysisResult: holdResult ? s.analysisResult : reduceAnalysisResult(tick.crawl && tick.crawl.crawlId !== s.crawl?.crawlId ? null : s.analysisResult, tick.notices),
@@ -140,7 +164,7 @@ export const useSession = create<SessionState>((set, get) => ({
     });
   },
   pushNotice(notice) {
-    set((s) => ({ notices: [...s.notices, notice], ...reduceOpening(s, [notice]), throttled: reduceThrottle(s.throttled, [notice]), crawlDelays: reduceDelays(s.crawlDelays, [notice]), analysisResult: reduceAnalysisResult(s.analysisResult, [notice]) }));
+    set((s) => ({ notices: [...s.notices, notice], ...reduceOpening(s, [notice]), throttled: reduceThrottle(s.throttled, [notice]), crawlDelays: reduceDelays(s.crawlDelays, [notice]), rejectedSitemaps: reduceRejectedSitemaps(s.rejectedSitemaps, [notice]), analysisResult: reduceAnalysisResult(s.analysisResult, [notice]) }));
   },
   dismissNotice(notice) {
     set((s) => ({ notices: s.notices.filter((n) => n !== notice) }));
@@ -170,6 +194,12 @@ function reduceThrottle(before: Record<string, boolean>, notices: Notice[]): Rec
   return next;
 }
 
+/** Keeps only the memory throttle (CRAWL-129); host entries (CRAWL-146) belong to a running crawl. */
+function dropHostThrottles(before: Record<string, boolean>): Record<string, boolean> {
+  if (Object.keys(before).every(key => key === "memory")) return before;
+  return "memory" in before ? { memory: true } : {};
+}
+
 function reduceDelays(before: SessionState["crawlDelays"], notices: Notice[]): SessionState["crawlDelays"] {
   if (!notices.some(n => n.code === "crawl-delay" && typeof n.args.seconds === "number" && Number.isFinite(n.args.seconds))) return before;
   const next = { ...before };
@@ -180,6 +210,11 @@ function reduceDelays(before: SessionState["crawlDelays"], notices: Notice[]): S
     next[String(n.args.origin ?? "")] = { seconds: n.args.seconds, effectiveSeconds, applied };
   }
   return next;
+}
+
+function reduceRejectedSitemaps(before: SessionState["rejectedSitemaps"], notices: Notice[]): SessionState["rejectedSitemaps"] {
+  const added = notices.filter(n => n.code === "crawl-sitemap-rejected").map(n => ({ entry: String(n.args.entry ?? ""), relative: n.args.relative === true }));
+  return added.length ? [...before, ...added] : before;
 }
 
 function reduceAnalysisResult(before: SessionState["analysisResult"], notices: Notice[]): SessionState["analysisResult"] {

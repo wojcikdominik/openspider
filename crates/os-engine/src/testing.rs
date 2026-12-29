@@ -629,6 +629,24 @@ pub fn coalescing_sink_factory(clock: Arc<dyn Clock>) -> SinkFactory {
     })
 }
 
+/// Hält die simulierte Uhr (`start_paused`) am Schreiben fest, für Crawls mit echter Crawl-Datei: Der Writer ist ein
+/// eigener Betriebssystem-Thread, und solange die Laufzeit nur auf ihn wartet, spränge die Uhr sonst von Frist zu Frist,
+/// je nach Last des Rechners um Minuten. Alle 25 ms simulierter Zeit steht sie jetzt, bis der Writer alles bisher
+/// Gesendete geschrieben hat (`spawn_blocking` hält das Vorspulen an). Endet mit dem Writer.
+pub fn pace_clock(handle: &crate::CrawlHandle) {
+    let writer = handle.weak_writer();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            let (writer, runtime) = (writer.clone(), tokio::runtime::Handle::current());
+            let settled = tokio::task::spawn_blocking(move || runtime.block_on(writer.settled()));
+            if !settled.await.unwrap_or(false) {
+                return;
+            }
+        }
+    });
+}
+
 /// Abhängigkeiten für Tests mit simulierter Zeit: `TokioClock`, Senke im Speicher.
 pub fn sim_deps(sink: &MemorySink) -> EngineDeps {
     let mut deps = test_deps();

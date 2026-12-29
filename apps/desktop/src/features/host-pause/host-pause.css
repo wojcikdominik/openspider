@@ -1,0 +1,2 @@
+.os-host-pause { display:flex; flex-direction:column; gap:var(--os-size-4); }
+.os-host-pause-actions { display:flex; flex-wrap:wrap; gap:var(--os-size-8); }

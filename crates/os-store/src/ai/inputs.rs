@@ -9,11 +9,12 @@
 //! `hreflang`. Die Tabellen von 1.0 ändern sich nicht.
 use std::collections::BTreeMap;
 
-use os_model::ai::hook::STORED_PAGE_TEXT_MAX_CHARS;
+use os_model::ai::hook::{PageAiFields, STORED_PAGE_TEXT_MAX_CHARS};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::error::StoreError;
+use crate::owner::immediate;
 
 /// Bildkontext eines Bildes der Seite.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -36,6 +37,26 @@ pub struct StoredInputs {
     pub html_lang: Option<String>,
     /// Typen der strukturierten Daten; `None` = Extraktion war aus.
     pub structured_data_types: Option<Vec<String>>,
+}
+
+impl From<&PageAiFields> for StoredInputs {
+    fn from(page: &PageAiFields) -> Self {
+        Self {
+            page_text: page.page_text.clone(),
+            h2: page.h2.clone(),
+            images: page
+                .images
+                .iter()
+                .map(|i| StoredImage {
+                    src: i.src.clone(),
+                    alt: i.alt.clone(),
+                    context: i.context.clone(),
+                })
+                .collect(),
+            html_lang: page.html_lang.clone(),
+            structured_data_types: page.structured_data_types.clone(),
+        }
+    }
 }
 
 /// Kürzt auf höchstens `max` Zeichen an einer Zeichengrenze (wie INTEG-172).
@@ -123,7 +144,7 @@ pub fn write_all(conn: &Connection, rows: &[(i64, StoredInputs)]) -> Result<usiz
     if rows.is_empty() {
         return Ok(0);
     }
-    let tx = conn.unchecked_transaction()?;
+    let tx = immediate(conn)?;
     let mut bytes = 0;
     for (url_id, inputs) in rows {
         bytes += write(&tx, *url_id, inputs)?;

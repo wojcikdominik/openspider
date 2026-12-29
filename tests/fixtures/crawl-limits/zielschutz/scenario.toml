@@ -1,0 +1,24 @@
+# Szenario crawl-limits/zielschutz (OUT-275, CRAWL-154): / verlinkt /offen sowie http://geheim.site.test/a und /b.
+# Der Test löst geheim.site.test auf eine zweite Loopback-Adresse auf, die der Zielschutz als privat ablehnt; mit
+# „Alle Subdomains“ sind beide URLs intern.
+
+[[route]]
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Start</title></head><body><h1>Start</h1><a href=\"/offen\">/offen</a><a href=\"http://geheim.site.test/a\">http://geheim.site.test/a</a><a href=\"http://geheim.site.test/b\">http://geheim.site.test/b</a></body></html>"
+
+[[route]]
+path = "/offen"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Offen</title></head><body><h1>Offen</h1></body></html>"
+
+[[route]]
+path = "/a"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>A</title></head><body><h1>A</h1></body></html>"
+
+[[route]]
+path = "/b"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>B</title></head><body><h1>B</h1></body></html>"
+

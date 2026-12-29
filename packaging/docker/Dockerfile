@@ -102,11 +102,17 @@ LABEL org.opencontainers.image.title="OpenSpider" \
 # OPENSPIDER_AUTH_PASSPHRASE …). Ohne D-Bus und Schlüsselbund hält OPENSPIDER_SECRET_STORE=memory Geheimnisse nur im
 # laufenden Prozess. Updates kommen über ein neues Image, nicht aus dem Container. DL3064 meldet den Namen
 # OPENSPIDER_SECRET_STORE; der Wert wählt nur die Ablage und ist kein Geheimnis.
+# Zielschutz (OUT-275, Nachtrag OUT-274): Das Image ist für den Serverbetrieb gedacht und lehnt Crawl-Ziele auf privaten
+# Adressen (Loopback, private Netze, Link-local, Metadaten-Dienste …) als Vorgabe ab; das gilt auch für `openspider mcp`.
+# Abschalten nur mit `docker run -e OPENSPIDER_PRIVATE_TARGETS=allow …` – der Schalter `--private-targets allow` allein
+# hebt die Vorgabe nicht auf (die strengere Angabe gilt). Eigene Websites auf demselben Server über
+# OPENSPIDER_ALLOW_PRIVATE_HOSTS bzw. `--allow-private-host`.
 # hadolint ignore=DL3064
 ENV OPENSPIDER_HOME=/config \
     OPENSPIDER_CHROMIUM=/usr/local/bin/openspider-chromium \
     OPENSPIDER_SECRET_STORE=memory \
-    OPENSPIDER_DISABLE_UPDATE_CHECK=1
+    OPENSPIDER_DISABLE_UPDATE_CHECK=1 \
+    OPENSPIDER_PRIVATE_TARGETS=block
 
 WORKDIR /data
 VOLUME ["/config"]

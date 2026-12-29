@@ -64,10 +64,38 @@ export const ai = {
   suggestRecheck: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestRecheck", undefined, signal),
   /** `ai.suggestFocusImport` */
   suggestFocusImport: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestFocusImport", args, signal),
+  /** `ai.suggestImage` */
+  suggestImage: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestImage", args, signal),
+  /** `ai.suggestImplementation` */
+  suggestImplementation: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.suggestImplementation", args, signal),
+  /** `ai.semanticStatus` */
+  semanticStatus: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.semanticStatus", undefined, signal),
+  /** `ai.semanticSelect` */
+  semanticSelect: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.semanticSelect", args, signal),
+  /** `ai.semanticSearch` */
+  semanticSearch: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.semanticSearch", args, signal),
+  /** `ai.redirectsPlan` */
+  redirectsPlan: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.redirectsPlan", args, signal),
+  /** `ai.redirectsList` */
+  redirectsList: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.redirectsList", args, signal),
+  /** `ai.redirectsSet` */
+  redirectsSet: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.redirectsSet", args, signal),
+  /** `ai.redirectsCheck` */
+  redirectsCheck: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.redirectsCheck", args, signal),
+  /** `ai.redirectsExport` */
+  redirectsExport: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.redirectsExport", args, signal),
+  /** `ai.auditPlan` */
+  auditPlan: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.auditPlan", args, signal),
+  /** `ai.auditGet` */
+  auditGet: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.auditGet", args, signal),
+  /** `ai.auditExport` */
+  auditExport: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.auditExport", args, signal),
   /** `ai.questionsSave` */
   questionsSave: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsSave", args, signal),
   /** `ai.questionsActivate` */
   questionsActivate: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsActivate", args, signal),
+  /** `ai.questionsRouting` */
+  questionsRouting: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsRouting", args, signal),
   /** `ai.questionsCopy` */
   questionsCopy: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsCopy", args, signal),
   /** `ai.questionsEditCopy` */
@@ -80,4 +108,36 @@ export const ai = {
   questionsExport: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsExport", args, signal),
   /** `ai.questionsDiff` */
   questionsDiff: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.questionsDiff", args, signal),
+  /** `ai.promptsCheck` */
+  promptsCheck: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.promptsCheck", args, signal),
+  /** `ai.promptsRun` – lang laufend: liefert sofort `OpHandle`, Ergebnis (JsonValue) über `Tick.ops[].result`. */
+  promptsRun: (args: AiRunArgs, signal?: AbortSignal) => client.invoke<OpHandle>("ai.promptsRun", args, signal),
+  /** `ai.promptsLibrary` */
+  promptsLibrary: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.promptsLibrary", args, signal),
+  /** `ai.promptsTest` – lang laufend: liefert sofort `OpHandle`, Ergebnis (JsonValue) über `Tick.ops[].result`. */
+  promptsTest: (args: JsonValue, signal?: AbortSignal) => client.invoke<OpHandle>("ai.promptsTest", args, signal),
+  /** `ai.askSchema` */
+  askSchema: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.askSchema", undefined, signal),
+  /** `ai.askPlan` */
+  askPlan: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.askPlan", args, signal),
+  /** `ai.askExecute` */
+  askExecute: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.askExecute", args, signal),
+  /** `ai.askRows` */
+  askRows: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.askRows", args, signal),
+  /** `ai.askFilter` */
+  askFilter: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.askFilter", args, signal),
+  /** `ai.askQueries` */
+  askQueries: (signal?: AbortSignal) => client.invoke<JsonValue>("ai.askQueries", undefined, signal),
+  /** `ai.askSave` */
+  askSave: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.askSave", args, signal),
+  /** `ai.askDelete` */
+  askDelete: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.askDelete", args, signal),
+  /** `ai.linksPlan` */
+  linksPlan: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.linksPlan", args, signal),
+  /** `ai.linksList` */
+  linksList: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.linksList", args, signal),
+  /** `ai.linksSet` */
+  linksSet: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.linksSet", args, signal),
+  /** `ai.linksReview` */
+  linksReview: (args: JsonValue, signal?: AbortSignal) => client.invoke<JsonValue>("ai.linksReview", args, signal),
 } as const;

@@ -26,6 +26,6 @@ urlId: number,
  */
 address: string, 
 /**
- * Ähnlichkeit in Prozent (nur Nahezu-Duplikate).
+ * Ähnlichkeit in Prozent (Nahezu-Duplikate) bzw. Kosinus-Ähnlichkeit (semantisch).
  */
 similarity?: number | null, };

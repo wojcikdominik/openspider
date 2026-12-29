@@ -31,6 +31,30 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
     c.limits.max_urls_per_subdomain = Some(1000);
     c.limits.max_url_length = 2000;
     c.limits.max_links_per_url = 500;
+    c.limits.max_urls_per_pattern = 50;
+    c.limits.pattern_rules = vec![".*/filter/.*".into()];
+    c.limits.pattern_id_min_length = 16;
+    c.limits.pattern_exempt_sitemap_urls = true;
+    c.limits.pattern_counter_names = vec!["p".into()];
+    c.limits.max_external_urls = 100;
+    c.limits.max_external_urls_per_host = 20;
+    c.limits.external_body_kb = 64;
+    c.limits.max_image_urls = 101;
+    c.limits.max_css_urls = 102;
+    c.limits.max_javascript_urls = 103;
+    c.limits.max_media_urls = 104;
+
+    c.trap_guard.enabled = true;
+    c.trap_guard.signals = vec![os_model::TrapGuardSignal::Repeat];
+    c.trap_guard.evidence_pages = 4;
+    c.trap_guard.max_path_segments = 12;
+    c.trap_guard.param_sets = 5;
+    c.trap_guard.param_extra_urls = 7;
+    c.trap_guard.content_min_pages = 30;
+    c.trap_guard.content_share = 90;
+    c.trap_guard.level_factor = 2.5;
+    c.trap_guard.level_min_urls = 200;
+    c.trap_guard.level_share = 60;
 
     c.advanced.crawl_fragments = true;
     c.advanced.respect_noindex = true;
@@ -48,6 +72,10 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
     c.auth.profile_refs = vec!["shop".into()];
 
     c.rendering.ajax_timeout_s = 12.0;
+    c.rendering.wait_strategy = RenderWaitStrategy::NetworkIdle;
+    c.rendering.idle_window_ms = 750;
+    c.rendering.idle_max_s = 20;
+    c.rendering.idle_ignore_open_s = 3;
     c.rendering.js_error_reporting = false;
     c.rendering.viewport = ViewportConfig {
         preset: "custom".into(),
@@ -146,6 +174,13 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
             contains: vec![],
         },
     ];
+    c.link_positions.exclude = vec![LinkPositionExclude {
+        name: "Krümel".into(),
+        positions: vec!["Breadcrumb".into()],
+        path_contains: vec!["div[@id='mega-menu']".into()],
+        allow_url: ".*\\?farbe=[a-z]+".into(),
+        scope: LinkPositionScope::All,
+    }];
     c.rewrite = RewriteConfig {
         remove_parameters: vec!["sid".into(), "utm_source".into()],
         remove_all_parameters: true,
@@ -207,6 +242,7 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
             device: PsiDevice::Desktop,
             local: true,
             lighthouse_path: Some("/opt/lighthouse/cli/index.js".into()),
+            send_headers: true,
             metric_groups: vec!["crux".into(), "lab".into()],
             ..Default::default()
         },
@@ -407,6 +443,11 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
     // M4-D05 (AI-039, AI-032): additive Optionen mit Standard „an“.
     c.ai.auto_run = os_model::config::DefaultOn(false);
     c.ai.store_inputs = os_model::config::DefaultOn(false);
+    // AI-057: lokale Vorprüfung der Seitensprache.
+    c.ai.language_check = os_model::config::LanguageCheck {
+        enabled: false,
+        min_confidence: 0.9,
+    };
     // M4-D02a (K4-72): Schwellwerte je Frage-id im Profil.
     c.ai.thresholds.insert(
         "page-type".into(),
@@ -417,9 +458,35 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
             below: Some(1.5),
         },
     );
+    // M4-D06b (AI-035): Ausführung je Frage-id im Profil.
+    c.ai.routing.insert(
+        "page-type".into(),
+        os_model::config::QuestionRouting {
+            mode: os_model::config::QuestionRoutingMode::StructuredOutput,
+            model: Some(ModelChoice {
+                provider: "anthropic".into(),
+                model: "fixture".into(),
+                endpoint: "messages".into(),
+            }),
+        },
+    );
+    // M4-P03 (INTEG-190): Einstellungen für die Prompts eines Anbieters.
+    c.ai.prompt_providers.insert(
+        "openai".into(),
+        os_model::config::PromptProvider {
+            send_empty_input: true,
+        },
+    );
+    // M4-B01 (AI-105): im Profil gespeicherte Abfragen.
+    c.ai.queries = vec![os_model::config::SavedQuery {
+        name: "Fehlerseiten".into(),
+        question: "Welche Seiten melden 404?".into(),
+        sql: "SELECT address FROM q_urls WHERE status_code = 404".into(),
+    }];
     // M4-N01 B16 (AI-070, Nachtrag K4-35): Optionen der Vorschläge im Profil.
     c.ai.suggestions.candidates = 2;
     c.ai.suggestions.repair_rounds = 0;
+    c.ai.suggestions.h1_may_equal_title = os_model::config::DefaultOn(false);
     // Regel (2) `pixel_width` ist nicht abschaltbar (AI-075): `false` ist ein Speicherfehler, bleibt hier also „an“.
     c.ai.suggestions.rules.length = os_model::config::DefaultOn(false);
     c.ai.suggestions.rules.duplicates = os_model::config::DefaultOn(false);
@@ -451,9 +518,9 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
     c.ai.budget.warning_percent = 70;
     c.embeddings.enabled = true;
     c.embeddings.source_prompt = Some("embedding".into());
-    c.embeddings.similarity_enabled = true;
+    c.embeddings.similarity_enabled = false;
     c.embeddings.similarity_threshold = 0.9;
-    c.embeddings.low_relevance_enabled = true;
+    c.embeddings.low_relevance_enabled = false;
     c.embeddings.low_relevance_threshold = 0.3;
     c.embeddings.only_indexable = false;
     c.embeddings.rules = vec![EmbeddingRule {
@@ -467,4 +534,16 @@ pub fn change_all_v2_fields(c: &mut CrawlConfig) {
     }];
     c.analysis.embeddings = false;
     c.analysis.ai_search = false;
+    // M4-R0a: vorbereitete Schlüssel, Werte aus der gemeinsamen Fixture.
+    let prepared = CrawlConfig::load_str(include_str!(
+        "../../../../tests/fixtures/config/r0a-werte.osconfig"
+    ))
+    .unwrap()
+    .config;
+    c.extraction.social = prepared.extraction.social;
+    c.extraction.social_images = prepared.extraction.social_images;
+    c.ai.images = prepared.ai.images;
+    c.social = prepared.social;
+    c.link_metrics = prepared.link_metrics;
+    c.dataforseo = prepared.dataforseo;
 }

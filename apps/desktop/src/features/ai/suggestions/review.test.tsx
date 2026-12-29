@@ -89,6 +89,7 @@ afterEach(() => {
   useDetailSelection.getState().setSelection({ urlIds: [] });
 });
 
+const tick = (countsVersion: number) => ({ seq: countsVersion, at: "2026-11-27T09:00:00Z", views: [], countsVersion, issuesVersion: 0, sidebarVersion: 0, ops: [], notices: [] }) as unknown as Tick;
 const calls = (cmd: string) => core.calls.filter((c) => c.cmd === cmd).map((c) => c.args as Record<string, unknown>);
 
 describe("Prüfansicht", () => {
@@ -165,6 +166,32 @@ describe("Prüfansicht", () => {
   });
 
   // spec: AI-076 [M4]
+  // Tastatur: Nach „Accept edited“ bleibt der Fokus auf einer bedienbaren Schaltfläche des Bereichs, auch wenn erst der
+  // nachgeladene Stand die Schaltfläche sperrt, die ihn bekommen hat (Kandidat inzwischen ungültig).
+  it("hält den Fokus nach einer Aktion im Bereich, auch wenn der neue Stand die Schaltfläche sperrt", async () => {
+    render(<><button type="button">Anderswo</button><ReviewPanel urlId={2} selected={[2]} /></>);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Edited text" }), { target: { value: "Zu kurz" } });
+    const save = screen.getByRole("button", { name: "Accept edited" });
+    act(() => save.focus());
+    current = detail();
+    current.elements[0].review = "Edited";
+    current.elements[0].candidates.forEach((c) => { c.valid = false; });
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.getByTestId("ai-sugg-review")).toHaveTextContent("Edited"));
+    expect(screen.getByRole("button", { name: "Accept" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Edit" })).toHaveFocus());
+    // Wer den Bereich verlässt, wird nicht zurückgeholt.
+    const elsewhere = screen.getByRole("button", { name: "Anderswo" });
+    act(() => elsewhere.focus());
+    current = detail();
+    await act(async () => eventBus.emit({ kind: "tick", tick: tick(1) }));
+    await act(async () => eventBus.emit({ kind: "tick", tick: tick(2) }));
+    await waitFor(() => expect(screen.getByTestId("ai-sugg-review")).toHaveTextContent("Open"));
+    expect(elsewhere).toHaveFocus();
+  });
+
+  // spec: AI-076 [M4]
   // spec: UI-037 [M4]
   // Die SERP-Vorschau zeigt den gewählten Kandidaten; ein Kandidat mit 570 px wird an derselben Stelle gekürzt wie ein
   // gleichlautender echter Title (dieselbe Messung `detail.serpMeasure` und dieselbe Anzeige `displayText`).
@@ -195,7 +222,6 @@ describe("Prüfansicht", () => {
   it("lädt nach einer Grenzwertänderung der Crawl-Konfiguration über den Tick neu", async () => {
     render(<ReviewPanel urlId={2} selected={[2]} />);
     expect(await screen.findByTestId("ai-sugg-status")).toHaveTextContent("Valid");
-    const tick = (countsVersion: number) => ({ seq: countsVersion, at: "2026-11-27T09:00:00Z", views: [], countsVersion, issuesVersion: 0, sidebarVersion: 0, ops: [], notices: [] }) as unknown as Tick;
     await act(async () => eventBus.emit({ kind: "tick", tick: tick(1) }));
     const before = calls("ai.suggestDetail").length;
     current = detail("No valid suggestion");

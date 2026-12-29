@@ -15,8 +15,9 @@ and per-installation availability; disabled classes/tools are omitted.
 | `list_issues` | `read` | Issue priorities, counts, explanations, examples and query references. |
 | `sql_query` | `read` | Bounded, read-only SQL when tab queries cannot answer the question. |
 | `list_catalog` | `read` | Canonical tabs/filters, columns, reports, bulk exports and export formats. |
-| `url_content` | `read` | Saved HTML or extracted text of a crawled URL (untrusted data). |
+| `url_content` | `read` | Saved HTML, extracted text or Markdown of a crawled URL (untrusted data). |
 | `url_screenshot` | `read` | Saved render screenshot of a URL as image content. |
+| `diagnose_crawl` | `read` | Main causes of an incomplete or failing crawl with numbers, explanation, settings to change and query references. |
 | `start_crawl` | `crawl` | Start a spider/list crawl with a saved profile and safe overrides. |
 | `crawl_status` | `crawl` | Poll progress and completion for a crawl. |
 | `pause_crawl` | `crawl` | Pause a running crawl so it can be resumed later; poll until the state is Paused. |
@@ -41,6 +42,7 @@ Examples below use `CRAWL_ID`/`PAGE_URL` returned by discovery, never guessed ID
 {"tool":"list_issues","arguments":{"crawl_id":"CRAWL_ID","lang":"de","limit":50}}
 {"tool":"query_urls","arguments":{"crawl_id":"CRAWL_ID","tab":"Response Codes","filter":"Client Error (4xx)","limit":50}}
 {"tool":"url_details","arguments":{"crawl_id":"CRAWL_ID","url":"PAGE_URL","sections":["inlinks","directives"],"limit":50}}
+{"tool":"diagnose_crawl","arguments":{"crawl_id":"CRAWL_ID","lang":"en"}}
 {"tool":"start_crawl","arguments":{"url":"https://example.com/","overrides":{"limits.max_urls":100,"limits.max_depth":3,"speed.max_urls_per_sec":2}}}
 {"tool":"crawl_status","arguments":{"crawl_id":"CRAWL_ID"}}
 ```
@@ -50,3 +52,30 @@ unchanged. `url_details` returns a cursor for each link section; use `inlinks_cu
 `outlinks_cursor` when requesting both. `query_urls` returns `filter_state`; unavailable
 analysis is a reason to report uncertainty. `list_issues` supports `lang: de|en`,
 `priority: high|medium|low` and `type: issue|warning|opportunity`.
+
+`diagnose_crawl` answers why a crawl is incomplete or has errors; it is available from OpenSpider 1.2.
+`metrics.urls` is the number of affected URLs. If `query.exact` is `false`, the named filter also
+contains other URLs (`total` rows); `sql` then lists exactly the affected ones through `sql_query`.
+With `host`, pass the search text from the data block as `search` to `query_urls`. On a running
+crawl the numbers are preliminary. Never advise ignoring robots.txt or working around access
+blocks of a website without the permission of its operator.
+
+## AI tools
+
+These tools exist from OpenSpider 1.2 and only while the AI switch in OpenSpider's settings
+is on. Use them only if live `tools/list` shows them; otherwise say that they are not
+available and continue with the read tools.
+
+| Tool | Class | Use |
+| --- | --- | --- |
+| `run_decisions` | `cost` | Answer the active AI questions of a saved crawl for its pages and images. |
+| `suggest_metadata` | `cost` | Suggest titles, meta descriptions, H1 headings or image alt texts and check them against the length and duplicate rules. |
+| `redirect_mapping` | `cost` | Map the pages of an old crawl to a new crawl for a relaunch; the mapping is stored in the new crawl. |
+| `internal_link_suggestions` | `cost` | Suggest internal links with source sentence and anchor text; the crawl must contain embeddings. |
+
+The first call returns a cost estimate and sends nothing. Show the user the estimate, the
+provider and the scope, and repeat the same arguments with `confirm: true` only after the
+user has agreed. A request for an audit is not an agreement to AI costs. If the answer says
+that consent is missing, the user gives it in the OpenSpider app; it cannot be given through
+MCP. Suggestions are drafts: OpenSpider does not change the website, so present them for
+review. The crawl must not be running, and only one AI task runs per crawl.

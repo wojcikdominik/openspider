@@ -1,6 +1,6 @@
 use super::{
     capture::Capture, intercept::Intercept, protocol, Device, RenderError, RenderOpts,
-    RenderedPage, ScreenshotFormat,
+    RenderedPage, ScreenshotFormat, WaitResult,
 };
 use base64::{prelude::BASE64_STANDARD, Engine};
 use chromiumoxide::{
@@ -109,7 +109,7 @@ pub async fn render(
         opts.page_timeout_ms as u64
     } else {
         opts.response_timeout_ms as u64
-            + opts.ajax_timeout_ms as u64
+            + opts.max_wait_ms() as u64
             + opts.screenshot.resize_wait_ms as u64
             + 5_000
     };
@@ -315,6 +315,9 @@ async fn run(
         .map_err(protocol)?;
     // Registrierungen ebenfalls verhindern: Bypass allein erlaubt Worker-Nebeneffekte.
     page.evaluate_on_new_document("if ('serviceWorker' in navigator) { Object.defineProperty(ServiceWorkerContainer.prototype, 'register', {value: () => Promise.reject(new DOMException('Service workers disabled', 'NotAllowedError'))}); }").await.map_err(protocol)?;
+    if opts.idle.is_some() {
+        super::quiet::observe(page).await?;
+    }
     if !opts.cookies.is_empty() {
         let cookies = opts
             .cookies
@@ -361,18 +364,59 @@ async fn run(
     let start = Instant::now();
     // Page.navigate verwenden: Page.goto wartet auf die Idle-Heuristik von
     // chromiumoxide, statt auf das von CRAWL-080 geforderte load-Ereignis.
-    let navigation = async {
+    let navigate = || async {
         match page.execute(NavigateParams::new(url)).await {
             Ok(nav) => {
                 if let Some(error) = nav.result.error_text {
                     return Err(protocol(error));
                 }
+                Ok(true)
             }
             // CommandFuture in chromiumoxide 0.9 hat eine feste 30-Sekunden-Grenze.
             // Die Navigation läuft in Chrome weiter; unser Antwort-Timeout gilt
             // auch für konfigurierte Werte oberhalb von 30 Sekunden.
-            Err(chromiumoxide::error::CdpError::Timeout) => {}
-            Err(error) => return Err(protocol(error)),
+            Err(chromiumoxide::error::CdpError::Timeout) => Ok(false),
+            Err(error) => Err(protocol(error)),
+        }
+    };
+    let navigation = async {
+        match intercept.main_document() {
+            // CRAWL-078 (addendum 14.12.2026): the browser loads the main document itself. Its
+            // response must arrive within the first half of the response timeout; otherwise the
+            // page is navigated again with the replayed engine response, which needs no network
+            // for the main document, in the remaining half. Both share the one response timeout.
+            Some(main) => {
+                let browser_share = Duration::from_millis(u64::from(opts.response_timeout_ms) / 2);
+                let first = tokio::time::timeout(browser_share, async {
+                    if navigate().await? {
+                        // A committed navigation has had its response: nothing to wait for.
+                        main.committed();
+                    } else {
+                        main.settled().await;
+                    }
+                    Ok::<_, RenderError>(())
+                })
+                .await;
+                match first {
+                    Ok(result) => result?,
+                    Err(_) if main.replay() => {
+                        tracing::info!(url, "browser main document not received in time; rendering the engine response");
+                        // Chromium aborts a second navigation to the same URL while the first is
+                        // pending (net::ERR_ABORTED); stop the first one explicitly. chromiumoxide
+                        // still tracks its own navigation, so the new one uses an own CDP session.
+                        page.execute(StopLoadingParams::default())
+                            .await
+                            .map_err(protocol)?;
+                        capture.restart_navigation();
+                        super::intercept::navigate(ws, page.target_id(), url).await?;
+                    }
+                    // Judged meanwhile: the running navigation continues.
+                    Err(_) => {}
+                }
+            }
+            None => {
+                navigate().await?;
+            }
         }
         load.next()
             .await
@@ -403,14 +447,30 @@ async fn run(
         return Err(RenderError::Timeout(url.into()));
     }
     let load_ms = start.elapsed().as_millis() as u32;
-    let deadline = Instant::now() + Duration::from_millis(opts.ajax_timeout_ms.into());
+    let load_end = Instant::now();
+    let deadline = load_end + Duration::from_millis(opts.max_wait_ms().into());
     capture.data.lock().expect("capture").console_until_ms =
-        Some(load_ms as u64 + opts.ajax_timeout_ms as u64);
+        Some(load_ms as u64 + opts.max_wait_ms() as u64);
     if loaded && opts.device != Device::Fixed {
         let height = read_document(opts, || document_height(page)).await?;
         metrics(page, opts, (opts.viewport.0, height)).await?;
     }
-    tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
+    let (wait_result, wait_ms) = match opts.idle {
+        Some(idle) if loaded => super::quiet::wait(page, &capture, idle, load_end.into()).await,
+        // CRAWL-150: Ohne `load` gibt es keine Ruhe; es gilt die Obergrenze.
+        idle => {
+            tokio::time::sleep_until(deadline.into()).await;
+            let result = match idle {
+                Some(_) => WaitResult::MaxReached,
+                None => WaitResult::Fixed,
+            };
+            (result, opts.max_wait_ms())
+        }
+    };
+    if opts.idle.is_some() {
+        capture.data.lock().expect("capture").console_until_ms =
+            Some(u64::from(load_ms) + u64::from(wait_ms));
+    }
     if !loaded {
         page.execute(StopLoadingParams::default())
             .await
@@ -552,10 +612,11 @@ async fn run(
         screenshot_tiles,
         timings: RenderTimings {
             load_ms,
-            wait_ms: opts.ajax_timeout_ms,
+            wait_ms,
             screenshot_ms,
             total_ms: start.elapsed().as_millis() as u32,
         },
+        wait_result,
         load_timed_out: !loaded,
         images,
         resource_images,

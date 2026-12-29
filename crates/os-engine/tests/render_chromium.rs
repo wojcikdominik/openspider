@@ -77,10 +77,14 @@ async fn headless_engine_reuses_response_and_stores_browser_facts() {
         "Non-Indexable"
     );
     let requests = fx.site.requests();
+    // CRAWL-078, addendum 14.12.2026 (F2): the fixture is on loopback, a non-public address, so the
+    // browser loads the main document itself (engine fetch plus exactly one browser load). Response
+    // reuse for public pages is asserted in tests/render_private_address.rs and in os-render.
+    // K2-63: expectation changed from 1 to 2 requests with the user's explicit yes of 16.12.2026.
     assert_eq!(
         requests.iter().filter(|r| r.path_and_query == "/").count(),
-        1,
-        "main response reused"
+        2,
+        "engine fetch plus the browser's own load of a page on loopback"
     );
     assert!(!requests.iter().any(|r| r.path_and_query == "/blocked.js"));
     let image = requests
@@ -271,6 +275,61 @@ async fn challenges_respect_the_actual_request_path() {
         public.iter().all(|r| header(r, "Authorization").is_none()),
         "{public:?}"
     );
+}
+
+// spec: CRAWL-115
+#[tokio::test]
+async fn authenticated_resources_of_foreign_hosts_get_no_own_headers() {
+    let _guard = BROWSER.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("index.html"),
+        "<title>Start</title><img src=\"/eigenes.png\"><img src=\"http://extern.test/privat/bild.png\">",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("scenario.toml"),
+        r#"
+[[route]]
+path = "/eigenes.png"
+png_size = 200
+
+[[route]]
+path = "/privat/bild.png"
+status = 401
+[route.headers]
+WWW-Authenticate = 'Basic realm="fixture"'
+"#,
+    )
+    .unwrap();
+    let mut c = cfg();
+    c.auth.basic.push(os_model::BasicAuth {
+        prefix: "http://extern.test/privat/".into(),
+        username: "fixture".into(),
+        secret_ref: "fixture-password".into(),
+    });
+    c.http.headers.push(os_model::HeaderEntry {
+        name: "X-Fixture".into(),
+        value: "intern".into(),
+        host: None,
+    });
+    let mut deps = test_deps();
+    let secrets = std::sync::Arc::new(os_fetch::MemorySecretStore::new());
+    secrets.set("fixture-password", "extern-only");
+    deps.secrets = secrets;
+    let fx = os_engine::testing::crawl_dir_with(dir.path(), "/", c, deps).await;
+    assert_rendered(&fx);
+    let requests = fx.site.requests();
+    // Die Anmeldung einer Ressource läuft über den Abrufer mit dem Zweck „Ressource“ (`Accept: */*`).
+    assert!(requests.iter().any(|r| r.host == "extern.test"
+        && header(r, "Authorization").is_some()
+        && header(r, "Accept") == Some("*/*")));
+    assert!(requests
+        .iter()
+        .any(|r| r.path_and_query == "/eigenes.png" && header(r, "X-Fixture") == Some("intern")));
+    for r in requests.iter().filter(|r| r.host == "extern.test") {
+        assert_eq!(header(r, "X-Fixture"), None, "{}", r.path_and_query);
+    }
 }
 
 // spec: CRAWL-078

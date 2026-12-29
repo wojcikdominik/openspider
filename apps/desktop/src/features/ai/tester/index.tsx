@@ -1,9 +1,16 @@
-import { AiPlaceholder } from "../AiPlaceholder";
+// KI-Bereich „Fragentester“ (M4-D04, 08 AI-042). Einstieg ist „Frage testen…“ am Tab „AI Decisions“.
+import { useT } from "../../../i18n";
 import type { AiArea } from "../areas";
+import { QuestionTester } from "./QuestionTester";
 
-/** Gerüst des KI-Bereichs „Fragentester“ (Plan M4 3.3): Leerzustand bis zur Umsetzung durch das Fachpaket. */
+export { TesterButton } from "./TesterButton";
+
 function AiTester() {
-  return <AiPlaceholder area="tester" titleKey="ai-tester-title" state={{ code: "NOT_APPLICABLE" }} />;
+  const t = useT();
+  return <div data-ai-area="tester">
+    <h3 className="os-settings-heading">{t("ai-tester-title")}</h3>
+    <QuestionTester />
+  </div>;
 }
 
 export const area: AiArea = { id: "tester", titleKey: "ai-tester-title", Component: AiTester };

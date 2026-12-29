@@ -1,0 +1,7 @@
+Address,Closest Semantically Similar Address,Semantic Similarity Score,No. Semantically Similar,Semantic Relevance Score
+https://embed.test/fern,https://embed.test/nah-1,0.000000,0,0.196135
+https://embed.test/nah-1,https://embed.test/nah-2,0.999950,4,0.980381
+https://embed.test/nah-2,https://embed.test/nah-1,0.999950,4,0.980528
+https://embed.test/nah-3,https://embed.test/nah-2,0.999950,4,0.980577
+https://embed.test/nah-4,https://embed.test/nah-3,0.999950,4,0.980528
+https://embed.test/nah-5,https://embed.test/nah-4,0.999950,4,0.980381

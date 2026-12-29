@@ -10,6 +10,7 @@ import type { Notice } from "../../ipc/gen/Notice";
 import { viz } from "../../ipc/viz";
 import { useSession } from "../../state/session";
 import { Banner, Button, EmptyState, Select } from "../../ui/primitives";
+import { ClusterView } from "./cluster/ClusterView";
 import { Graph3DView } from "./Graph3DView";
 import { GraphView } from "./GraphView";
 import { coreKind, isWindowKind, isWordKind, layoutOf, waitForKind, WINDOW_KINDS, type VizWindowKind, type VizWindowParams } from "./open";
@@ -111,6 +112,7 @@ export function VizWindow({ params, exportDir }: { params: VizWindowParams; expo
         </div>
       )}
       {kind && isWordKind(kind) && <WordCloudView snapshotId={snapshotId} urlId={params.rootUrlId} generation={generation} source={kind === "bodyWords" ? "body" : "anchors"} />}
+      {kind === "contentCluster" && <ClusterView snapshotId={snapshotId} generation={generation} />}
       {kind && layoutOf(kind) === "force3d" && <Graph3DView kind={kind} snapshotId={snapshotId} generation={generation} initialRoot={params.rootUrlId} />}
       {kind && (layoutOf(kind) === "tree" || layoutOf(kind) === "force") && <GraphView kind={kind} snapshotId={snapshotId} generation={generation} initialRoot={params.rootUrlId} exportDir={exportDir} />}
     </div>
