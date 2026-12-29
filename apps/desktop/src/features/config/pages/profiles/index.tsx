@@ -13,6 +13,9 @@ import { pageTitleKey } from "../../frame/types";
 import { PageHeading } from "../../frame/fields";
 import { formatOfPath, withFormat, type ProfileFormat } from "./format";
 
+/** Was exportiert wird: ein gespeichertes Profil oder die Einstellungen, wie sie im Dialog stehen. */
+type ExportSource = { profile: string } | "current" | null;
+
 type Pending = { kind: "overwrite"; name: string } | { kind: "delete"; name: string } | { kind: "resetDefault" } | null;
 
 const formatDate = (iso: string): string => {
@@ -42,7 +45,7 @@ function ProfilesPage() {
   const [message, setMessage] = useState<{ kind: "info" | "error"; text: string } | null>(null);
   const [importPath, setImportPath] = useState("");
   const [exportPath, setExportPath] = useState("");
-  const [exportName, setExportName] = useState("");
+  const [exportSource, setExportSource] = useState<ExportSource>(null);
   const [exportFormat, setExportFormat] = useState<ProfileFormat>("toml");
   const readOnly = runMode === "foreign";
   const loadBlocked = runMode === "running" || runMode === "foreign";
@@ -109,8 +112,8 @@ function ProfilesPage() {
       fail(e);
     }
   };
-  const startExport = (profileName: string, format: ProfileFormat) => {
-    setExportName(profileName);
+  const startExport = (source: ExportSource, format: ProfileFormat) => {
+    setExportSource(source);
     setExportPath("");
     setExportFormat(format);
   };
@@ -124,13 +127,25 @@ function ProfilesPage() {
     setExportPath((p) => withFormat(p, format));
   };
   const doExport = async () => {
+    if (exportSource === null) return;
+    const path = withFormat(exportPath, exportFormat);
     try {
-      await profileApi.export({ name: exportName, path: withFormat(exportPath, exportFormat) });
-      setMessage({ kind: "info", text: t("config-profiles-exported", { name: exportName }) });
+      if (exportSource === "current") {
+        const config = draft.toDto();
+        if (!config) return;
+        await profileApi.export({ name: "", path, config });
+        setMessage({ kind: "info", text: t("config-profiles-current-exported", { path }) });
+      } else {
+        await profileApi.export({ name: exportSource.profile, path });
+        setMessage({ kind: "info", text: t("config-profiles-exported", { name: exportSource.profile }) });
+      }
     } catch (e) {
       fail(e);
     }
   };
+
+  const exportTitle = exportSource === null ? "" : exportSource === "current" ? t("config-profiles-current-title") : t("config-profiles-export-title", { name: exportSource.profile });
+  const exportFileName = (exportSource !== null && exportSource !== "current" ? exportSource.profile : name.trim()) || "openspider";
 
   const dialogTitle = !pending ? "" : pending.kind === "overwrite" ? t("config-profiles-overwrite-title") : pending.kind === "delete" ? t("config-profiles-delete-title") : t("config-profiles-reset-title");
   const dialogText = !pending
@@ -188,10 +203,10 @@ function ProfilesPage() {
                   <Button variant="secondary" onPress={() => void setDefault(p.name)} isDisabled={readOnly || p.isDefault} aria-label={t("config-profiles-default-n", { name: p.name })}>
                     {t("config-profiles-make-default")}
                   </Button>
-                  <Button variant="secondary" onPress={() => startExport(p.name, "toml")} aria-label={t("config-profiles-export-n", { name: p.name })}>
+                  <Button variant="secondary" onPress={() => startExport({ profile: p.name }, "toml")} aria-label={t("config-profiles-export-n", { name: p.name })}>
                     {t("config-profiles-export")}
                   </Button>
-                  <Button variant="secondary" onPress={() => startExport(p.name, "json")} aria-label={t("config-profiles-export-json-n", { name: p.name })}>
+                  <Button variant="secondary" onPress={() => startExport({ profile: p.name }, "json")} aria-label={t("config-profiles-export-json-n", { name: p.name })}>
                     {t("config-profiles-export-json")}
                   </Button>
                   <Button variant="danger" onPress={() => setPending({ kind: "delete", name: p.name })} isDisabled={readOnly} aria-label={t("config-profiles-delete-n", { name: p.name })}>
@@ -213,6 +228,9 @@ function ProfilesPage() {
         <Button variant="primary" onPress={onSave} isDisabled={readOnly || name.trim() === ""}>
           {t("config-profiles-save")}
         </Button>
+        <Button variant="secondary" onPress={() => startExport("current", "toml")}>
+          {t("config-profiles-save-file")}
+        </Button>
       </div>
       <p className="os-hint">{t("config-profiles-save-hint")}</p>
       <Button variant="secondary" onPress={() => setPending({ kind: "resetDefault" })} isDisabled={readOnly || !list.profiles.some((p) => p.isDefault)}>
@@ -232,9 +250,9 @@ function ProfilesPage() {
         </Button>
       </div>
 
-      {exportName !== "" && (
+      {exportSource !== null && (
         <>
-          <h3 className="os-cfg-section">{t("config-profiles-export-title", { name: exportName })}</h3>
+          <h3 className="os-cfg-section">{exportTitle}</h3>
           <RadioGroup
             label={t("config-profiles-export-format")}
             value={exportFormat}
@@ -253,7 +271,7 @@ function ProfilesPage() {
           <div className="os-cfg-inline">
             <TextField label={t("config-profiles-export-path")} value={exportPath} onChange={changeExportPath} className="os-cfg-input os-cfg-wide" />
             {client.transportName === "tauri" && (
-              <Button variant="secondary" onPress={() => void pickExport(t("config-profiles-export-title", { name: exportName }), exportName, exportFormat).then((p) => p && setExportPath(withFormat(p, exportFormat)))}>
+              <Button variant="secondary" onPress={() => void pickExport(exportTitle, exportFileName, exportFormat).then((p) => p && setExportPath(withFormat(p, exportFormat)))}>
                 {t("config-browse")}
               </Button>
             )}

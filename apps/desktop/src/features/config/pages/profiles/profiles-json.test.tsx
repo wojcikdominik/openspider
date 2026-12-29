@@ -68,6 +68,31 @@ describe("Exportieren als JSON", () => {
   });
 
   // spec: OUT-288
+  // spec: OUT-220
+  it("speichert die aktuellen Einstellungen ohne gespeichertes Profil, Standard TOML", async () => {
+    const core = new MockCore();
+    installConfigCore(core);
+    core.handlers.set("profile.export", () => null);
+    setClient(createClient(core.transport("main")));
+    await setLanguage("en");
+    useSession.setState({ crawl: null });
+    render(<ConfigHost />);
+    act(() => {
+      runAction("profile.exportJson");
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Crawl configuration" });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Save as… (TOML or JSON)" }));
+    expect(within(dialog).getByRole("radio", { name: /TOML/ })).toBeChecked();
+    fireEvent.click(within(dialog).getByRole("radio", { name: /JSON/ }));
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Target path" }), { target: { value: "/out/now" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Export" }));
+    await waitFor(() =>
+      expect(core.calls.filter((c) => c.cmd === "profile.export").map((c) => c.args)).toEqual([{ name: "", path: "/out/now.osconfig.json", config: expect.any(Object) }]),
+    );
+    expect(await within(dialog).findByText("Current settings saved: /out/now.osconfig.json")).toBeInTheDocument();
+  });
+
+  // spec: OUT-288
   it("steht im Menü Konfiguration → Profile", () => {
     const profiles = mainMenuContributions({ recent: [], mode: "spider", mcpRunning: false, mcpAutostart: false })
       .filter((c) => c.menu === "config")
