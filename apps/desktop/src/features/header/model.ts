@@ -4,6 +4,21 @@ import type { StartScope } from "../../ipc/gen/StartScope";
 
 /** UI-003 deliberately defaults to HTTPS; CRAWL-001's HTTP default conflicts (reported by U03). */
 export function normalizeInput(input: string): string | null {
+  const url = parseInput(input);
+  return url && !url.username && !url.password ? url.href : null;
+}
+
+/** CRAWL-001 (clarified 29.12.2026): a start URL is used without its credentials; `credentials` tells the user once. */
+export function startInput(input: string): { url: string | null; credentials: boolean } {
+  const url = parseInput(input);
+  if (!url) return { url: null, credentials: false };
+  const credentials = !!(url.username || url.password);
+  url.username = "";
+  url.password = "";
+  return { url: url.href, credentials };
+}
+
+function parseInput(input: string): URL | null {
   const text = input.trim();
   if (!text || /[\r\n\t]/.test(text) || /^(?!https?:)[a-z][a-z\d+.-]*:/i.test(text) && !/^[^/:\s]+:\d+(?:\/|$)/.test(text)) return null;
   // Browser URL parsers differ in accepting spaces in authorities; enforce the UI contract first.
@@ -11,8 +26,8 @@ export function normalizeInput(input: string): string | null {
   if (/\s|%(?:20|09|0a|0d)/i.test(authority)) return null;
   try {
     const url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
-    if (!url.hostname || url.username || url.password || !["https:", "http:"].includes(url.protocol)) return null;
-    return url.href;
+    if (!url.hostname || !["https:", "http:"].includes(url.protocol)) return null;
+    return url;
   } catch {
     return null;
   }
@@ -52,7 +67,7 @@ export function enterStartsCrawl(e: StartKey, browsingSuggestions: boolean): boo
  */
 export function startUrlDiffers(field: string | null, crawlStartUrl: string | null): boolean {
   if (!field || !crawlStartUrl) return false;
-  const saved = normalizeInput(crawlStartUrl);
+  const saved = startInput(crawlStartUrl).url;
   return !!saved && saved !== field;
 }
 
