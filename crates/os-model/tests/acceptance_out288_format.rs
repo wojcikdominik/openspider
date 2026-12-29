@@ -510,6 +510,90 @@ fn validation_errors_point_into_the_json_file() {
     assert_eq!(line("scope.exclude"), Some(6));
 }
 
+// Klarstellung vom 28.12.2026: Ein doppelter Schlüssel im selben Objekt ist ein Fehler mit Zeile und Spalte.
+// spec: OUT-288
+#[test]
+fn duplicate_keys_are_refused_with_line_and_column() {
+    let deep = format!(
+        "{{\"ai\":{{\"questions\":[{}{{\n\"x\":1,\n\"x\":1}}{}]}}}}",
+        "{\"a\":[".repeat(20),
+        "]}".repeat(20)
+    );
+    for (text, line) in [
+        // verschiedene Werte, gleicher Wert, `null`
+        ("{\"speed\":{\n\"threads\":5,\n\"threads\":6}}", 3),
+        ("{\"speed\":{\n\"threads\":5,\n\"threads\":5}}", 3),
+        ("{\"speed\":{\n\"threads\":5,\n\"threads\":null}}", 3),
+        ("{\"speed\":{\n\"threads\":null,\n\"threads\":5}}", 3),
+        // ganze Abschnitte, auch mit einem anderen Feld dazwischen
+        (
+            "{\n\"speed\":{\"threads\":5},\n\"mode\":\"spider\",\n\"speed\":{\"threads\":5}}",
+            4,
+        ),
+        ("{\n\"schema_version\":2,\n\"schema_version\":2}", 3),
+        ("{\n\"$schema\":\"a\",\n\"$schema\":\"a\"}", 3),
+        // derselbe Schlüssel in anderer Schreibweise
+        ("{\"speed\":{\n\"threads\":5,\n\"\\u0074hreads\":5}}", 3),
+        // in Listeneinträgen, freien Dokumenten und unbekannten Feldern
+        (
+            "{\"http\":{\"headers\":[{\n\"name\":\"a\",\n\"name\":\"a\"}]}}",
+            3,
+        ),
+        (
+            "{\"ai\":{\"questions\":[{\"a\":{\n\"x\":1,\n\"x\":1}}]}}",
+            3,
+        ),
+        ("{\"neu\":{\"a\":[{\n\"x\":1,\n\"x\":1}]}}", 3),
+        (deep.as_str(), 3),
+    ] {
+        let e = refuse(text);
+        assert_eq!(e.line, Some(line), "{text}: {e}");
+        let column = e.column.unwrap_or_else(|| panic!("{text}: {e}"));
+        assert!(column >= 1, "{text}: {e}");
+        let shown = e.to_string();
+        assert!(
+            shown.contains(&format!("Zeile {line}, Spalte {column}")),
+            "{shown}"
+        );
+    }
+}
+
+// Nur dasselbe Objekt zählt.
+// spec: OUT-288
+#[test]
+fn the_same_key_in_different_objects_is_no_duplicate() {
+    let l = load(r#"{"ai":{"questions":[{"x":{"x":1}},{"x":{"x":1}}]}}"#);
+    assert!(l.warnings.is_empty(), "{:?}", l.warnings);
+    assert_eq!(
+        l.config.ai.questions,
+        vec![json!({"x":{"x":1}}), json!({"x":{"x":1}})]
+    );
+}
+
+// Klarstellung vom 28.12.2026: Datumswerte aus TOML stehen in JSON als Text.
+// spec: OUT-288
+#[test]
+fn toml_dates_in_free_documents_become_text_in_json() {
+    let toml = "[[ai.questions]]\nid = \"q\"\nzeitpunkt = 2026-12-28T10:15:00Z\nversatz = 2026-12-28T10:15:00+01:00\nlokal = 2026-12-28T10:15:00\ntag = 2026-12-28\nuhrzeit = 10:15:00\nliste = [2026-12-28, 2026-12-29]\n[ai.questions.tief.innen]\ntag = 2026-12-30\n";
+    let expected = json!({
+        "id": "q",
+        "zeitpunkt": "2026-12-28T10:15:00Z",
+        "versatz": "2026-12-28T10:15:00+01:00",
+        "lokal": "2026-12-28T10:15:00",
+        "tag": "2026-12-28",
+        "uhrzeit": "10:15:00",
+        "liste": ["2026-12-28", "2026-12-29"],
+        "tief": {"innen": {"tag": "2026-12-30"}},
+    });
+    let loaded = load(toml);
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    let written = write(&loaded.config, ProfileFormat::Json);
+    let value: Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(value["ai"]["questions"], json!([expected]));
+    // Ab hier bleibt der Text Text, und die Rundreise ist wieder byte-identisch.
+    assert_eq!(assert_round_trip(&load(&written).config), written);
+}
+
 // spec: OUT-288
 #[test]
 fn broken_json_is_refused_with_line_and_column() {
