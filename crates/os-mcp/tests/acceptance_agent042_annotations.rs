@@ -39,8 +39,8 @@ const MARKER: &str = "<<<UNTRUSTED_CONTENT>>>";
 /// AGENT-012 (`url_details`), AGENT-013 (`list_issues`), AGENT-014 (`sql_query`, schreibgeschützte
 /// Verbindung), AGENT-015 (`compare_crawls`, „Klasse `read`“), AGENT-016 (`list_catalog`), AGENT-017
 /// (`url_content`, „ausschließlich aus der Crawl-Datei“), AGENT-018 (`url_screenshot`, „kein erneutes Rendern“)
-/// und AGENT-020 `crawl_status` (liefert nur Fortschritt; AGENT-042 nennt es ausdrücklich).
-const READ_ONLY: [&str; 11] = [
+/// AGENT-022 (`diagnose_crawl`, „liest nur die Crawl-Datei“) und AGENT-020 `crawl_status` (liefert nur Fortschritt; AGENT-042 nennt es ausdrücklich).
+const READ_ONLY: [&str; 12] = [
     "list_crawls",
     "crawl_overview",
     "query_urls",
@@ -52,6 +52,7 @@ const READ_ONLY: [&str; 11] = [
     "url_content",
     "url_screenshot",
     "crawl_status",
+    "diagnose_crawl",
 ];
 
 /// Werkzeuge, die etwas starten, verändern, Kosten auslösen oder Dateien schreiben: AGENT-020 (`start_crawl`,

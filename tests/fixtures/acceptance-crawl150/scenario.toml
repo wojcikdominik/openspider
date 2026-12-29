@@ -1,0 +1,110 @@
+# Unabhaengige Abnahme CRAWL-150 (Warten auf Netzwerkruhe); Seiten siehe crates/os-export/tests/acceptance_crawl150_rendering.rs
+[[route]]
+path = "/zero.html"
+content_type = "text/html"
+body = ""
+
+[[route]]
+path = "/data/1200"
+content_type = "text/plain"
+delay_ms = 1200
+body = "spaet-1200"
+
+[[route]]
+path = "/data/2000"
+content_type = "text/plain"
+delay_ms = 2000
+body = "spaet-2000"
+
+[[route]]
+path = "/data/2300"
+content_type = "text/plain"
+delay_ms = 2300
+body = "spaet-2300"
+
+[[route]]
+path = "/data/3500"
+content_type = "text/plain"
+delay_ms = 3500
+body = "spaet-3500"
+
+[[route]]
+path = "/data/eins"
+content_type = "text/plain"
+delay_ms = 400
+body = "eins"
+
+[[route]]
+path = "/data/zwei"
+content_type = "text/plain"
+delay_ms = 400
+body = "zwei"
+
+[[route]]
+path = "/data/drei"
+content_type = "text/plain"
+delay_ms = 400
+body = "drei"
+
+[[route]]
+path = "/data/poll"
+content_type = "text/plain"
+body = "poll"
+
+[[route]]
+path = "/data/haengt"
+hang = true
+
+[[route]]
+path = "/data/haengt.png"
+hang = true
+
+[[route]]
+path = "/data/haengt.html"
+hang = true
+
+[[route]]
+path = "/data/bild-2500.png"
+delay_ms = 2500
+png_size = 200
+
+[[route]]
+path = "/weiter/1"
+status = 302
+location = "/weiter/2"
+delay_ms = 300
+
+[[route]]
+path = "/weiter/2"
+status = 307
+location = "/weiter/3"
+delay_ms = 300
+
+[[route]]
+path = "/weiter/3"
+status = 301
+location = "/data/1200"
+delay_ms = 300
+
+[[route]]
+path = "/schleife"
+status = 302
+location = "/schleife"
+
+[[route]]
+path = "/data/kaputt"
+status = 500
+content_type = "text/plain"
+body = ""
+
+[[route]]
+path = "/data/abriss"
+content_type = "text/plain"
+body = "halber Inhalt und dann ein Abriss"
+reset_mid_body = true
+
+[[route]]
+path = "/data/nur-kopf"
+content_type = "text/plain"
+body = "kommt nie an"
+abort_after_headers = true

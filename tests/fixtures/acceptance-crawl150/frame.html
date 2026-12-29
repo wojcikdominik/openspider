@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>roh</title></head>
+<body><h1>frame</h1><p id="out"></p>
+<script>
+const seen = [];
+function mark(name) { seen.push(name); document.title = seen.join(" "); document.getElementById("out").textContent = seen.join(" "); }
+const get = (url) => fetch(url).then((r) => r.text());
+addEventListener("load", () => {
+  addEventListener("message", (e) => mark(e.data));
+  const f = document.createElement("iframe");
+  f.src = "/frame-inner.html";
+  document.body.appendChild(f);
+});
+</script></body></html>

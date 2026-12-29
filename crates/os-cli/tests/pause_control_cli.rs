@@ -488,7 +488,8 @@ impl Clock for AheadClock {
         Timestamp::from_unix_millis(SystemClock.now().unix_millis() + self.0.load(Ordering::SeqCst))
     }
     fn monotonic(&self) -> Duration {
-        SystemClock.monotonic()
+        let ahead = u64::try_from(self.0.load(Ordering::SeqCst)).unwrap();
+        SystemClock.monotonic() + Duration::from_millis(ahead)
     }
 }
 
@@ -545,6 +546,74 @@ async fn a_pause_longer_than_allowed_ends_the_run_as_aborted_without_exports() {
         assert_eq!(state(&crawl), CrawlState::Paused);
         assert_eq!(meta(&crawl, "owner_pid"), None);
         assert!(exports(&out).is_empty());
+    }
+}
+
+// spec: OUT-286
+// spec: OUT-171
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn time_in_a_pause_does_not_count_towards_the_maximum_runtime() {
+    const MINUTE: i64 = 60_000;
+    // Laufzeit außerhalb der Pausen bei einer Grenze von 60 min: 50 min bzw. 80 min.
+    for (last, result) in [
+        (0, RunResult::Completed),
+        (30 * MINUTE, RunResult::CompletedWithWarnings),
+    ] {
+        let site = site("out-basic-site").await;
+        let env = Env::new();
+        let out = env.work.path().join("task-out");
+        let mut t = task(&site.base_url(), &out);
+        t.execution.timeout_min = Some(60);
+        // Mit einer Anfrage je Sekunde bleibt genug Crawl für beide Pausen und das Erreichen der Grenze.
+        t.crawl
+            .overrides
+            .insert("speed.max_urls_per_sec".into(), "1".into());
+        TaskStore::in_settings(env.home.path()).save(t).unwrap();
+        let history = HistoryStore::in_settings(env.home.path());
+        let shows = |result| {
+            history
+                .get("nightly", "run-1")
+                .is_some_and(|r| r.result == result)
+        };
+        let clock = Arc::new(AheadClock::default());
+        let advance = |ms: i64| clock.0.fetch_add(ms, Ordering::SeqCst);
+        let running = scheduled(
+            &env,
+            clock.clone(),
+            Arc::new(MemorySecretStore::new()),
+            "run-1",
+        );
+        until("Crawl nimmt Anforderungen an", || {
+            site.total_requests() >= 3
+                && env.crawl_files().len() == 1
+                && meta(&env.crawl_files()[0], "control").is_some()
+        })
+        .await;
+        let crawl = env.crawl_files().remove(0);
+        for round in ["1", "2"] {
+            advance(25 * MINUTE);
+            let valid = clock.now().plus(Duration::from_secs(10));
+            put_order(&crawl, "pause", &format!("pause-{round}"), valid);
+            until("Historie zeigt Paused", || shows(RunResult::Paused)).await;
+            // Jede Pause reicht für sich über die Höchstlaufzeit hinaus.
+            advance(5 * 60 * MINUTE);
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            assert!(!running.is_finished(), "Pause {round} beendet den Lauf");
+            let valid = clock.now().plus(Duration::from_secs(10));
+            put_order(&crawl, "resume", &format!("resume-{round}"), valid);
+            until("Lauf crawlt wieder", || {
+                shows(RunResult::Running) && state(&crawl) == CrawlState::Running
+            })
+            .await;
+        }
+        advance(last);
+        until("Lauf beendet", || running.is_finished()).await;
+        let ended = running.join().unwrap();
+        assert_eq!(ended.exit.code(), 0, "{}", ended.summary);
+        assert_eq!(ended.record.unwrap().result, result, "{}", ended.summary);
+        assert_eq!(exports(&out).len(), 1);
+        let complete = state(&crawl) == CrawlState::Completed;
+        assert_eq!(complete, result == RunResult::Completed);
     }
 }
 

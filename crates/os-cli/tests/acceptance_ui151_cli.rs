@@ -52,9 +52,13 @@ fn files(dir: &Path, prefix: &str, out: &mut BTreeMap<String, PathBuf>) {
     }
 }
 
+/// Die CSV-Dateien des Ausgabeordners. Daneben darf dort nur die Crawl-Datei von `--save-crawl` liegen.
 fn written(env: &Env, dir: &str) -> BTreeMap<String, PathBuf> {
     let mut out = BTreeMap::new();
     files(&env.work.path().join(dir), "", &mut out);
+    out.remove("crawl.ospider");
+    assert!(!out.is_empty(), "keine Exporte in {dir}");
+    assert!(out.keys().all(|k| k.ends_with(".csv")), "{:?}", out.keys());
     out
 }
 
