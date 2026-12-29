@@ -39,7 +39,9 @@ fn row(listing: &CrawlListing, now_ms: i64) -> Row {
         project: meta.project.clone(),
         name: meta.name.clone(),
         mode: meta.mode.as_str().to_string(),
-        start_url: meta.start_url.clone().unwrap_or_default(),
+        start_url: os_fetch::redact::without_userinfo(
+            meta.start_url.as_deref().unwrap_or_default(),
+        ),
         started: meta.started_at.map(|t| t.to_export()).unwrap_or_default(),
         urls: listing.url_count,
         status: state.as_str().to_string(),
