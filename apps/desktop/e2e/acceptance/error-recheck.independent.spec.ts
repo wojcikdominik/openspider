@@ -236,8 +236,10 @@ test("Abbrechen mitten in der Prüfung: Fortschritt, dann Zusammenfassung mit de
   site.left = 3;
   await dialog.getByRole("button", { name: T.de.start }).click();
   await expect.poll(() => site.held.length).toBe(1);
-  await expect(page.getByRole("progressbar", { name: /Fehler/ })).toBeVisible();
-  await page.getByRole("button", { name: T.de.cancel, exact: true }).click();
+  const progress = page.getByRole("progressbar", { name: /Fehler/ });
+  await expect(progress).toBeVisible();
+  // Die Seitenleiste bietet beim Zählen zeitweise ebenfalls „Abbrechen“ an; gemeint ist das neben dem Fortschritt der Prüfung.
+  await page.locator("div").filter({ has: progress }).last().getByRole("button", { name: T.de.cancel, exact: true }).click();
   // Erst weiter antworten, wenn der Abbruch im Kern ist: Hin- und Rückweg auf derselben Verbindung, dazu etwas Luft.
   await invoke(page, "settings.get");
   await page.waitForTimeout(1_000);

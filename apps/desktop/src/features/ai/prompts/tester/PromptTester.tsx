@@ -31,18 +31,18 @@ function Result({ result }: { result: PromptTestResult }) {
       {result.cacheHit && <p className="os-hint">{t("ai-prompt-test-cached")}</p>}
       {result.answer !== null && (
         <>
-          <h5>{t("ai-prompt-test-answer")}</h5>
+          <h3>{t("ai-prompt-test-answer")}</h3>
           <pre data-answer tabIndex={0}>{answerText(result.answer)}</pre>
         </>
       )}
       {result.system && (
         <>
-          <h5>{t("ai-prompt-test-system")}</h5>
+          <h3>{t("ai-prompt-test-system")}</h3>
           <pre data-system tabIndex={0}>{result.system}</pre>
         </>
       )}
       {result.empty && <p className="os-hint" data-empty-input>{t(`ai-prompt-test-empty-${result.empty.sends ? "sent" : "skipped"}-${result.empty.byPrompt ? "prompt" : "provider"}`)}</p>}
-      {result.input.length > 0 && <h5>{t("ai-prompt-test-input")}</h5>}
+      {result.input.length > 0 && <h3>{t("ai-prompt-test-input")}</h3>}
       {result.input.map((part, i) => <pre key={i} data-input tabIndex={0}>{part}</pre>)}
       {result.truncated && <p className="os-hint">{t("ai-prompt-test-truncated")}</p>}
       {result.exchanges.map((e, i) => (

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test as base, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { clickUpperRow } from "../acceptance/livedetail-support";
 import { startBridge, type Bridge } from "../support/bridge";
 
 const FIXTURE = resolve(import.meta.dirname, "../../../../tests/fixtures/ai/suggest/e2e/suggest.ospider");
@@ -56,9 +57,9 @@ const test = base.extend<{ app: App }>({
         await expect(tab).toHaveAttribute("aria-selected", "true");
       },
       async select(first, count = 1) {
-        const grid = page.locator("#data-panel .os-data-grid");
         await expect.poll(() => counter(page), { timeout: 15_000 }).toMatch(/12 of 12|12 von 12/);
-        await grid.click({ position: { x: 160, y: 32 + 14 } });
+        // Mit Wiederholung, falls sich die Tabelle zwischen Lesen und Klicken verschiebt.
+        await clickUpperRow(page, `${BASE}${PATHS[0]}`);
         for (let i = 0; i < first; i++) await page.keyboard.press("ArrowDown");
         for (let i = 1; i < count; i++) await page.keyboard.press("Shift+ArrowDown");
         await expect(page.getByRole("complementary", { name: "Review AI suggestions" }).locator(".os-ai-sugg-address")).toHaveText(`${BASE}${PATHS[first + count - 1]}`);

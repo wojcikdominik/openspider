@@ -5,6 +5,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/app";
+import { clickUpperRow, detailGridLocator } from "./livedetail-support";
 
 test.use({ freshState: true });
 
@@ -45,6 +46,8 @@ async function openPage(page: Page) {
 // acceptance: independent
 test("Footer-Links nicht verfolgen: vom Dialog bis zur Linkansicht", async ({ page, app }) => {
   test.skip(app.mode !== "bridge", "braucht den echten Kern (os-app-bridge)");
+  // Hoch genug, dass alle vier Outlinks im Ausschnitt der Linkansicht stehen; der Baum enthält nur sichtbare Zeilen und Spalten.
+  await page.setViewportSize({ width: 1280, height: 1100 });
   await app.open(page, "main");
   await expect(page.locator(".u10-top-tabs [role=tab]").first()).toBeVisible({ timeout: 20_000 });
   let dialog = await openPage(page);
@@ -65,16 +68,20 @@ test("Footer-Links nicht verfolgen: vom Dialog bis zur Linkansicht", async ({ pa
   }), { timeout: 60_000 }).toBe("completed");
   expect(asked.filter((u) => u !== "/robots.txt").sort()).toEqual(["/", "/beides", "/inhalt"]);
 
+  // Die Tabelle zeichnet auf ein Canvas; ihre Zellen stehen nur im Baum für Hilfsmittel, nie sichtbar im DOM.
   const table = page.locator("section.u10-table");
-  await expect(table.getByText(`${base}/beides`, { exact: true })).toBeVisible();
-  await expect(table.getByText(`${base}/nur-footer`, { exact: true })).toHaveCount(0);
+  await expect(table.getByRole("gridcell", { name: `${base}/beides`, exact: true })).toBeAttached();
+  await expect(table.getByRole("gridcell", { name: `${base}/nur-footer`, exact: true })).toHaveCount(0);
   // Drei Seiten mit je zwei Footer-Links.
   await expect(page.getByRole("row", { name: /Not Followed By Position Rule \(Links\).*\b6\b/ })).toBeVisible();
 
-  await table.getByText(`${base}/`, { exact: true }).click();
+  await clickUpperRow(page, `${base}/`);
   await page.getByRole("tab", { name: "Outlinks" }).click();
   const detail = page.getByRole("tabpanel", { name: "Outlinks" });
-  await expect(detail.getByText("Kein Footer", { exact: true })).toHaveCount(2);
+  // `Position Rule` ist die letzte Spalte.
+  await detailGridLocator(page).hover();
+  await page.mouse.wheel(5000, 0);
+  await expect(detail.getByRole("gridcell", { name: "Kein Footer", exact: true })).toHaveCount(2);
 
   // Vorschau mit dem geöffneten Crawl; die Ausnahme gilt sofort im Entwurf.
   dialog = await openPage(page);
