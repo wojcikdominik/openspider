@@ -73,8 +73,9 @@ test("an issue is turned off, turned on again and rated differently without a ne
 
   // Der Filter liefert weiter beide Seiten.
   await line(page, TWINS).getByRole("button", { name: TWINS, exact: true }).click();
+  // Die Tabelle zeichnet auf ein Canvas; ihre Zellen stehen nur im Baum für Hilfsmittel, nie sichtbar im DOM.
   const table = page.locator("section.u10-table");
-  for (const path of ["/a", "/b"]) await expect(table.getByText(`${base}${path}`, { exact: true })).toBeVisible();
+  for (const path of ["/a", "/b"]) await expect(table.getByRole("gridcell", { name: `${base}${path}`, exact: true })).toBeAttached();
 
   // „Issue anpassen…“ öffnet die Seite auf dem Eintrag; „Zurücksetzen“ schaltet das Issue wieder ein.
   const edit = async (name: string) => {
