@@ -7,7 +7,9 @@
 
 mod acceptance_fernpause_support;
 
-use std::io::{BufRead, BufReader, Write};
+use std::collections::BTreeSet;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -20,7 +22,7 @@ use os_cli::exec::Outcome;
 use os_cli::reporter::Reporter;
 use os_cli::signals::Signals;
 use os_model::{CancelToken, Clock, SystemClock, Timestamp};
-use os_testsite::{SiteOptions, TestSite};
+use os_testsite::TestSite;
 use serde_json::Value;
 
 const CHILD: &str = "OPENSPIDER_ACCEPTANCE_HOSTPAUSE";
@@ -47,13 +49,114 @@ impl Clock for JumpClock {
     }
 }
 
+/// Leitung zur Site, die der Test trennen kann. Getrennt nimmt sie Anfragen an und schließt ohne Antwort. Anders als eine abgelehnte
+/// Verbindung (unter Windows rund 2 s) dauert das auf jedem System gleich lang, und der Port wechselt nie den Besitzer.
+struct Line {
+    addr: SocketAddr,
+    cut: Arc<Mutex<Cut>>,
+}
+
+#[derive(Default)]
+struct Cut {
+    active: bool,
+    /// Pfade, die seit der Trennung ohne Antwort blieben, ohne robots.txt.
+    unanswered: BTreeSet<String>,
+    /// Angenommene, noch nicht geschlossene Anfragen ohne Antwort.
+    open: usize,
+}
+
+impl Line {
+    fn to(site: SocketAddr) -> Line {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let cut = Arc::new(Mutex::new(Cut::default()));
+        let shared = Arc::clone(&cut);
+        // Läuft bis zum Ende des Testprogramms.
+        std::thread::spawn(move || {
+            for client in listener.incoming().flatten() {
+                let cut = Arc::clone(&shared);
+                std::thread::spawn(move || carry(client, site, &cut));
+            }
+        });
+        Line { addr, cut }
+    }
+
+    fn url(&self) -> String {
+        format!("http://{}/", self.addr)
+    }
+
+    fn interrupt(&self) {
+        self.cut.lock().unwrap().active = true;
+    }
+
+    /// Der Host ist wieder da. Vorher enden die offenen Anfragen: Scheiterte eine erst nach der Rückkehr, wäre sie ein einzelner
+    /// Fehlschlag eines antwortenden Hosts und würde zu Recht gespeichert.
+    fn restore(&self) {
+        wait_until("keine offene Anfrage", || {
+            let mut cut = self.cut.lock().unwrap();
+            cut.active = cut.open > 0;
+            !cut.active
+        });
+    }
+
+    fn unanswered(&self) -> usize {
+        self.cut.lock().unwrap().unanswered.len()
+    }
+}
+
+/// Eine Anfrage je Verbindung. Wer bei der Trennung noch auf seine Antwort wartet, bekommt keine mehr.
+fn carry(client: TcpStream, site: SocketAddr, cut: &Mutex<Cut>) -> Option<()> {
+    let mut from_client = BufReader::new(client);
+    let mut path = None;
+    let mut head = String::new();
+    loop {
+        let mut line = String::new();
+        if from_client.read_line(&mut line).ok()? == 0 {
+            return None;
+        }
+        path = path.or_else(|| line.split(' ').nth(1).map(str::to_string));
+        if line == "\r\n" {
+            break;
+        }
+        if !line.to_ascii_lowercase().starts_with("connection:") {
+            head.push_str(&line);
+        }
+    }
+    let path = path?;
+    let mut reply = Vec::new();
+    if !cut.lock().unwrap().active {
+        let mut upstream = TcpStream::connect(site).ok()?;
+        write!(upstream, "{head}Connection: close\r\n\r\n").ok()?;
+        upstream.read_to_end(&mut reply).ok()?;
+    }
+    {
+        // Zustellung und Trennung schließen sich aus.
+        let mut cut = cut.lock().unwrap();
+        if !cut.active {
+            return from_client.get_mut().write_all(&reply).ok();
+        }
+        cut.open += 1;
+    }
+    // Damit ein Fehlschlag nicht vor einer kurz zuvor zugestellten Antwort ankommt.
+    std::thread::sleep(Duration::from_millis(50));
+    drop(from_client);
+    let mut cut = cut.lock().unwrap();
+    cut.open -= 1;
+    if path != "/robots.txt" {
+        cut.unanswered.insert(path);
+    }
+    None
+}
+
 /// Startet den Crawl wie die Kommandozeile, in einem eigenen Thread mit eigener Laufzeit.
 fn crawl(home: &Path, url: &str, json: bool, clock: Arc<JumpClock>) -> JoinHandle<Outcome> {
     let mut settings = os_model::settings::AppSettings::default();
     settings.ai_app.preview_enabled = false;
     settings.network.proxy.mode = os_model::ProxyMode::None;
     settings.save(home).unwrap();
+    // Ohne Wiederholungen ist jeder unbeantwortete Abruf ein Fehlschlag (`cut_off`).
     let mut args = vec!["openspider", "--crawl", url, "--set", "speed.threads=2"];
+    args.extend(["--set", "http.retries_network=0"]);
     if json {
         args.extend(["--progress", "json"]);
     }
@@ -88,11 +191,15 @@ fn is(path: &Path, key: &str, value: &str) -> bool {
     try_meta(path).is_some_and(|m| m.get(key).map(String::as_str) == Some(value))
 }
 
-/// Wartet, bis der Crawl läuft, schaltet die Site ab und stellt die Uhr vor, bis der ganze Crawl auf den Host wartet.
-fn cut_off(home: &Path, site: TestSite, clock: &JumpClock) -> PathBuf {
-    wait_until("der Crawl läuft", || page_requests(&site).len() >= 8);
+/// Wartet, bis der Crawl läuft, trennt die Leitung und stellt die Uhr vor, bis der ganze Crawl auf den Host wartet.
+///
+/// Die Uhr springt erst, wenn `min_failures` (5) Abrufe gescheitert sind. Vorher liefe `after_s` ab, und die ersten Fehlschläge würden zu
+/// Recht gespeichert (Klarstellung „einzelne Fehlschläge“).
+fn cut_off(home: &Path, site: &TestSite, line: &Line, clock: &JumpClock) -> PathBuf {
+    wait_until("der Crawl läuft", || page_requests(site).len() >= 8);
     let path = crawl_file(home).expect("Crawl-Datei");
-    drop(site);
+    line.interrupt();
+    wait_until("fünf Fehlschläge", || line.unanswered() >= 5);
     wait_until("Pausiert – keine Antwort", || {
         clock.jump(1);
         is(&path, "pause_reason", NO_ANSWER) && is(&path, "state", "Paused")
@@ -114,8 +221,9 @@ async fn child_runs_a_crawl_whose_host_falls_silent() {
     let home = tempfile::tempdir().unwrap();
     let site = start_site(SITE).await;
     let clock = Arc::new(JumpClock::default());
-    let run = crawl(home.path(), &site.url("/"), true, Arc::clone(&clock));
-    let path = cut_off(home.path(), site, &clock);
+    let line_to_site = Line::to(site.addr());
+    let run = crawl(home.path(), &line_to_site.url(), true, Arc::clone(&clock));
+    let path = cut_off(home.path(), &site, &line_to_site, &clock);
     let mut line = String::new();
     std::io::stdin().read_line(&mut line).unwrap();
     wait_until("aufgegeben und beendet", || {
@@ -202,12 +310,11 @@ fn json_progress_reports_the_pause_and_every_event_has_a_line() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_crawl_that_waits_for_its_host_can_be_paused_from_outside() {
     let site = start_site(SITE).await;
-    let port = site.addr().port();
-    let url = site.url("/");
+    let line = Line::to(site.addr());
     let home = tempfile::tempdir().unwrap();
     let clock = Arc::new(JumpClock::default());
-    let run = crawl(home.path(), &url, false, Arc::clone(&clock));
-    let path = cut_off(home.path(), site, &clock);
+    let run = crawl(home.path(), &line.url(), false, Arc::clone(&clock));
+    let path = cut_off(home.path(), &site, &line, &clock);
 
     let id = ask_at(&path, "pause", &*clock);
     await_ack(&path, &id, "Paused");
@@ -217,17 +324,14 @@ async fn a_crawl_that_waits_for_its_host_can_be_paused_from_outside() {
     assert_ne!(value(&path, "owner_pid"), "", "der Prozess wartet weiter");
 
     // Der Host ist wieder da. Weder ein Prüfabruf noch die Höchstdauer von 30 min greifen.
-    let options = SiteOptions {
-        port,
-        log_requests: true,
-    };
-    let site = TestSite::start_spec(SITE, options).await.unwrap();
+    let before = page_requests(&site);
+    line.restore();
     let beat = value(&path, "heartbeat_at");
     clock.jump(3 * 3_600);
     wait_until("Heartbeat nach dem Sprung", || {
         value(&path, "heartbeat_at") > beat
     });
-    assert_eq!(page_requests(&site), Vec::<String>::new());
+    assert_eq!(page_requests(&site), before, "kein Prüfabruf");
     assert!(!run.is_finished());
     assert_eq!(unanswered(&path), 0);
 
@@ -246,16 +350,12 @@ async fn a_crawl_that_waits_for_its_host_can_be_paused_from_outside() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_crawl_that_waits_for_its_host_can_be_resumed_from_outside() {
     let site = start_site(SITE).await;
-    let options = SiteOptions {
-        port: site.addr().port(),
-        log_requests: true,
-    };
-    let url = site.url("/");
+    let line = Line::to(site.addr());
     let home = tempfile::tempdir().unwrap();
     let clock = Arc::new(JumpClock::default());
-    let run = crawl(home.path(), &url, false, Arc::clone(&clock));
-    let path = cut_off(home.path(), site, &clock);
-    let _site = TestSite::start_spec(SITE, options).await.unwrap();
+    let run = crawl(home.path(), &line.url(), false, Arc::clone(&clock));
+    let path = cut_off(home.path(), &site, &line, &clock);
+    line.restore();
     let id = ask_at(&path, "resume", &*clock);
     await_ack_of(&path, &id);
     // Die Uhr läuft nur noch in Echtzeit: Der nächste Prüfabruf wäre erst in einer halben Minute fällig.
