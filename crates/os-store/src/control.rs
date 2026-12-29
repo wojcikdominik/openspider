@@ -88,6 +88,10 @@ pub fn path_for(crawl: &Path, id: &CrawlId) -> PathBuf {
     crawl.with_file_name(format!("{id}.control"))
 }
 
+/// Wert von `crawl_meta.pause_reason`, solange ein Crawl mit laufender Engine nur auf nicht antwortende Hosts wartet
+/// (CRAWL-149).
+pub const NO_RESPONSE: &str = "no_response";
+
 /// Ob ein Besitzer mit diesen Angaben Anforderungen annimmt: `control` gemeldet, `owner_pid` gesetzt, Heartbeat
 /// höchstens [`REACHABLE_MS`] alt (Grenze eingeschlossen; ein Zeitpunkt in der Zukunft gilt als aktuell).
 pub fn reachable_at(
@@ -131,10 +135,15 @@ pub fn send(crawl: &Path, request: Request, now: Timestamp) -> Result<String, Co
         return Err(ControlError::Unreachable);
     }
     let fits = match request {
-        Request::Pause => CrawlState::Running,
-        Request::Resume => CrawlState::Paused,
+        // Wartet der Crawl nur auf Hosts, arbeitet die Engine noch und lässt sich anhalten (CRAWL-149).
+        Request::Pause => {
+            meta.state == CrawlState::Running
+                || meta.state == CrawlState::Paused
+                    && file.get_meta("pause_reason")?.as_deref() == Some(NO_RESPONSE)
+        }
+        Request::Resume => meta.state == CrawlState::Paused,
     };
-    if meta.state != fits {
+    if !fits {
         return Err(ControlError::WrongState(meta.state));
     }
     let request_id = RandomIds.new_crawl_id(now).to_string();

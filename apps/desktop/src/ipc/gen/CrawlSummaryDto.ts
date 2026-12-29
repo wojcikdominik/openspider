@@ -50,4 +50,9 @@ schemaVersion: number,
 /**
  * Besitzer; fremde laufende Crawls öffnet die App nur lesend live (F-14).
  */
-owner: CrawlOwner, };
+owner: CrawlOwner, 
+/**
+ * Der pausierte Crawl wartet nur auf nicht antwortende Hosts, sein Prozess prüft weiter (CRAWL-149); er nimmt „Pausieren“ und
+ * „Fortsetzen“ an.
+ */
+waitingForHosts?: boolean | null, };

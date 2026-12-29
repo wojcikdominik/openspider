@@ -39,13 +39,14 @@ export function sortRows(rows: CrawlListing[], column: Column, direction: "asc" 
 }
 /**
  * OUT-286: what the app may ask the process that leads this crawl. `null`: no other process leads it (or it is an owner
- * that neither crawls nor waits); not `reachable`: the buttons stay disabled with a tooltip.
+ * that neither crawls nor waits); not `reachable`: the buttons stay disabled with a tooltip. `pausable`: it only waits for
+ * unresponsive hosts (CRAWL-149) and may also be paused.
  */
-export function foreignControl(row: CrawlListing | undefined): { request: CrawlControlRequest; reachable: boolean } | null {
+export function foreignControl(row: CrawlListing | undefined): { request: CrawlControlRequest; reachable: boolean; pausable: boolean } | null {
   const owner = row?.crawl.owner;
   if (!row || !owner?.live || owner.controllable) return null;
-  const request = row.crawl.phase === "running" ? "pause" : owner.waiting ? "resume" : null;
-  return request && { request, reachable: owner.reachable === true };
+  const request = row.crawl.phase === "running" ? "pause" : owner.waiting || row.crawl.waitingForHosts ? "resume" : null;
+  return request && { request, reachable: owner.reachable === true, pausable: request === "pause" || row.crawl.waitingForHosts === true };
 }
 /** Canonical owner name as in the crawl file (AGENT-020). */
 export const ownerName = (kind: OwnerKind): string => (kind === "mcp" ? "mcp-stdio" : kind);
@@ -53,7 +54,7 @@ export function permissions(rows: CrawlListing[]) {
   const any = rows.length > 0 && rows.length <= 1000;
   const running = rows.some(r => r.crawl.phase === "running");
   // OUT-286/OUT-287: a crawl waiting in another process is protected like a running one.
-  const busy = running || rows.some(r => r.crawl.owner.waiting === true);
+  const busy = running || rows.some(r => r.crawl.owner.waiting === true || r.crawl.waitingForHosts === true);
   const locked = rows.some(r => r.locked);
   return { open: rows.length === 1, resume: rows.length === 1 && rows[0]!.canResume,
     rename: rows.length === 1 && !busy && !locked, delete: any && !busy && !locked,

@@ -26,6 +26,6 @@ controllable: boolean,
  */
 reachable?: boolean | null, 
 /**
- * Der fremde Besitzerprozess hat angehalten und wartet auf „Fortsetzen“ (OUT-286).
+ * Der fremde Besitzerprozess hat angehalten und wartet auf „Fortsetzen“ (OUT-286); nicht, solange er nur auf Hosts wartet.
  */
 waiting?: boolean | null, };

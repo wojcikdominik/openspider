@@ -144,6 +144,45 @@ async fn an_unreachable_owner_gets_no_control_file_and_a_silent_one_is_reported(
 }
 
 // spec: OUT-286
+// spec: CRAWL-149
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_crawl_waiting_only_for_hosts_is_named_so_and_accepts_a_pause() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, clock) = manual_app(dir.path());
+    let path = managed(&app);
+    occupy(&path, "Paused", true, clock.as_ref());
+    let reason = |value: &str| {
+        let file = CrawlFile::open(&path, OpenMode::ReadWrite).unwrap();
+        file.set_meta("pause_reason", value).unwrap();
+    };
+    reason("no_response");
+    let row = listed(&app).await;
+    assert_eq!(row["crawl"]["phase"], "paused");
+    assert_eq!(row["crawl"]["waitingForHosts"], true, "{row}");
+    assert_eq!(row["crawl"]["owner"]["waiting"], Value::Null);
+    assert_eq!(row["crawl"]["owner"]["reachable"], true);
+    let summary = open(&app, &path).await;
+    assert_eq!(summary.waiting_for_hosts, Some(true));
+    // Die Anforderung geht hinaus; hier antwortet nur niemand.
+    let silent = refused(&app, "pause").await;
+    assert_eq!(silent.message_key, "err-crawl-owner-no-answer");
+
+    // Eine angeforderte Pause ist eine gewöhnliche.
+    reason("");
+    let row = listed(&app).await;
+    assert_eq!(row["crawl"]["waitingForHosts"], Value::Null);
+    assert_eq!(row["crawl"]["owner"]["waiting"], true);
+    let twice = refused(&app, "pause").await;
+    assert_eq!(twice.message_key, "err-crawl-control-state");
+
+    // Ohne lebenden Besitzer prüft niemand mehr.
+    reason("no_response");
+    clock.advance(Duration::from_secs(11));
+    let row = listed(&app).await;
+    assert_eq!(row["crawl"]["waitingForHosts"], Value::Null);
+}
+
+// spec: OUT-286
 // spec: UI-003
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_opened_foreign_crawl_reports_its_owner_and_refuses_the_own_commands() {

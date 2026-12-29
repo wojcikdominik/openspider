@@ -36,7 +36,7 @@ export function Header() {
     crawlId: s.crawl.crawlId, mode: s.crawl.mode, phase: s.crawl.phase,
     endReason: s.crawl.endReason, activeThreads: s.crawl.activeThreads,
     controllable: s.crawl.owner.controllable, startUrl: s.crawl.startUrl ?? null,
-    live: s.crawl.owner.live, reachable: s.crawl.owner.reachable === true, waiting: s.crawl.owner.waiting === true,
+    live: s.crawl.owner.live, reachable: s.crawl.owner.reachable === true, waiting: s.crawl.owner.waiting === true || s.crawl.phase === "paused" && s.crawl.waitingForHosts === true,
   } : null));
   // CRAWL-130: nothing is left to pause or stop; locked together with the status text, after 1 s.
   const finishing = useSession(finishingShown);

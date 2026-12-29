@@ -21,6 +21,7 @@ import { fileName, recentCrawlTitle, splitPath } from "../../ui/recentCrawl";
 import type { RecentEntry } from "../../ui/menu/contributions/main";
 import { CloudCell, CloudPanel, DeleteNote, useConnected, useSendAction } from "../evnxt";
 import { nativeCrawlDesktop, type CrawlDesktop, type RepairResult } from "./desktop";
+import type { CrawlControlRequest } from "../../ipc/gen/CrawlControlRequest";
 import { clearLegacyRecent, columns, displayCell, foreignControl, openCrawls, ownerName, permissions, phaseKey, readRecent, sortRows, useCrawlsDialog, type Column } from "./model";
 import "./crawls.css";
 
@@ -226,10 +227,10 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
   const foreign = chosen.length === 1 ? foreignControl(chosen[0]) : null;
   const own = permissions(chosen);
   const allowed = foreign ? { ...own, resume: foreign.request === "resume" && foreign.reachable } : own;
-  const controlForeign = () => {
+  const controlForeign = (request: CrawlControlRequest) => {
     if (!foreign?.reachable || disabled) return;
     const id = chosen[0]!.crawl.crawlId;
-    void attempt(async () => { await crawls.control({ id, request: foreign.request }); await refresh(true); });
+    void attempt(async () => { await crawls.control({ id, request }); await refresh(true); });
   };
   const selectedProject = projectList.find(p => p.id === project);
   const projectCrawls = (p: ProjectInfo | null | undefined) => p ? rows.filter(r => r.project === p.name) : [];
@@ -293,13 +294,13 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
   const cloud = useConnected();
   const sendAction = useSendAction(chosen, disabled);
   const foreignReason = foreign && !foreign.reachable ? t("err-crawl-owner-unreachable") : null;
-  const actions: MenuEntry[] = [{ id: "pause", label: t("crawls-pause"), isDisabled: disabled || foreign?.request !== "pause" || !foreign.reachable,
-    disabledReason: foreign?.request === "pause" && foreignReason ? foreignReason : t("crawls-pause-reason"), onAction: controlForeign },
+  const actions: MenuEntry[] = [{ id: "pause", label: t("crawls-pause"), isDisabled: disabled || !foreign?.pausable || !foreign.reachable,
+    disabledReason: foreign?.pausable && foreignReason ? foreignReason : t("crawls-pause-reason"), onAction: () => controlForeign("pause") },
   ...(Object.keys(allowed) as (keyof typeof allowed)[]).map(action => ({ id: action, label: t(action === "open" ? "crawls-open-selected" : `crawls-${action}`),
     isDisabled: disabled || !allowed[action], disabledReason: action === "resume" && foreign?.request === "resume" && foreignReason ? foreignReason : chosen.some(r => r.crawl.phase === "running") ? t("crawls-running") : t("crawls-selection-reason"),
     onAction: () => {
       if (!allowed[action] || disabled) return;
-      if (action === "resume" && foreign) { controlForeign(); return; }
+      if (action === "resume" && foreign) { controlForeign("resume"); return; }
       if (action === "delete") { setDeletion([...chosen]); return; }
       if (action === "rename" || action === "move") { setForm({ kind: action, ids: [...ids], value: action === "rename" ? chosen[0]!.crawl.name : "" }); return; }
       void attempt(async () => {
@@ -321,7 +322,8 @@ export function CrawlsHost({ desktop = nativeCrawlDesktop }: { desktop?: CrawlDe
       });
     },
   })), ...sendAction];
-  const phaseText = (row: CrawlListing) => row.crawl.owner.waiting
+  // CRAWL-149: a crawl that only waits for unresponsive hosts needs no „Resume“.
+  const phaseText = (row: CrawlListing) => row.crawl.waitingForHosts ? t("status-waiting-hosts") : row.crawl.owner.waiting
     ? t("crawls-waiting", { phase: t(phaseKey(row)), kind: ownerName(row.crawl.owner.kind), pid: String(row.crawl.owner.pid ?? "–") }) : t(phaseKey(row));
   const submitForm = () => attempt(async () => {
     if (!form) return;

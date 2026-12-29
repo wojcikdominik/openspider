@@ -117,6 +117,7 @@ fn encode(l: &CrawlListing) -> String {
         "schema_version": l.meta.schema_version.to_string(), "url_count": l.url_count.to_string(),
         "locked": l.locked.to_string(), "file_bytes": l.file_bytes.to_string(), "modified_ms": l.modified_ms.to_string(),
         "created_at": l.created_at.map(|v|v.to_db()).unwrap_or_default(), "control": l.control.to_string(),
+        "no_response": l.no_response.to_string(),
         "queued": l.queued.to_string(), "duration_ms": l.duration_ms.map(|v|v.to_string()).unwrap_or_default()
     }).to_string()
 }
@@ -167,5 +168,6 @@ fn decode(path: &Path, payload: &str) -> Result<CrawlListing, StoreError> {
         duration_ms: m.get("duration_ms").and_then(|v| v.parse().ok()),
         created_at: parse_ts(&m, "created_at")?,
         control: number(&m, "control")?,
+        no_response: number(&m, "no_response")?,
     })
 }

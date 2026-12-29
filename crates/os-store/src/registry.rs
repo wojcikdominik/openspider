@@ -57,6 +57,9 @@ pub struct CrawlListing {
     pub created_at: Option<Timestamp>,
     /// Der Besitzerprozess meldet, dass er Anforderungen annimmt (`control` = `1`, OUT-286).
     pub control: bool,
+    /// `pause_reason` nennt nicht antwortende Hosts (CRAWL-149); gilt nur mit aktivem Besitzer, siehe
+    /// [`CrawlListing::waits_for_hosts`].
+    pub no_response: bool,
 }
 
 /// Liste samt der Dateien, die nicht gelesen werden konnten.
@@ -203,6 +206,14 @@ fn read_listing_conn(path: &Path, conn: &Connection) -> Result<CrawlListing, Sto
         )
         .optional()?
         .is_some_and(|v| v == "1");
+    let no_response = conn
+        .query_row(
+            "SELECT value FROM crawl_meta WHERE key='pause_reason'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+        .is_some_and(|v| v == crate::control::NO_RESPONSE);
     let (file_bytes, modified_ms) = file_stats(path)?;
     Ok(CrawlListing {
         path: path.to_path_buf(),
@@ -215,6 +226,7 @@ fn read_listing_conn(path: &Path, conn: &Connection) -> Result<CrawlListing, Sto
         duration_ms,
         created_at,
         control,
+        no_response,
     })
 }
 
@@ -254,6 +266,13 @@ impl CrawlListing {
     /// der Anforderungen annimmt.
     pub fn waits_for_resume(&self, now: Timestamp) -> bool {
         self.control && self.meta.state == CrawlState::Paused && self.active_owner(now).is_some()
+    }
+
+    /// Ob der Crawl nur auf nicht antwortende Hosts wartet, während sein Prozess weiter prüft (CRAWL-149).
+    pub fn waits_for_hosts(&self, now: Timestamp) -> bool {
+        self.no_response
+            && self.meta.state == CrawlState::Paused
+            && self.active_owner(now).is_some()
     }
 
     /// Ob sich der Crawl über den Steuerkanal seines Besitzers pausieren oder fortsetzen lässt (OUT-286).

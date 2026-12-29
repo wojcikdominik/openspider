@@ -268,6 +268,7 @@ impl SideInfo {
                 reachable: None,
                 waiting: None,
             },
+            waiting_for_hosts: None,
         }
     }
 }
