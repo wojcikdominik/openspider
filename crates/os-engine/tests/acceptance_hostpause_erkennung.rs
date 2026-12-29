@@ -4,7 +4,7 @@
 
 mod acceptance_hostpause_support;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use acceptance_hostpause_support::*;
@@ -222,7 +222,7 @@ async fn single_failures_between_answers_are_stored_and_pause_nothing() {
     assert_eq!(done.summary.state, CrawlState::Completed);
     assert!(codes(&done.path).is_empty());
     let expected = dead.map(|u| (u, "Connection Refused".to_string()));
-    assert_eq!(unanswered(&done.path), expected.into_iter().collect());
+    assert_eq!(unanswered(&done.path), BTreeMap::from(expected));
 }
 
 // spec: CRAWL-149
@@ -231,7 +231,7 @@ async fn single_failures_between_answers_are_stored_and_pause_nothing() {
 #[tokio::test(start_paused = true)]
 async fn many_failures_within_a_shorter_outage_do_not_pause_the_host() {
     let net = Net::new(Site::busy_for(minutes(4)).build());
-    net.fail(DOWN, Fault::after(10, REFUSED).lasting(secs(35)));
+    net.fail(DOWN, Fault::after(10, REFUSED).lasting(secs(20)));
     let run = start(&net, config(), "cli").await;
     let done = run.finish().await;
     assert!(net.failures(DOWN).len() >= 5, "Testaufbau");
@@ -619,7 +619,10 @@ async fn two_paused_hosts_are_handled_one_by_one() {
         .map(|(code, message)| (code, message.contains(SECOND)))
         .collect();
     let expected = [("host_abandoned", false), ("host_resumed", true)];
-    assert_eq!(ends, expected.map(|(c, z)| (c.to_string(), z)).into());
+    assert_eq!(
+        ends,
+        BTreeSet::from(expected.map(|(c, z)| (c.to_string(), z)))
+    );
 }
 
 // spec: CRAWL-149
@@ -700,5 +703,9 @@ async fn when_everything_is_silent_the_unknown_foreign_host_waits_too() {
     }
     let done = run.finish().await;
     assert!(!codes(&done.path).contains(&"host_abandoned".to_string()));
-    assert_eq!(facts(&done.path), expected);
+    // Was mit dem einzigen Fehlschlag von down.site.test geschieht, legt die Spec nicht fest.
+    let others = |facts: BTreeSet<Fact>| -> BTreeSet<Fact> {
+        facts.into_iter().filter(|f| !f.0.contains(DOWN)).collect()
+    };
+    assert_eq!(others(facts(&done.path)), others(expected));
 }

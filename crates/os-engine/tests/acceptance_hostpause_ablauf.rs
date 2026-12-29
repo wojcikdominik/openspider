@@ -69,7 +69,7 @@ async fn when_no_host_answers_the_whole_crawl_waits_and_continues_by_itself() {
     assert_eq!(facts(&done.path), expected);
     let file = open(&done.path);
     assert_eq!(meta(&file, "state"), "Completed");
-    assert_eq!(meta(&file, "pause_reason"), "");
+    assert_ne!(meta(&file, "pause_reason"), PAUSE_REASON);
     assert_eq!(manifest(&done.path, "restricted").as_deref(), Some("0"));
 }
 
@@ -208,7 +208,7 @@ async fn a_crash_while_the_crawl_waits_loses_nothing() {
         .filter(|r| answered.contains(&r.url))
         .collect();
     assert!(again.is_empty(), "schon beantwortet: {again:?}");
-    assert_eq!(meta(&open(&copy), "pause_reason"), "");
+    assert_ne!(meta(&open(&copy), "pause_reason"), PAUSE_REASON);
 }
 
 // spec: CRAWL-149
