@@ -95,10 +95,12 @@ test("Vorlage hinzufügen, testen, speichern, exportieren und importieren; ohne 
 
   await card.locator(".os-ai-prompt-toggle").click();
   // INTEG-175, INTEG-190: Parameter und Anbietereinstellung gelten schon im Test des Entwurfs.
-  await card.getByText("Advanced").click();
+  // Bei einer Vorlage mit eigenen Angaben steht „Advanced“ schon offen; ein Klick würde es schließen.
+  const more = card.getByText("Advanced");
+  if (!(await more.evaluate((summary) => (summary.parentElement as HTMLDetailsElement).open))) await more.click();
   await card.getByRole("button", { name: "Add parameter" }).click();
   await card.getByRole("textbox", { name: "Parameter name" }).fill("top_p");
-  await card.getByRole("button", { name: /^Type/ }).click();
+  await card.getByRole("button", { name: /Type$/ }).click();
   await page.getByRole("option", { name: "Number" }).click();
   await card.getByRole("textbox", { name: "Value" }).fill("0.5");
   await config.getByRole("group", { name: "Send prompts even when the input is empty" }).getByRole("checkbox").focus();
