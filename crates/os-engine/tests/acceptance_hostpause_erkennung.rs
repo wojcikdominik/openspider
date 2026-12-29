@@ -1,0 +1,711 @@
+//! Unabhängige Abnahme CRAWL-149, Teil 1: wann ein Host pausiert (und wann nicht), Prüfabrufe, Wiederanlauf und Aufgeben. Erwartungen
+//! nur aus `docs/spec/01-crawl.md` (CRAWL-149 mit den Klarstellungen vom 29.12.2026, CRAWL-097, CRAWL-154); simulierte Uhr.
+// acceptance: independent
+
+mod acceptance_hostpause_support;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use acceptance_hostpause_support::*;
+use os_engine::host_pause::HostAction;
+use os_engine::CrawlSource;
+use os_model::{CrawlState, EndReason, NoResponseReason, RobotsMode};
+
+const FOREIGN: &str = "tot.fremd.test";
+
+fn foreign(n: usize) -> Vec<String> {
+    (1..=n)
+        .map(|i| format!("https://{FOREIGN}/x{i}.html"))
+        .collect()
+}
+
+fn silent(reason: NoResponseReason, takes: Duration) -> Mode {
+    Mode::Silent(reason, takes)
+}
+
+/// Zwischen den Starts liegen diese Abstände (mit bis zu 3 s Spielraum nach oben).
+fn assert_gaps(from: Duration, starts: &[Req], gaps: &[u64]) {
+    let mut last = from;
+    let times: Vec<_> = starts.iter().map(|r| r.start).collect();
+    assert!(times.len() >= gaps.len(), "ab {from:?}: {times:?}");
+    for (time, gap) in times.iter().zip(gaps) {
+        let real = *time - last;
+        assert!(
+            real + Duration::from_millis(200) >= secs(*gap) && real <= secs(gap + 3),
+            "Abstand {real:?} statt {gap} s; ab {from:?}: {times:?}"
+        );
+        last = *time;
+    }
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Kriterium 1: nach 10 Antworten lehnt der Host alles ab.
+#[tokio::test(start_paused = true)]
+async fn a_refusing_host_is_paused_after_the_window_and_leaves_no_error_rows() {
+    let site = Site::busy_for(minutes(6));
+    let net = Net::new(site.build());
+    net.fail(DOWN, Fault::after(10, REFUSED));
+    let cfg = config();
+    let most = (cfg.speed.unresponsive.min_failures + cfg.speed.threads) as usize;
+    let run = start(&net, cfg, "cli").await;
+    let p = run.until_paused(DOWN).await;
+    let paused_at = net.now();
+    let failures = net.failures(DOWN);
+    let silence = paused_at - failures[0].start;
+    assert!(silence >= secs(59) && silence <= secs(65), "{silence:?}");
+    assert!(
+        (5..=most).contains(&failures.len()),
+        "{} Fehlschläge im Fenster, höchstens min_failures + Threads = {most}",
+        failures.len()
+    );
+    assert_eq!(p.paused_hosts.len(), 1);
+    let host = &p.paused_hosts[0];
+    assert!((59..=65).contains(&host.since_s), "{host:?}");
+    assert!(host.next_check_s.is_some_and(|s| s <= 30), "{host:?}");
+    // 31 Seiten, 10 beantwortet; bekannt sind die Startseite, 20 Unterseiten und die tieferen der beantworteten.
+    let failed: BTreeSet<_> = failures.iter().map(|r| r.url.clone()).collect();
+    assert!(
+        (failed.len() as u64..=21).contains(&host.waiting),
+        "{host:?}"
+    );
+    assert!(!p.waiting_for_hosts, "der andere Host läuft weiter");
+
+    tokio::time::sleep(secs(100)).await;
+    let later = net.since(DOWN, paused_at);
+    assert_eq!(later.len(), 2, "nur Prüfabrufe nach 30 und 60 s: {later:?}");
+    assert_gaps(paused_at, &later, &[30, 60]);
+    let others = net.since(UP, paused_at);
+    assert!(others.len() >= 45, "{} Abrufe in 100 s", others.len());
+    wait_file(&run.path, "host_paused und der andere Host", |f| {
+        number(
+            f,
+            "SELECT COUNT(*) FROM crawl_events WHERE code = 'host_paused'",
+        ) == 1
+            && number(f, "SELECT COUNT(*) FROM urls WHERE state = 'done'") >= 60
+    });
+    assert_eq!(unanswered(&run.path).len(), 0);
+    assert_event(&events(&run.path)[0], "host_paused", DOWN, (59, 65));
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Kriterium 2: nach 3 min wieder da; Prüfabrufe nach 30, 60, 120 s; Ergebnis wie ohne Ausfall; langsamer Wiederanlauf.
+#[tokio::test(start_paused = true)]
+async fn the_host_is_probed_and_finishes_as_if_nothing_had_happened() {
+    let site = Site::busy_for(minutes(8));
+    let expected = undisturbed(&site, config()).await;
+    let net = Net::new(site.build());
+    net.fail(DOWN, Fault::after(10, REFUSED).lasting(minutes(3)));
+    let run = start(&net, config(), "cli").await;
+    run.until_paused(DOWN).await;
+    let paused_at = net.now();
+    run.until("Ende der Pause", minutes(8), |p| p.paused_hosts.is_empty())
+        .await;
+    let resumed_at = net.now();
+    let done = run.finish().await;
+    assert_eq!(done.summary.state, CrawlState::Completed);
+    assert_eq!(done.summary.end_reason, Some(EndReason::QueueEmpty));
+
+    let later = net.since(DOWN, paused_at);
+    assert_gaps(paused_at, &later, &[30, 60, 120]);
+    assert!(!later[0].ok && !later[1].ok && later[2].ok, "{later:?}");
+    assert!(resumed_at >= later[2].end && resumed_at <= later[2].end + secs(1));
+    // Neustart mit Parallelität 1 und Mindestabstand 1 s.
+    for pair in later[2..8].windows(2) {
+        let gap = pair[1].start - pair[0].start;
+        assert!(
+            gap + Duration::from_millis(5) >= secs(1),
+            "{gap:?}: {pair:?}"
+        );
+        assert!(pair[1].start >= pair[0].end, "gleichzeitig: {pair:?}");
+    }
+
+    assert_eq!(facts(&done.path), expected);
+    assert_eq!(net.answered_twice(), Vec::<String>::new());
+    let seen = events(&done.path);
+    assert_eq!(
+        codes(&done.path),
+        ["host_paused", "host_resumed"],
+        "{seen:?}"
+    );
+    assert_event(&seen[1], "host_resumed", DOWN, (209, 220));
+    assert_eq!(manifest(&done.path, "hosts_given_up").as_deref(), Some("0"));
+    assert_eq!(manifest(&done.path, "restricted").as_deref(), Some("0"));
+}
+
+// spec: CRAWL-149
+// spec: ONPAGE-065
+// acceptance: independent
+#[tokio::test(start_paused = true)]
+async fn every_kind_of_missing_answer_pauses_the_host() {
+    let quick = Duration::from_millis(1);
+    for (reason, takes) in [
+        (NoResponseReason::ConnectionTimeout, secs(10)),
+        (NoResponseReason::ResponseTimeout, secs(10)),
+        (NoResponseReason::ConnectionError, quick),
+        (NoResponseReason::DnsLookupFailed, quick),
+    ] {
+        let net = Net::new(Site::busy_for(minutes(20)).build());
+        net.fail(DOWN, Fault::after(10, silent(reason, takes)));
+        let run = start(&net, config(), "cli").await;
+        run.until_paused(DOWN).await;
+        wait_file(&run.path, "host_paused", |f| {
+            number(
+                f,
+                "SELECT COUNT(*) FROM crawl_events WHERE code = 'host_paused'",
+            ) == 1
+        });
+        assert!(unanswered(&run.path).is_empty(), "{reason:?}");
+    }
+}
+
+// spec: CRAWL-149
+// spec: CRAWL-096
+// spec: CRAWL-146
+// acceptance: independent
+// Kriterium 3 und Beschreibung: Wer antwortet, pausiert nicht; TLS-Fehler und „Malformed“ auch nicht.
+#[tokio::test(start_paused = true)]
+async fn answers_with_errors_tls_errors_and_malformed_never_pause_a_host() {
+    let slow = secs(20);
+    for mode in [
+        Mode::Status(404),
+        Mode::Status(500),
+        Mode::Status(503),
+        silent(NoResponseReason::TlsError, slow),
+        silent(NoResponseReason::Malformed, slow),
+    ] {
+        let mut site = Site::busy_for(minutes(5));
+        site.down_delay = slow;
+        let net = Net::new(site.build());
+        net.fail(DOWN, Fault::after(3, mode));
+        let run = start(&net, config(), "cli").await;
+        while !run.handle.is_finished() {
+            let p = run.handle.progress();
+            assert!(p.paused_hosts.is_empty(), "{mode:?}: {p:?}");
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        let done = run.finish().await;
+        assert_eq!(done.summary.state, CrawlState::Completed, "{mode:?}");
+        assert!(codes(&done.path).is_empty(), "{mode:?}");
+        let failures = net.failures(DOWN);
+        let span = failures.last().unwrap().end - failures[0].start;
+        assert!(
+            failures.len() >= 5 && span >= secs(60),
+            "Testaufbau {span:?}"
+        );
+        let status = match mode {
+            Mode::Status(s) => i64::from(s),
+            Mode::Silent(..) => 0,
+        };
+        let stored = facts(&done.path)
+            .into_iter()
+            .filter(|f| f.0.contains(DOWN) && f.1 == status)
+            .count();
+        let urls: BTreeSet<_> = failures.iter().map(|r| &r.url).collect();
+        assert_eq!(stored, urls.len(), "{mode:?}");
+    }
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+#[tokio::test(start_paused = true)]
+async fn single_failures_between_answers_are_stored_and_pause_nothing() {
+    let net = Net::new(Site::busy_for(minutes(4)).build());
+    let dead = [down("/d3.html"), down("/d9.html"), down("/d15.html")];
+    let mut fault = Fault::after(0, REFUSED);
+    fault.only = dead.to_vec();
+    net.fail(DOWN, fault);
+    let run = start(&net, config(), "cli").await;
+    let done = run.finish().await;
+    assert_eq!(done.summary.state, CrawlState::Completed);
+    assert!(codes(&done.path).is_empty());
+    let expected = dead.map(|u| (u, "Connection Refused".to_string()));
+    assert_eq!(unanswered(&done.path), BTreeMap::from(expected));
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Beide Bedingungen müssen erfüllt sein: genug Fehlschläge, aber der Host antwortet vor Ablauf von `after_s` wieder.
+#[tokio::test(start_paused = true)]
+async fn many_failures_within_a_shorter_outage_do_not_pause_the_host() {
+    let net = Net::new(Site::busy_for(minutes(4)).build());
+    net.fail(DOWN, Fault::after(10, REFUSED).lasting(secs(20)));
+    let run = start(&net, config(), "cli").await;
+    let done = run.finish().await;
+    assert!(net.failures(DOWN).len() >= 5, "Testaufbau");
+    assert_eq!(done.summary.state, CrawlState::Completed);
+    assert!(codes(&done.path).is_empty(), "{:?}", events(&done.path));
+    // Keine URL geht verloren: beantwortet oder als „keine Antwort“ gespeichert.
+    assert!(queued(&done.path).is_empty());
+    let known: BTreeSet<_> = net.requests(DOWN).into_iter().map(|r| r.url).collect();
+    let stored: BTreeSet<_> = facts(&done.path).into_iter().map(|f| f.0).collect();
+    assert!(known.is_subset(&stored));
+}
+
+// spec: CRAWL-149
+// spec: CRAWL-097
+// acceptance: independent
+#[tokio::test(start_paused = true)]
+async fn a_failure_counts_only_after_its_retries() {
+    let net = Net::new(Site::busy_for(minutes(10)).build());
+    net.fail(
+        DOWN,
+        Fault::after(10, silent(NoResponseReason::ConnectionError, secs(1))),
+    );
+    let mut cfg = config();
+    cfg.http.retries_network = 3;
+    cfg.speed.unresponsive.after_s = 10;
+    cfg.speed.unresponsive.min_failures = 5;
+    let run = start(&net, cfg, "cli").await;
+    run.until_paused(DOWN).await;
+    let failures = net.failures(DOWN);
+    let exhausted: BTreeSet<_> = failures
+        .iter()
+        .map(|r| &r.url)
+        .filter(|u| failures.iter().filter(|r| r.url == **u).count() >= 4)
+        .collect();
+    assert!(
+        exhausted.len() >= 5,
+        "nur {} URLs mit ausgeschöpften Wiederholungen: {failures:?}",
+        exhausted.len()
+    );
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Klarstellung „einzelne Fehlschläge“: Fehlschläge mit 45 s Timeout liegen weiter auseinander als das Fenster.
+#[tokio::test(start_paused = true)]
+async fn slow_timeouts_add_up_beyond_the_window() {
+    let net = Net::new(Site::busy_for(minutes(30)).build());
+    let hang = silent(NoResponseReason::ConnectionTimeout, secs(45));
+    net.fail(DOWN, Fault::after(3, hang));
+    let mut cfg = config();
+    cfg.speed.threads = 1;
+    cfg.http.retries_network = 0;
+    let run = start(&net, cfg, "cli").await;
+    run.until_paused(DOWN).await;
+    let failures = net.failures(DOWN).len();
+    assert!((5..=6).contains(&failures), "{failures} Fehlschläge");
+    assert!(
+        unanswered(&run.path).len() < 5,
+        "vor dem Fenster gespeicherte bleiben, die übrigen warten"
+    );
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Klarstellung „einzelne Fehlschläge“: tote externe Links erscheinen nach `after_s`, während der Crawl läuft.
+#[tokio::test(start_paused = true)]
+async fn dead_links_are_stored_while_the_crawl_goes_on() {
+    let mut site = Site::busy_for(minutes(5));
+    let hosts = ["tot1.test", "tot2.test", "tot3.test"];
+    site.links = hosts.map(|h| format!("https://{h}/")).to_vec();
+    let net = Net::new(site.build());
+    for host in hosts {
+        net.fail(host, Fault::after(0, REFUSED));
+    }
+    let run = start(&net, config(), "cli").await;
+    while net.failures(hosts[2]).is_empty() {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    tokio::time::sleep(secs(65)).await;
+    wait_file(&run.path, "drei tote Links", |f| {
+        number(
+            f,
+            "SELECT COUNT(*) FROM urls WHERE state = 'done' AND status_code = 0",
+        ) == 3
+    });
+    assert_eq!(run.handle.progress().state, CrawlState::Running);
+    assert!(run.handle.progress().paused_hosts.is_empty());
+    let done = run.finish().await;
+    assert!(codes(&done.path).is_empty());
+    for host in hosts {
+        assert_eq!(net.requests(host).len(), 1, "{host}");
+    }
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Klarstellung „einzelne Fehlschläge“: Während ein anderer Host pausiert, warten sie, höchstens 1.000; darüber gehen die ältesten.
+#[tokio::test(start_paused = true)]
+async fn at_most_a_thousand_single_failures_wait_for_a_paused_host() {
+    let mut items: Vec<String> = (1..=20).map(|n| down(&format!("/d{n}.html"))).collect();
+    let single: Vec<String> = (0..1_100)
+        .map(|n| format!("https://tot{n}.test/"))
+        .collect();
+    items.extend(single.iter().cloned());
+    let net = Net::new(Site::wide().build());
+    net.fail(DOWN, Fault::after(0, REFUSED));
+    for url in &single {
+        let host = url.trim_start_matches("https://").trim_end_matches('/');
+        net.fail(host, Fault::after(0, REFUSED));
+    }
+    let mut cfg = config();
+    cfg.speed.threads = 20;
+    cfg.speed.unresponsive.auto_resume = false;
+    cfg.speed.unresponsive.max_pause_min = 0;
+    let source = CrawlSource::List {
+        items,
+        label: "Liste".into(),
+    };
+    let run = start_from(&net, cfg, "app", source).await;
+    run.until_paused(DOWN).await;
+    tokio::time::sleep(secs(90)).await;
+    let stored = || unanswered(&run.path);
+    wait_file(&run.path, "Fehlschläge über 1.000", |_| {
+        stored().len() >= 100
+    });
+    let stored = stored();
+    assert_eq!(stored.len(), 100, "genau die über 1.000");
+    let oldest: BTreeSet<&String> = single[..150].iter().collect();
+    assert!(
+        stored.keys().all(|u| oldest.contains(u)),
+        "die ältesten zuerst: {:?}",
+        stored.keys().collect::<Vec<_>>()
+    );
+    run.handle.host_action(DOWN, HostAction::GiveUp);
+    let done = run.finish().await;
+    assert_eq!(done.summary.state, CrawlState::Completed);
+    assert_eq!(
+        unanswered(&done.path).len(),
+        1_120,
+        "keine URL geht verloren"
+    );
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+#[tokio::test(start_paused = true)]
+async fn the_probe_interval_doubles_up_to_ten_minutes() {
+    let net = Net::new(Site::slowly_busy_for(minutes(50)).build());
+    net.fail(DOWN, Fault::after(10, REFUSED));
+    let mut cfg = config();
+    cfg.speed.unresponsive.max_pause_min = 0;
+    let run = start(&net, cfg, "app").await;
+    run.until_paused(DOWN).await;
+    let paused_at = net.now();
+    tokio::time::sleep(minutes(37)).await;
+    let probes = net.since(DOWN, paused_at);
+    assert_gaps(paused_at, &probes, &[30, 60, 120, 240, 480, 600, 600]);
+    assert_eq!(probes.len(), 7, "{probes:?}");
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Kriterium 5: ohne automatische Wiederaufnahme kein Prüfabruf; „Fortsetzen“ hebt die Pause ohne Prüfabruf auf.
+#[tokio::test(start_paused = true)]
+async fn without_auto_resume_only_the_user_ends_the_pause() {
+    let site = Site::slowly_busy_for(minutes(40));
+    let expected = undisturbed(&site, config()).await;
+    let net = Net::new(site.build());
+    net.fail(DOWN, Fault::after(10, REFUSED));
+    let mut cfg = config();
+    cfg.speed.unresponsive.auto_resume = false;
+    cfg.speed.unresponsive.max_pause_min = 0;
+    let run = start(&net, cfg, "app").await;
+    let p = run.until_paused(DOWN).await;
+    assert_eq!(p.paused_hosts[0].next_check_s, None);
+    let paused_at = net.now();
+    net.heal(DOWN);
+    tokio::time::sleep(minutes(25)).await;
+    assert!(net.since(DOWN, paused_at).is_empty(), "kein Prüfabruf");
+    assert!(paused(&run.handle.progress(), DOWN));
+    run.handle.host_action(DOWN, HostAction::Resume);
+    tokio::time::sleep(secs(1)).await;
+    assert!(run.handle.progress().paused_hosts.is_empty());
+    let done = run.finish().await;
+    assert_eq!(facts(&done.path), expected);
+    assert_eq!(codes(&done.path), ["host_paused", "host_resumed"]);
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// „Jetzt prüfen“: sofort genau ein Abruf; ohne Antwort bleibt die Pause, mit Antwort endet sie. Auch ohne automatische Wiederaufnahme.
+#[tokio::test(start_paused = true)]
+async fn check_now_sends_one_request_at_once() {
+    for auto_resume in [true, false] {
+        let net = Net::new(Site::busy_for(minutes(6)).build());
+        net.fail(DOWN, Fault::after(10, REFUSED));
+        let mut cfg = config();
+        cfg.speed.unresponsive.auto_resume = auto_resume;
+        cfg.speed.unresponsive.probe_interval_s = 300;
+        let run = start(&net, cfg, "app").await;
+        run.until_paused(DOWN).await;
+        tokio::time::sleep(secs(5)).await;
+
+        let asked = net.now();
+        run.handle.host_action("anderer.test", HostAction::Check);
+        run.handle.host_action(DOWN, HostAction::Check);
+        tokio::time::sleep(secs(2)).await;
+        let sent = net.since(DOWN, asked - Duration::from_millis(1));
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(sent[0].start <= asked + secs(1), "sofort: {sent:?}");
+        assert!(paused(&run.handle.progress(), DOWN));
+
+        net.heal(DOWN);
+        run.handle.host_action(DOWN, HostAction::Check);
+        tokio::time::sleep(secs(2)).await;
+        assert!(run.handle.progress().paused_hosts.is_empty());
+        let done = run.finish().await;
+        assert!(unanswered(&done.path).is_empty());
+        assert_eq!(codes(&done.path), ["host_paused", "host_resumed"]);
+    }
+}
+
+// spec: CRAWL-149
+// spec: CRAWL-154
+// acceptance: independent
+// Kriterium 6: nach `max_pause_min` bzw. „Host aufgeben“ sind alle wartenden URLs ohne Abruf gespeichert, der Crawl endet regulär.
+#[tokio::test(start_paused = true)]
+async fn a_given_up_host_is_stored_without_another_request() {
+    for by_user in [false, true] {
+        let net = Net::new(Site::busy_for(minutes(10)).build());
+        let timeout = silent(NoResponseReason::ConnectionTimeout, secs(2));
+        net.fail(DOWN, Fault::after(10, timeout));
+        let mut cfg = config();
+        cfg.speed.unresponsive.max_pause_min = if by_user { 0 } else { 5 };
+        let run = start(&net, cfg, "app").await;
+        run.until_paused(DOWN).await;
+        let paused_at = net.now();
+        if by_user {
+            tokio::time::sleep(secs(10)).await;
+            run.handle.host_action(DOWN, HostAction::GiveUp);
+        }
+        run.until("aufgegeben", minutes(8), |p| p.paused_hosts.is_empty())
+            .await;
+        let given_up = net.now();
+        let lasted = (given_up - paused_at).as_secs();
+        if by_user {
+            assert!(lasted <= 12, "{lasted} s");
+        } else {
+            assert!((299..=310).contains(&lasted), "{lasted} s");
+        }
+        assert_eq!(run.handle.progress().state, CrawlState::Running);
+        let done = run.finish().await;
+        assert_eq!(done.summary.state, CrawlState::Completed);
+        assert_eq!(done.summary.end_reason, Some(EndReason::QueueEmpty));
+        assert!(net.since(DOWN, given_up).is_empty(), "kein weiterer Abruf");
+        assert!(net.since(UP, given_up).len() > 30, "der andere Host läuft");
+
+        // Startseite, 20 Unterseiten und die tieferen Seiten der beantworteten; 10 davon sind beantwortet.
+        let answered: BTreeSet<_> = net
+            .requests(DOWN)
+            .into_iter()
+            .filter(|r| r.ok)
+            .map(|r| r.url)
+            .collect();
+        let mut known: BTreeSet<_> = (1..=20).map(|n| down(&format!("/d{n}.html"))).collect();
+        for n in (1..=20).step_by(2) {
+            if answered.contains(&down(&format!("/d{n}.html"))) {
+                known.insert(down(&format!("/t{n}.html")));
+            }
+        }
+        let stored = unanswered(&done.path);
+        let expected: BTreeSet<_> = known.difference(&answered).cloned().collect();
+        assert_eq!(stored.keys().cloned().collect::<BTreeSet<_>>(), expected);
+        let tried: BTreeSet<_> = net.failures(DOWN).into_iter().map(|r| r.url).collect();
+        for (url, status) in &stored {
+            if tried.contains(url) {
+                assert_eq!(
+                    status, "Connection Timeout",
+                    "letzter Fehlerstatus von {url}"
+                );
+            } else {
+                assert!(
+                    ["Connection Error", "Connection Timeout"].contains(&status.as_str()),
+                    "{url}: {status}"
+                );
+            }
+        }
+        let seen = events(&done.path);
+        assert_eq!(codes(&done.path), ["host_paused", "host_abandoned"]);
+        assert_event(
+            &seen[1],
+            "host_abandoned",
+            DOWN,
+            (lasted.saturating_sub(2), lasted + 2),
+        );
+        assert_eq!(manifest(&done.path, "hosts_given_up").as_deref(), Some("1"));
+        assert_eq!(manifest(&done.path, "restricted").as_deref(), Some("1"));
+        assert_eq!(
+            manifest(&done.path, "queue_remaining").as_deref(),
+            Some("0")
+        );
+    }
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// `max_pause_min = 0`: im CLI-Betrieb trotzdem 60 min, sonst unbegrenzt.
+#[tokio::test(start_paused = true)]
+async fn an_unlimited_pause_still_ends_after_an_hour_on_the_command_line() {
+    for owner in ["cli", "app"] {
+        let net = Net::new(Site::slowly_busy_for(minutes(80)).build());
+        net.fail(DOWN, Fault::after(10, REFUSED));
+        let mut cfg = config();
+        cfg.speed.unresponsive.max_pause_min = 0;
+        let run = start(&net, cfg, owner).await;
+        run.until_paused(DOWN).await;
+        tokio::time::sleep(minutes(59)).await;
+        assert!(paused(&run.handle.progress(), DOWN), "{owner}: 59 min");
+        tokio::time::sleep(minutes(2)).await;
+        let still = paused(&run.handle.progress(), DOWN);
+        assert_eq!(still, owner == "app", "{owner}: 61 min");
+    }
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Kriterium 7: ausgeschaltet enden alle Abrufe sofort als `No Response`.
+#[tokio::test(start_paused = true)]
+async fn switched_off_every_request_ends_as_no_response() {
+    let net = Net::new(Site::busy_for(minutes(3)).build());
+    net.fail(DOWN, Fault::after(10, REFUSED));
+    let mut cfg = config();
+    cfg.speed.unresponsive.enabled = false;
+    let run = start(&net, cfg, "cli").await;
+    let begin = net.now();
+    while net.failures(DOWN).len() < 11 {
+        assert!(
+            net.now() < begin + secs(30),
+            "die Warteschlange läuft durch"
+        );
+        assert!(run.handle.progress().paused_hosts.is_empty());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let done = run.finish().await;
+    assert_eq!(done.summary.state, CrawlState::Completed);
+    assert!(codes(&done.path).is_empty());
+    let failures = net.failures(DOWN);
+    let stored = unanswered(&done.path);
+    assert_eq!(stored.len(), failures.len(), "jede URL genau einmal");
+    assert!(stored.values().all(|s| s == "Connection Refused"));
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Zwei pausierte Hosts werden einzeln geführt und einzeln bedient.
+#[tokio::test(start_paused = true)]
+async fn two_paused_hosts_are_handled_one_by_one() {
+    const SECOND: &str = "zwei.site.test";
+    let mut site = Site::busy_for(minutes(8));
+    site.links = (1..=8)
+        .map(|n| format!("https://{SECOND}/z{n}.html"))
+        .collect();
+    let net = Net::new(site.build());
+    net.fail(DOWN, Fault::after(10, REFUSED));
+    net.fail(SECOND, Fault::after(1, REFUSED));
+    let run = start(&net, config(), "app").await;
+    run.until("zwei Hosts pausiert", minutes(5), |p| {
+        p.paused_hosts.len() == 2
+    })
+    .await;
+    net.heal(SECOND);
+    run.handle.host_action(DOWN, HostAction::GiveUp);
+    run.handle.host_action(SECOND, HostAction::Resume);
+    run.until("beide erledigt", secs(5), |p| p.paused_hosts.is_empty())
+        .await;
+    let done = run.finish().await;
+    let lost = unanswered(&done.path);
+    assert!(
+        !lost.is_empty() && lost.keys().all(|u| u.contains(DOWN)),
+        "{lost:?}"
+    );
+    let ends: BTreeSet<_> = events(&done.path)
+        .into_iter()
+        .filter(|e| e.0 != "host_paused")
+        .map(|(code, message)| (code, message.contains(SECOND)))
+        .collect();
+    let expected = [("host_abandoned", false), ("host_resumed", true)];
+    assert_eq!(
+        ends,
+        BTreeSet::from(expected.map(|(c, z)| (c.to_string(), z)))
+    );
+}
+
+// spec: CRAWL-149
+// spec: CRAWL-154
+// acceptance: independent
+// Klarstellung „tote externe Hosts“: nie geantwortet, ein anderer Host antwortet → sofort aufgegeben statt pausiert.
+#[tokio::test(start_paused = true)]
+async fn a_foreign_host_that_never_answered_is_given_up_at_once() {
+    let mut site = Site::busy_for(minutes(3));
+    site.links = foreign(8);
+    let net = Net::new(site.build());
+    net.fail(FOREIGN, Fault::after(0, REFUSED));
+    let mut cfg = config();
+    // Ohne robots.txt: Auch deren Abruf wäre eine Antwort des Hosts.
+    cfg.robots.mode = RobotsMode::Ignore;
+    let run = start(&net, cfg, "cli").await;
+    while !run.handle.is_finished() {
+        let p = run.handle.progress();
+        assert!(p.paused_hosts.is_empty(), "wird nicht pausiert: {p:?}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let ended = net.now();
+    let done = run.finish().await;
+    assert_eq!(done.summary.state, CrawlState::Completed);
+    assert!(ended < minutes(5), "der Crawl wartet nicht: {ended:?}");
+    assert_eq!(codes(&done.path), ["host_abandoned"]);
+    assert!(events(&done.path)[0].1.contains(FOREIGN));
+    let stored = unanswered(&done.path);
+    assert_eq!(stored.into_keys().collect::<Vec<_>>(), foreign(8));
+    assert_eq!(manifest(&done.path, "hosts_given_up").as_deref(), Some("0"));
+    assert_eq!(manifest(&done.path, "restricted").as_deref(), Some("0"));
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Gegenprobe: Ein externer Host mit früherer Antwort und ein interner ohne jede Antwort werden pausiert.
+#[tokio::test(start_paused = true)]
+async fn a_foreign_host_with_an_answer_and_a_silent_own_host_are_paused() {
+    let own = (1..=8).map(|n| down(&format!("/d{n}.html"))).collect();
+    for (host, answers, links) in [(FOREIGN, 2, foreign(10)), (DOWN, 0, own)] {
+        let mut site = Site::busy_for(minutes(5));
+        site.links = links;
+        let net = Net::new(site.build());
+        net.fail(host, Fault::after(answers, REFUSED));
+        let mut cfg = config();
+        cfg.robots.mode = RobotsMode::Ignore;
+        let run = start(&net, cfg, "cli").await;
+        run.until_paused(host).await;
+        net.heal(host);
+        let done = run.finish().await;
+        assert!(unanswered(&done.path).is_empty(), "{host}");
+        assert_eq!(codes(&done.path), ["host_paused", "host_resumed"], "{host}");
+    }
+}
+
+// spec: CRAWL-149
+// acceptance: independent
+// Gegenprobe: Fällt alles aus, ist es wohl die eigene Verbindung; auch der nie erreichte externe Host wird nur pausiert.
+#[tokio::test(start_paused = true)]
+async fn when_everything_is_silent_the_unknown_foreign_host_waits_too() {
+    let mut site = Site::wide();
+    site.links = foreign(8);
+    let mut cfg = config();
+    cfg.robots.mode = RobotsMode::Ignore;
+    let expected = undisturbed(&site, cfg.clone()).await;
+    let net = Net::new(site.build());
+    // Nur die Startseite kommt noch an.
+    net.fail(UP, Fault::after(1, REFUSED));
+    net.fail(DOWN, Fault::after(0, REFUSED));
+    net.fail(FOREIGN, Fault::after(0, REFUSED));
+    let run = start(&net, cfg, "cli").await;
+    run.until("beide Hosts pausiert", minutes(5), |p| {
+        paused(p, UP) && paused(p, FOREIGN)
+    })
+    .await;
+    for host in [UP, DOWN, FOREIGN] {
+        net.heal(host);
+    }
+    let done = run.finish().await;
+    assert!(!codes(&done.path).contains(&"host_abandoned".to_string()));
+    // Was mit dem einzigen Fehlschlag von down.site.test geschieht, legt die Spec nicht fest.
+    let others = |facts: BTreeSet<Fact>| -> BTreeSet<Fact> {
+        facts.into_iter().filter(|f| !f.0.contains(DOWN)).collect()
+    };
+    assert_eq!(others(facts(&done.path)), others(expected));
+}
