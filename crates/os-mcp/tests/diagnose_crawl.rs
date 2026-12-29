@@ -9,9 +9,13 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use os_analyze::analysis::{run_after_crawl, CancelToken};
+use os_engine::render_glue::WaitResult;
 use os_engine::testing::{crawl_fixture_with, test_deps};
 use os_engine::Renderer;
-use os_model::{CrawlConfig, RenderingMode, SeededIds};
+use os_model::{
+    CrawlConfig, LinkPositionExclude, LinkPositionRule, RenderWaitStrategy, RenderingMode,
+    SeededIds,
+};
 use os_render::{RenderError, RenderOpts, RenderedPage};
 use os_store::{CrawlFile, OpenMode};
 use serde_json::{json, Value};
@@ -50,6 +54,33 @@ impl Renderer for TestRenderer {
     }
 }
 
+/// Rendert jede Seite fehlerfrei; nur `/polling.html` erreicht die Wartegrenze.
+struct WaitRenderer;
+
+impl Renderer for WaitRenderer {
+    fn render<'a>(
+        &'a self,
+        url: &'a str,
+        _opts: &'a RenderOpts,
+    ) -> Pin<Box<dyn Future<Output = Result<RenderedPage, RenderError>> + Send + 'a>> {
+        Box::pin(async move {
+            Ok(RenderedPage {
+                dom_html: std::fs::read_to_string(
+                    support::fixtures_dir().join("render-r01/wait.html"),
+                )
+                .unwrap(),
+                navigation_url: Some(url.into()),
+                wait_result: if url.ends_with("/polling.html") {
+                    WaitResult::MaxReached
+                } else {
+                    WaitResult::Idle
+                },
+                ..Default::default()
+            })
+        })
+    }
+}
+
 fn diagnose_config() -> CrawlConfig {
     let mut cfg = base_config();
     cfg.scope.all_subdomains = true;
@@ -63,10 +94,21 @@ fn diagnose_config() -> CrawlConfig {
 }
 
 async fn add_diagnose(world: &World) -> Stored {
+    let renderer = Arc::new(TestRenderer);
+    add_rendered(world, "agent-diagnose", START, diagnose_config(), renderer).await
+}
+
+async fn add_rendered(
+    world: &World,
+    scenario: &str,
+    start: &str,
+    cfg: CrawlConfig,
+    renderer: Arc<dyn Renderer>,
+) -> Stored {
     let mut deps = test_deps();
     deps.ids = Arc::new(SeededIds::new(2201));
-    deps.renderer = Some(Arc::new(TestRenderer));
-    let fx = crawl_fixture_with("agent-diagnose", START, diagnose_config(), deps).await;
+    deps.renderer = Some(renderer);
+    let fx = crawl_fixture_with(scenario, start, cfg, deps).await;
     run_after_crawl(fx.file.path(), &CancelToken::new()).unwrap();
     let id = fx.file.meta().unwrap().crawl_id.to_string();
     fx.file
@@ -126,7 +168,7 @@ async fn assert_queries(client: &Client, id: &str, reply: &Reply) {
 }
 
 /// Genaue Abfragen (`sql`) liefern genau die gemeldete Zahl; ohne `sql` ergeben die Ansichten sie.
-fn assert_exact_lists(s: &Stored, reply: &Reply) {
+fn assert_exact_lists(file: &CrawlFile, reply: &Reply) {
     let data = reply.untrusted.as_ref().unwrap()["findings"]
         .as_array()
         .unwrap();
@@ -139,11 +181,10 @@ fn assert_exact_lists(s: &Stored, reply: &Reply) {
         let sql = f["query"]["sql"].as_str().or(hidden);
         assert_eq!(f["query"]["exact"], json!(sql.is_none()), "{f}");
         if let Some(sql) = sql {
-            let n: u64 =
-                s.fx.file
-                    .conn()
-                    .query_row(&format!("SELECT COUNT(*) FROM ({sql})"), [], |r| r.get(0))
-                    .unwrap();
+            let n: u64 = file
+                .conn()
+                .query_row(&format!("SELECT COUNT(*) FROM ({sql})"), [], |r| r.get(0))
+                .unwrap();
             assert_eq!(n, urls, "{}: {sql}", f["code"]);
         }
     }
@@ -222,7 +263,7 @@ async fn the_fixture_yields_exactly_the_expected_findings_and_numbers() {
     }
     assert!(!reply.trusted_text().contains("diag.test"));
     assert_queries(&client, &s.id, &reply).await;
-    assert_exact_lists(&s, &reply);
+    assert_exact_lists(&s.fx.file, &reply);
 }
 
 // spec: AGENT-022
@@ -277,7 +318,7 @@ async fn host_restricts_numbers_and_findings_and_an_unknown_host_lists_the_hosts
     assert_eq!(reply.summary()["summary"]["urls_crawled"], 40);
     assert_eq!(reply.summary()["summary"]["urls_failed"], 14);
     assert_queries(&client, &s.id, &reply).await;
-    assert_exact_lists(&s, &reply);
+    assert_exact_lists(&s.fx.file, &reply);
     for f in reply.untrusted.as_ref().unwrap()["findings"]
         .as_array()
         .unwrap()
@@ -489,7 +530,7 @@ async fn limits_and_excluded_targets_name_the_report_with_the_same_numbers() {
         f["metrics"]["excluded"].to_string(),
         overview(&excluded, "Skipped By Exclude")
     );
-    assert_exact_lists(&excluded, &reply);
+    assert_exact_lists(&excluded.fx.file, &reply);
 
     let reply = client
         .call("diagnose_crawl", json!({"crawl_id": shallow.id}))
@@ -500,7 +541,117 @@ async fn limits_and_excluded_targets_name_the_report_with_the_same_numbers() {
         f["metrics"]["discarded_depth_limit"].to_string(),
         overview(&shallow, "Skipped By Depth Limit")
     );
-    assert_exact_lists(&shallow, &reply);
+    assert_exact_lists(&shallow.fx.file, &reply);
+}
+
+// spec: AGENT-022
+// spec: INTEG-085
+#[tokio::test]
+async fn targets_behind_a_position_rule_count_as_excluded_with_their_own_number() {
+    let world = World::new();
+    let mut cfg = base_config();
+    cfg.scope.exclude = vec![".*/marken/.*".into()];
+    cfg.link_positions.rules.insert(
+        0,
+        LinkPositionRule {
+            position: "Facets".into(),
+            contains: vec!["facets".into()],
+        },
+    );
+    cfg.link_positions.exclude = vec![LinkPositionExclude {
+        name: "Filterleiste".into(),
+        positions: vec!["Facets".into()],
+        ..Default::default()
+    }];
+    let s = world
+        .add("integ-link-positions/shop", "http://shop.test/", cfg, 2211)
+        .await;
+    let client = world.client().await;
+    for (lang, word) in [("en", "position rules"), ("de", "Positionsregeln")] {
+        let reply = client
+            .call("diagnose_crawl", json!({"crawl_id": s.id, "lang": lang}))
+            .await;
+        let f = finding(&reply, "scope_excluded");
+        // 40 Links der Filterleiste, 3 Marken über Exclude.
+        assert_eq!(f["metrics"]["position_rule"], 40, "{f}");
+        assert_eq!(f["metrics"]["excluded"], 3, "{f}");
+        assert_eq!(f["metrics"]["urls"], 43, "{f}");
+        assert_eq!(f["severity"], "high");
+        assert!(f["explanation"]
+            .as_str()
+            .unwrap()
+            .to_lowercase()
+            .contains(&word.to_lowercase()));
+        let hint = f["suggestions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["setting"] == "link_positions.exclude")
+            .unwrap();
+        assert!(hint["text"].as_str().unwrap().contains(word), "{hint}");
+        // Der Regelname stammt aus der Konfiguration und gehört nicht in die Texte.
+        assert!(!reply.trusted_text().contains("Filterleiste"));
+        assert_exact_lists(&s.fx.file, &reply);
+    }
+}
+
+// spec: AGENT-022
+// spec: CRAWL-150
+#[tokio::test]
+async fn pages_at_the_wait_limit_name_their_filter_and_never_count_twice() {
+    let world = World::new();
+    let mut cfg = base_config();
+    cfg.rendering.mode = RenderingMode::JavaScript;
+    cfg.rendering.screenshots.enabled = false;
+    cfg.rendering.wait_strategy = RenderWaitStrategy::NetworkIdle;
+    let s = add_rendered(
+        &world,
+        "render-r01",
+        "/wait.html",
+        cfg,
+        Arc::new(WaitRenderer),
+    )
+    .await;
+    let limit = "Render Wait Limit Reached";
+    // (danach gescheiterte Seite, betroffene URLs, an der Wartegrenze, gescheitert, Tab, Filter, genau)
+    let steps = [
+        (None, 1, 1, 0, "JavaScript", limit, true),
+        (Some("static.html"), 2, 1, 1, "Internal", "HTML", false),
+        // Eine gescheiterte Seite mit gespeicherter Wartegrenze zählt nur als gescheitert.
+        (Some("polling.html"), 2, 0, 2, "Internal", "HTML", false),
+    ];
+    for (page, urls, waiting, failed, tab, filter, exact) in steps {
+        if let Some(page) = page {
+            edit(&world, &s.id, |file| {
+                let n = file
+                    .conn()
+                    .execute(
+                        "UPDATE render_pages SET status = 'failed' \
+                          WHERE url_id IN (SELECT id FROM urls WHERE url LIKE '%/' || ?1)",
+                        [page],
+                    )
+                    .unwrap();
+                assert_eq!(n, 1, "{page}");
+            });
+        }
+        let client = world.client().await;
+        let reply = client
+            .call("diagnose_crawl", json!({"crawl_id": s.id}))
+            .await;
+        let f = finding(&reply, "render_failures");
+        assert_eq!(f["metrics"]["urls"], urls, "{f}");
+        assert_eq!(f["metrics"]["wait_limit"], waiting, "{f}");
+        assert_eq!(f["metrics"]["render_failed"], failed, "{f}");
+        assert_eq!(f["metrics"]["rendered"], 3, "{f}");
+        assert_eq!(f["query"]["tab"], tab, "{f}");
+        assert_eq!(f["query"]["filter"], filter, "{f}");
+        assert_eq!(f["query"]["exact"], exact, "{f}");
+        if exact {
+            assert_eq!(f["query"]["total"], urls, "{f}");
+        }
+        assert_queries(&client, &s.id, &reply).await;
+        edit(&world, &s.id, |file| assert_exact_lists(file, &reply));
+    }
 }
 
 // spec: AGENT-022
