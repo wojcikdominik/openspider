@@ -1,0 +1,35 @@
+# Profil von Hand, mit Kommentaren (OUT-288). Gegenstück: profil.osconfig.json
+schema_version = 2
+generator = "von Hand"
+mode = "spider"
+
+[scope]
+exclude = [".*/privat/.*", '.*\?sort=(auf|ab)#x'] # die Raute im Muster ist kein Kommentar
+
+[speed]
+threads = 2
+max_urls_per_sec = 200.0
+
+[limits]
+max_depth = 6
+
+[robots]
+retries = 0
+
+[robots.custom_files]
+"shop.example.com" = """
+User-agent: *
+Disallow: /wagen/
+"""
+
+[title]
+max_chars = 66
+
+[[http.headers]]
+name = "X-Prüfung"
+value = "ä \"zitiert\" \\ 😀"
+
+[[http.headers]]
+name = "X-Zwei"
+value = "2"
+host = "www.example.com"

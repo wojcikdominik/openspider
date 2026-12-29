@@ -1,9 +1,9 @@
 // Generische Feldsteuerelemente der Konfigurationsseiten. Typ, Grenzen und Aufzählungen kommen aus dem Schema des Kerns
 // (`config.schema`); ob der Wert gültig ist, entscheidet `config.validate` – die Oberfläche zeigt nur dessen Meldungen je Pfad.
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useContext, useEffect, useId, useState, type ReactNode } from "react";
 import { Label, Radio, RadioGroup as RacRadioGroup, TextArea, TextField as RacTextField } from "react-aria-components";
 import { useT } from "../../../i18n";
-import { Checkbox, Select, Switch, TextField } from "../../../ui/primitives";
+import { Checkbox, FieldTitleContext, Select, Switch, TextField } from "../../../ui/primitives";
 import { issueText, useConfig, useConfigValue } from "./context";
 import { firstPerPath, lineIndexOf } from "./model";
 import type { FieldMeta } from "./schema";
@@ -41,9 +41,10 @@ export function FieldFrame({ path, hint, disabledHint, children, showIssues = tr
   const t = useT();
   const { lock, issues } = useConfigValue(path);
   const hintId = useId();
+  const title = lock ? t(`config-lock-${lock}`) : disabledHint;
   return (
-    <div className="os-cfg-field" data-setting-anchor={path} data-lock={lock ?? undefined} title={lock ? t(`config-lock-${lock}`) : disabledHint}>
-      {children}
+    <div className="os-cfg-field" data-setting-anchor={path} data-lock={lock ?? undefined} title={title}>
+      <FieldTitleContext.Provider value={title}>{children}</FieldTitleContext.Provider>
       {hint && (
         <p className="os-hint" id={hintId}>
           {hint}
@@ -157,6 +158,7 @@ export function TextInput({ def, meta }: { def: FieldDef; meta: FieldMeta }) {
 export function LinesInput({ def, rows = 6, mono = false }: { def: FieldDef; rows?: number; mono?: boolean }) {
   const t = useT();
   const { value, set, lock, issues } = useConfigValue<string[] | null>(def.path);
+  const title = useContext(FieldTitleContext);
   const list = value ?? [];
   const [text, setText] = useLocalText<string[]>(list, (s) => parseLines(s), (v) => v.join("\n"));
   const ownIssues = firstPerPath(issues.filter((i) => !i.warning));
@@ -167,7 +169,7 @@ export function LinesInput({ def, rows = 6, mono = false }: { def: FieldDef; row
       set(parseLines(s));
     }}>
       <Label className="os-label">{t(def.labelKey ?? fieldLabelKey(def.path))}</Label>
-      <TextArea className={`os-input os-cfg-textarea${mono ? " os-mono" : ""}`} rows={rows} spellCheck={false} />
+      <TextArea className={`os-input os-cfg-textarea${mono ? " os-mono" : ""}`} rows={rows} spellCheck={false} title={title} />
       {def.hintKey && <p className="os-hint">{t(def.hintKey)}</p>}
       {lines.length > 0 && (
         <ul className="os-cfg-line-errors" role="alert">
