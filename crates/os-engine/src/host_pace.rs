@@ -27,12 +27,15 @@ struct State {
     samples: VecDeque<u32>,
     delay_cap_reported: bool,
     timer_anchor: Option<(Duration, tokio::time::Instant)>,
-    /// Neustart nach einer Host-Pause (CRAWL-149): ein Abruf zur Zeit, bis der Mindestabstand wieder entfällt.
-    restarting: bool,
+    /// Neustart nach einer Host-Pause (CRAWL-149): ein Abruf zur Zeit, bis der Mindestabstand wieder entfällt. Der Wert ist
+    /// der Mindestabstand davor.
+    restarting: Option<Duration>,
     /// Bis zu [`ANSWERED_MAX`] verschiedene zuletzt beantwortete URLs des Crawls, die jüngste am Ende (CRAWL-149); die
     /// robots.txt zählt nicht.
     answered: Vec<Answered>,
 }
+/// Mindestabstand nach einer Host-Pause (CRAWL-149).
+const RESTART_SPACING: Duration = Duration::from_secs(1);
 /// Beantwortete URLs je Host, die für Prüfabrufe gemerkt werden (CRAWL-149).
 pub(crate) const ANSWERED_MAX: usize = 3;
 /// Das Nötige für einen erneuten Abruf; bei Tausenden externen Hosts zählt jedes Feld.
@@ -71,7 +74,7 @@ impl Default for State {
             samples: VecDeque::new(),
             delay_cap_reported: false,
             timer_anchor: None,
-            restarting: false,
+            restarting: None,
             answered: Vec::new(),
         }
     }
@@ -245,10 +248,32 @@ impl HostPacer {
             }
             let mut s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
             s.limit = 1;
-            s.restarting = true;
-            s.spacing = s.spacing.max(Duration::from_secs(1));
+            s.restarting = s.restarting.or(Some(s.spacing));
+            s.spacing = s.spacing.max(RESTART_SPACING);
             s.successes = 0;
             s.fast = 0;
+        }
+    }
+    /// CRAWL-149: Der Host ist nachweislich da. Der Neustart ist zu Ende und mit ihm sein Mindestabstand; ein größerer aus
+    /// CRAWL-146 bleibt.
+    pub(crate) fn end_slow_restart(&self, host: &str) {
+        let hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        for (key, pace) in hosts.iter() {
+            if pace.name != host && key != host {
+                continue;
+            }
+            let mut s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
+            let Some(before) = s.restarting.take() else {
+                continue;
+            };
+            if s.spacing <= RESTART_SPACING {
+                s.spacing = before.min(s.spacing);
+            }
+            if !s.auto_mode {
+                s.limit = self.cap.map_or(usize::MAX, |n| n as usize);
+            }
+            drop(s);
+            pace.changed.notify_waiters();
         }
     }
     /// CRAWL-149: Hat `host` in diesem Lauf nie geantwortet, ein anderer Host aber nach `since`? Geht alle Hosts durch und
@@ -379,10 +404,10 @@ impl HostPacer {
                     s.limit = 1;
                 }
                 s.auto_mode = auto(cfg);
-                if s.restarting && s.spacing.is_zero() {
-                    s.restarting = false;
+                if s.restarting.is_some() && s.spacing.is_zero() {
+                    s.restarting = None;
                 }
-                if !auto(cfg) && !s.restarting {
+                if !auto(cfg) && s.restarting.is_none() {
                     s.limit = self.cap.map_or(usize::MAX, |n| n as usize);
                     host.changed.notify_waiters();
                 }
@@ -601,6 +626,12 @@ impl HostPacer {
             s.increase_spacing();
         }
         host.changed.notify_waiters();
+    }
+    #[cfg(test)]
+    pub(crate) fn spacing_and_limit(&self, url: &Url) -> (Duration, usize) {
+        let host = self.host(url);
+        let s = host.state.lock().unwrap_or_else(|p| p.into_inner());
+        (s.spacing, s.limit)
     }
     /// Momentaufnahme für Fortschrittsanzeigen und deterministische Tests.
     pub fn status(&self, url: &Url, clock: &dyn Clock) -> (usize, bool) {
