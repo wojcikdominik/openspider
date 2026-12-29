@@ -270,6 +270,68 @@ async fn an_excluded_target_stays_excluded_when_allow_url_matches() {
     assert!(!asked(&fx, "shop.test/schuhe.html?farbe=rot"));
 }
 
+// spec: INTEG-085, CRAWL-109, CRAWL-110, CRAWL-038
+// Hat ein anderer Grund Vorrang, nennt der Link keine Regel; Spalte, Zähler und Vorschau meinen dieselben Links.
+#[tokio::test]
+async fn links_dropped_for_another_reason_name_no_rule_and_do_not_count() {
+    let ruled = || {
+        let mut cfg = base();
+        cfg.link_positions.exclude = vec![footer()];
+        cfg
+    };
+    let area = "http://shop.test/bereich/start.html";
+    let mut exclude = ruled();
+    exclude.scope.exclude = vec![".*/land/.*".into()];
+    let mut include = ruled();
+    include.scope.include = vec![".*/(schuhe|hosen|versand|impressum)[.]html".into()];
+    let mut length = ruled();
+    length.limits.max_url_length = "http://shop.test/impressum.html".len() as u32;
+    let mut switch = ruled();
+    switch.spider.internal.crawl = false;
+    let mut folder = ruled();
+    folder.scope.subfolder_only = true;
+    folder.scope.crawl_outside_start_folder = false;
+    // Je Seite fünf interne Footer-Links; `left` davon entscheidet die Regel.
+    for (what, cfg, start, left) in [
+        ("ohne", ruled(), START, 5),
+        ("Exclude", exclude, START, 3),
+        ("Include", include, START, 2),
+        ("URL-Länge", length, START, 4),
+        ("Schalter", switch, START, 0),
+        ("Startordner", folder, area, 0),
+    ] {
+        let fx = crawl_fixture_with(SHOP, start, cfg.clone(), test_deps()).await;
+        let conn = fx.file.conn();
+        let pages = count(
+            &fx.file,
+            "SELECT COUNT(DISTINCT source_id) FROM links WHERE link_position = 'Footer'",
+        );
+        assert!(pages > 0, "{what}");
+        let total = position_rules::total(conn).unwrap();
+        assert_eq!(total, (left * pages) as u64, "{what}");
+        let named = count(
+            &fx.file,
+            &format!(
+                "SELECT COUNT(*) FROM links l WHERE ({}) IS NOT NULL",
+                position_rules::RULE_SQL
+            ),
+        );
+        assert_eq!(named as u64, total, "{what}");
+        let other = count(
+            &fx.file,
+            &format!(
+                "SELECT COUNT(*) FROM links l JOIN urls t ON t.id = l.target_id \
+                 WHERE ({}) IS NOT NULL AND t.not_crawled_reason NOT IN ('position_rule', 'nofollow')",
+                position_rules::RULE_SQL
+            ),
+        );
+        assert_eq!(other, 0, "{what}");
+        let preview =
+            os_engine::position_rules::preview(&fx.file, &cfg, &os_model::CancelToken::new());
+        assert_eq!(preview.unwrap(), Some(vec![total]), "{what}");
+    }
+}
+
 // spec: INTEG-085, CRAWL-124
 #[tokio::test]
 async fn without_rules_nothing_is_added_to_the_crawl_file() {

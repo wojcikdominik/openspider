@@ -277,16 +277,17 @@ impl DomainPolicy {
     /// Meldung (deutsch), wenn die URL nicht erlaubt ist.
     pub fn check_url(&self, url: &str) -> Result<(), String> {
         let host = parse_http_host(url)?;
+        let shown = os_fetch::redact::url(url);
         if self.restricted && !self.allowed.iter().any(|d| host_matches(&host, d)) {
             return Err(format!(
-                "Die URL {url} liegt außerhalb der erlaubten Domains ({}). Die Liste steht in mcp.toml \
+                "Die URL {shown} liegt außerhalb der erlaubten Domains ({}). Die Liste steht in mcp.toml \
                  (allowed_domains) und lässt sich nicht über MCP ändern.",
                 self.allowed.join(", ")
             ));
         }
         if !self.allow_private && is_private_host(&host) {
             return Err(format!(
-                "Die URL {url} zeigt auf ein lokales oder privates Ziel. Das ist nur mit \
+                "Die URL {shown} zeigt auf ein lokales oder privates Ziel. Das ist nur mit \
                  allow_private_targets = true in mcp.toml erlaubt; per MCP lässt sich das nicht ändern."
             ));
         }
@@ -323,18 +324,19 @@ fn host_matches(host: &str, domain: &str) -> bool {
 /// egal. Prozentkodierte Hosts werden abgelehnt.
 fn parse_http_host(url: &str) -> Result<String, String> {
     let url = url.trim();
+    let shown = os_fetch::redact::url(url);
     let lower = url.to_ascii_lowercase();
     let rest = lower
         .strip_prefix("http://")
         .or_else(|| lower.strip_prefix("https://"))
-        .ok_or_else(|| format!("Die URL {url} muss mit http:// oder https:// beginnen."))?;
+        .ok_or_else(|| format!("Die URL {shown} muss mit http:// oder https:// beginnen."))?;
     let end = rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..end];
     let hostport = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
     let host = if let Some(v6) = hostport.strip_prefix('[') {
         let close = v6
             .find(']')
-            .ok_or_else(|| format!("Die URL {url} hat einen ungültigen Host."))?;
+            .ok_or_else(|| format!("Die URL {shown} hat einen ungültigen Host."))?;
         v6[..close].to_string()
     } else {
         hostport
@@ -345,7 +347,7 @@ fn parse_http_host(url: &str) -> Result<String, String> {
             .to_string()
     };
     if host.is_empty() || (host.contains('%') && !hostport.starts_with('[')) {
-        return Err(format!("Die URL {url} hat keinen gültigen Host."));
+        return Err(format!("Die URL {shown} hat keinen gültigen Host."));
     }
     Ok(host)
 }
@@ -524,6 +526,10 @@ mod tests {
             .check_url("https://www.out-basic-site.test:8443/a?b#c")
             .is_ok());
         assert!(p.check_url("HTTP://OUT-BASIC-SITE.TEST./").is_ok());
+        // spec: OUT-243
+        for url in ["http://u:geheim@other.test/", "//u:geheim@other.test/"] {
+            assert!(!p.check_url(url).unwrap_err().contains("geheim"), "{url}");
+        }
         let err = p.check_url("http://other.test/").unwrap_err();
         assert!(err.contains("out-basic-site.test"), "{err}");
         assert!(p.check_url("http://evilout-basic-site.test/").is_err());

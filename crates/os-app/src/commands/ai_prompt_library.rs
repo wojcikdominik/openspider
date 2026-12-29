@@ -460,7 +460,9 @@ fn test<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult>
                         os_store::ai::suggestions::url_id_of(file.conn(), &address)
                     })
                     .await?
-                    .ok_or_else(|| invalid("err-ai-tester-url").with_detail(url.clone()))?;
+                    .ok_or_else(|| {
+                        invalid("err-ai-tester-url").with_detail(os_fetch::redact::url(&url))
+                    })?;
                 let needs: Vec<_> = model_need(&def).into_iter().collect();
                 let prepared = tokio::select! {
                     prepared = super::ai_models::prepare(&owned, env, &needs, &s.path) => prepared?,
