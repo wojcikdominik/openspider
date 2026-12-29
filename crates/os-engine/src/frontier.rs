@@ -150,6 +150,24 @@ pub struct QueueItem {
     pub replace: bool,
 }
 
+impl QueueItem {
+    /// Eintrag einer schon beantworteten URL für einen Prüfabruf (CRAWL-149); er steht nie in der Warteschlange.
+    pub(crate) fn probe(id: UrlId, url: Box<str>, purpose: Purpose) -> Self {
+        QueueItem {
+            attempt: 0,
+            id,
+            url,
+            depth: None,
+            priority: 0,
+            seq: 0,
+            purpose,
+            hops: 0,
+            session: 0,
+            replace: false,
+        }
+    }
+}
+
 /// Hasher für Schlüssel, die schon Hashwerte sind.
 #[derive(Default)]
 pub struct IdentityHasher(u64);

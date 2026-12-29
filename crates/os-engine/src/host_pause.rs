@@ -23,17 +23,19 @@
 //! Gemessen wird je Hostname (mit ausdrücklich genanntem Port); http und https zählen zusammen.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
+use os_fetch::robots::RobotsDecision;
 use os_fetch::{Fetch, FetchOutcome, FetchResult};
 use os_model::{
-    CrawlConfig, CrawlEvent, CrawlState, NoResponseReason, PausedHost, Timestamp, WriteBatch,
+    CrawlConfig, CrawlEvent, CrawlState, NoResponseReason, PausedHost, Timestamp, UrlId, WriteBatch,
 };
 use url::Url;
 
-use crate::frontier::{Core, QueueItem};
+use crate::frontier::{Core, Purpose, QueueItem};
 use crate::retry::{self, RetryDecision};
 use crate::worker::{Failure, Shared, STOP_NONE};
 use crate::writer_thread::WriterThread;
@@ -200,6 +202,12 @@ struct Pause {
     step: Duration,
     /// Gescheiterte, erneut wartende URLs.
     last: Failures,
+    /// Ist als Nächstes eine schon beantwortete URL an der Reihe? Nach jedem gescheiterten Prüfabruf wechselt es.
+    known_next: bool,
+    /// Gescheiterte Prüfabrufe schon beantworteter URLs; die Reihe beginnt je Pause vorn.
+    turn: usize,
+    /// Beantwortete URLs aus der Crawl-Datei, wenn der Host in diesem Lauf noch keine beantwortet hat.
+    stored: Vec<QueueItem>,
 }
 
 struct Watch {
@@ -422,8 +430,16 @@ impl HostPauses {
 pub(crate) trait Hosts {
     /// Ist der Host dieser URL, der seit `since` nicht antwortet, ein toter externer Host?
     fn is_dead(&self, url: &str, since: Duration) -> bool;
-    /// Eintrag der URL, die der Host in diesem Lauf zuletzt beantwortet hat.
-    fn last_answered(&self, host: &str) -> Option<QueueItem>;
+    /// Einträge der URLs, die der Host in diesem Lauf zuletzt beantwortet hat, die jüngste zuerst.
+    fn last_answered(&self, host: &str) -> Vec<QueueItem>;
+}
+
+/// Auftrag für [`look_up`]: einmal je Pause.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Lookup {
+    host: String,
+    /// Eine gescheiterte URL des Hosts. Gesucht wird unter ihrem Schema, denn dessen robots.txt ist schon geladen.
+    url: Box<str>,
 }
 
 /// Nächste Schritte der Steuerschleife.
@@ -431,6 +447,8 @@ pub(crate) trait Hosts {
 pub(crate) struct Step {
     /// Sofort zu startende Abrufe (Prüfabrufe) und zu speichernde Fehlschläge; Worker und Limit sind schon gebucht.
     pub start: Vec<QueueItem>,
+    /// Neu pausierte Hosts, deren beantwortete URLs nur die Crawl-Datei kennt.
+    pub lookups: Vec<Lookup>,
     /// Wann der nächste Schritt fällig ist.
     pub due: Option<Duration>,
     /// Betrachtete Hosts.
@@ -531,6 +549,7 @@ impl Core {
             if probed {
                 pause.step = (pause.step * 2).min(PROBE_MAX);
                 pause.next_probe = pauses.settings.auto_resume.then(|| now + pause.step);
+                pause.known_next = true;
             }
             pauses.tries += 1;
             pause.last.insert(item.id.0, (pauses.tries, result.clone()));
@@ -734,6 +753,7 @@ impl Core {
                 .resumed
                 .remove(&host)
                 .map_or_else(HashMap::new, |r| r.last);
+            let failed = watch.held.last().map(|(item, _)| item.url.clone());
             for (item, result) in std::mem::take(&mut watch.held) {
                 pauses.tries += 1;
                 last.insert(item.id.0, (pauses.tries, result));
@@ -751,11 +771,20 @@ impl Core {
                 pauses.given_up.insert(host, last);
                 return true;
             }
+            if let Some(url) = failed.filter(|_| hosts.last_answered(&host).is_empty()) {
+                step.lookups.push(Lookup {
+                    host: host.clone(),
+                    url,
+                });
+            }
             watch.pause = Some(Pause {
                 since: now,
                 next_probe: s.auto_resume.then(|| now + s.probe_first),
                 step: s.probe_first,
                 last,
+                known_next: false,
+                turn: 0,
+                stored: Vec::new(),
             });
             pauses.events.push(HostEvent {
                 kind: HostEventKind::Paused,
@@ -794,8 +823,9 @@ impl Core {
         true
     }
 
-    /// Startet den Abruf einer noch nicht versuchten URL des Hosts, wenn das URL-Limit es zulässt. Gibt es keine, prüft in
-    /// der Pause die zuletzt beantwortete URL, ob der Host da ist: An lauter toten URLs wäre das nie zu erkennen.
+    /// Startet den Abruf einer noch nicht versuchten URL des Hosts, wenn das URL-Limit es zulässt. In der Pause wechselt er
+    /// nach einem Fehlschlag mit den zuletzt beantworteten URLs ab: An lauter toten URLs wäre nie zu erkennen, dass der
+    /// Host da ist.
     fn start_probe(
         &mut self,
         pauses: &mut HostPauses,
@@ -812,8 +842,14 @@ impl Core {
             let failed = tried.and_then(|t| t.get(&item.id.0)).map(|(n, _)| *n);
             failed.unwrap_or(u64::from(item.attempt > 0))
         });
-        if watch.pause.is_some() && next.is_none_or(|(tried, _)| tried > 0) {
-            if let Some(item) = hosts.last_answered(host) {
+        let exhausted = next.is_none_or(|(tried, _)| tried > 0);
+        if let Some(pause) = watch.pause.as_mut().filter(|p| p.known_next || exhausted) {
+            let mut known = hosts.last_answered(host);
+            if known.is_empty() {
+                known.clone_from(&pause.stored);
+            }
+            if !known.is_empty() {
+                let item = known.swap_remove(pause.turn % known.len());
                 watch.probe = Some(item.id.0);
                 pauses.repeated.insert(item.id.0);
                 self.start_worker(item.priority == 0);
@@ -852,11 +888,24 @@ impl Core {
                 if let Some(pause) = &mut watch.pause {
                     pause.step = (pause.step * 2).min(PROBE_MAX);
                     pause.next_probe = pauses.settings.auto_resume.then(|| now + pause.step);
+                    pause.known_next = false;
+                    pause.turn += 1;
                 }
                 pauses.attach(host.to_string(), watch);
             }
         }
         self.host_pauses = Some(pauses);
+    }
+
+    /// Beantwortete URLs aus der Crawl-Datei für die laufende Pause.
+    fn know_stored(&mut self, host: &str, items: Vec<QueueItem>) {
+        let watch = self
+            .host_pauses
+            .as_mut()
+            .and_then(|p| p.watches.get_mut(host));
+        if let Some(pause) = watch.and_then(|w| w.pause.as_mut()) {
+            pause.stored = items;
+        }
     }
 
     /// Wartet der ganze Crawl nur noch auf pausierte Hosts?
@@ -989,6 +1038,14 @@ pub(crate) async fn without_regular_fetch<F: Fetch>(
 
 /// Ruft eine schon beantwortete URL erneut ab, nur um zu erfahren, ob ihr Host da ist.
 async fn repeat<F: Fetch>(sh: &Shared<F>, item: &QueueItem, url: &Url) {
+    // Eine URL aus der Crawl-Datei kann inzwischen gesperrt sein (geänderte Einstellungen); dann ist die nächste dran.
+    let check = crate::heap(|| crate::robots_glue::check_robots(sh, url)).await;
+    if matches!(check.decision, RobotsDecision::Blocked { .. }) {
+        let now = sh.clock_mono();
+        sh.lock_core()
+            .judge_repeated(item.id.0, host_of(&item.url), false, now);
+        return;
+    }
     let stopped = || sh.ctl.stop.load(Ordering::SeqCst) != STOP_NONE;
     let _host = sh.host_pacer.acquire(url).await;
     let delay = sh.gate.crawl_delay(&url.origin().ascii_serialization());
@@ -1065,9 +1122,62 @@ impl<F: Fetch> Hosts for Shared<F> {
                 .only_this_host_is_silent(host_of(url), since)
     }
 
-    fn last_answered(&self, host: &str) -> Option<QueueItem> {
+    fn last_answered(&self, host: &str) -> Vec<QueueItem> {
         self.host_pacer.last_answered(host)
     }
+}
+
+/// Sucht beantwortete URLs eines neu pausierten Hosts in der Crawl-Datei (Fortsetzen in einem neuen Prozess): eigene
+/// Leseverbindung außerhalb der Laufzeit, ohne Core-Sperre und ohne den Writer. Misslingt es, bleiben die gescheiterten
+/// URLs zum Prüfen.
+pub(crate) async fn look_up<F: Fetch>(sh: Arc<Shared<F>>, file: PathBuf, lookup: Lookup) {
+    let Lookup { host, url } = lookup;
+    let read = tokio::task::spawn_blocking(move || stored_answers(&file, &url));
+    let rows = match read.await {
+        Ok(Ok(rows)) => rows,
+        Ok(Err(e)) => {
+            tracing::warn!("Host-Pause: {e}");
+            return;
+        }
+        Err(e) => {
+            tracing::warn!("Host-Pause: {e}");
+            return;
+        }
+    };
+    let known = rows.into_iter().filter_map(|(id, url)| {
+        let parsed = Url::parse(&url).ok()?;
+        let purpose = if crate::robots_glue::foreign(&sh, &parsed) {
+            Purpose::External
+        } else {
+            Purpose::Page
+        };
+        Some(QueueItem::probe(UrlId(id), url.into(), purpose))
+    });
+    let known = known.collect();
+    sh.lock_core().know_stored(&host, known);
+}
+
+/// Bis zu drei gespeicherte URLs mit Antwort unter Schema und Host von `url`, über den Index der Adressen.
+fn stored_answers(file: &Path, url: &str) -> Result<Vec<(i64, String)>, String> {
+    let Some((scheme, _)) = url.split_once("://") else {
+        return Ok(Vec::new());
+    };
+    // Alle Adressen mit diesem Anfang: `0` folgt im Zeichensatz auf `/`.
+    let origin = format!("{scheme}://{}", host_of(url));
+    let (from, to) = (format!("{origin}/"), format!("{origin}0"));
+    let limit = crate::host_pace::ANSWERED_MAX as i64;
+    let file = crate::queue_disk::open_ro(file)?;
+    let mut stmt = file
+        .conn()
+        .prepare(
+            "SELECT id, url FROM urls WHERE url >= ?1 AND url < ?2 AND state = 'done' AND status_code > 0 \
+             AND discovered_via <> 'robots_txt' ORDER BY url LIMIT ?3",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map((from, to, limit), |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
 /// Ein Durchlauf der Steuerschleife: Eingriffe des Nutzers, dann die fälligen Schritte.
@@ -1167,16 +1277,15 @@ pub(crate) async fn report<F: Fetch>(sh: &Shared<F>, writer: &WriterThread) -> b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frontier::{Pop, Purpose};
-    use os_model::UrlId;
+    use crate::frontier::Pop;
 
     struct Unknown;
     impl Hosts for Unknown {
         fn is_dead(&self, _: &str, _: Duration) -> bool {
             false
         }
-        fn last_answered(&self, _: &str) -> Option<QueueItem> {
-            None
+        fn last_answered(&self, _: &str) -> Vec<QueueItem> {
+            Vec::new()
         }
     }
 
@@ -1418,8 +1527,8 @@ mod tests {
         fn is_dead(&self, _: &str, _: Duration) -> bool {
             false
         }
-        fn last_answered(&self, _: &str) -> Option<QueueItem> {
-            Some(item(99, "http://host.test/da"))
+        fn last_answered(&self, _: &str) -> Vec<QueueItem> {
+            vec![item(99, "http://host.test/da")]
         }
     }
 
@@ -1520,5 +1629,95 @@ mod tests {
         }
         let pauses = core.host_pauses.as_ref().unwrap();
         assert!(pauses.watches.is_empty() && pauses.quiet.is_empty() && pauses.resumed.is_empty());
+    }
+
+    /// `Hosts` eines Laufs, in dem `host.test` drei URLs beantwortet hat.
+    struct Three;
+    impl Hosts for Three {
+        fn is_dead(&self, _: &str, _: Duration) -> bool {
+            false
+        }
+        fn last_answered(&self, _: &str) -> Vec<QueueItem> {
+            [91, 92, 93]
+                .map(|id| item(id, &format!("http://host.test/{id}")))
+                .into()
+        }
+    }
+
+    // Klarstellung „einzelne tote URLs“, Punkte 4 und 5.
+    // spec: CRAWL-149
+    #[test]
+    fn failed_probes_alternate_between_untried_and_answered_urls() {
+        let cfg = CrawlConfig::default();
+        let mut core = core_with_dead_hosts(0, &cfg);
+        five_failures(&mut core, "host.test", 1, 0, &cfg);
+        for id in 6..=8 {
+            let url = format!("http://host.test/{id}");
+            core.frontier.park("host.test", item(id, &url));
+        }
+        let step = core.host_step(Duration::from_secs(60), usize::MAX, &Three);
+        assert!(step.lookups.is_empty(), "der Lauf kennt beantwortete URLs");
+        core.host_pauses.as_mut().unwrap().settings.max_pause = None;
+        let mut asked = Vec::new();
+        for s in (0..9).map(|n| 100 + n * 700) {
+            let now = Duration::from_secs(s);
+            let step = core.host_step(now, usize::MAX, &Three);
+            let [probe] = &step.start[..] else {
+                panic!("ein Prüfabruf: {}", step.start.len());
+            };
+            let id = probe.id.0;
+            asked.push(id);
+            if core.stored_failure(probe).is_some() {
+                core.judge_repeated(id, "host.test", false, now);
+            } else {
+                assert!(core.judge(probe, &refused(&probe.url), &cfg, now));
+            }
+            core.finish_worker(probe.priority == 0);
+        }
+        // Sind alle versucht, bleiben die beantworteten reihum.
+        assert_eq!(asked, [6, 91, 7, 92, 8, 93, 91, 92, 93]);
+    }
+
+    // Punkt 5: Kennt der Lauf keine beantwortete URL, wird die Crawl-Datei einmal je Pause gefragt.
+    // spec: CRAWL-149
+    #[test]
+    fn a_pause_without_known_answers_asks_the_crawl_file_once() {
+        let cfg = CrawlConfig::default();
+        let mut core = core_with_dead_hosts(0, &cfg);
+        five_failures(&mut core, "host.test", 1, 0, &cfg);
+        let step = core.host_step(Duration::from_secs(60), usize::MAX, &Unknown);
+        let asked: Vec<_> = step.lookups.iter().map(|l| l.host.as_str()).collect();
+        assert_eq!(asked, ["host.test"]);
+        core.know_stored("host.test", vec![item(50, "http://host.test/alt")]);
+        let step = core.host_step(Duration::from_secs(90), usize::MAX, &Unknown);
+        assert_eq!(step.start[0].id.0, 50);
+        assert!(step.lookups.is_empty());
+        core.judge_repeated(50, "host.test", true, Duration::from_secs(91));
+        assert!(core.paused_hosts(Duration::from_secs(91)).is_empty());
+        // Eine späte Antwort der Datei für eine beendete Pause bleibt ohne Folge.
+        core.know_stored("host.test", vec![item(50, "http://host.test/alt")]);
+    }
+
+    // spec: CRAWL-149
+    #[test]
+    fn a_host_remembers_its_three_latest_answered_urls() {
+        let (cfg, clock) = (CrawlConfig::default(), os_model::SystemClock);
+        let pacer = crate::host_pace::HostPacer::new(None);
+        for id in [1, 2, 3, 4, 3, 3] {
+            let url = format!("http://host.test/{id}");
+            let mut tls = refused(&url);
+            if let FetchOutcome::NoResponse { reason, .. } = &mut tls.outcome {
+                *reason = NoResponseReason::TlsError;
+            }
+            let parsed = Url::parse(&url).unwrap();
+            pacer.on_item_result(&parsed, Some(&item(id, &url)), &tls, &cfg, &clock);
+            // robots.txt
+            pacer.on_result(&parsed, &tls, &cfg, &clock);
+        }
+        let known = pacer.last_answered("host.test");
+        let mut ids: Vec<_> = known.iter().map(|i| i.id.0).collect();
+        assert_eq!(ids[0], 3, "die jüngste zuerst");
+        ids.sort_unstable();
+        assert_eq!(ids, [2, 3, 4]);
     }
 }
