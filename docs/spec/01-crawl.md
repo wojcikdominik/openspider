@@ -2291,6 +2291,7 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - Anfragen aus fremden iframes sowie DOM-Änderungen im Shadow DOM und innerhalb von iframes werden nach Möglichkeit erkannt, aber nicht zugesichert; die Obergrenze gilt immer.
   - Die Toleranz von 300 ms gilt auch für die Obergrenze und für die feste Wartezeit.
   - Navigiert ein Skript während des Wartens weiter, beginnt das Ruhefenster im neuen Dokument neu; die Obergrenze zählt weiter ab dem ersten `load`. Inhalt, den das Ziel erst danach nachlädt, ist enthalten, solange das Fenster ihn erfasst.
+  - Vor der ersten Seite mit `network_idle` nach einem Browserstart zeichnet OpenSpider einmal eine leere Seite ohne Netzwerkanfrage. Das erste Zeichnen des Browsers (Schriften, Grafik) ist keine Arbeit der Website und verlängert ihre Wartezeit nicht. Bei `fixed` entfällt das.
 - **Akzeptanzkriterien:**
   - [ ] `crawl-js/delayed.html?ms=2000` (Inhalt per Anfrage 2 s nach `load`) → Inhalt vorhanden; `Render Wait (ms)` liegt zwischen 2.000 und 2.000 + Ruhefenster + 300.
   - [ ] Seite mit drei nacheinander ausgelösten Anfragen à 400 ms → Inhalt aller drei vorhanden.
