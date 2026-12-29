@@ -25,8 +25,6 @@ export const crawl = {
   parseList: (args: ListSource, signal?: AbortSignal) => client.invoke<ListPreview>("crawl.parseList", args, signal),
   /** `crawl.start` */
   start: (args: CrawlStartArgs, signal?: AbortSignal) => client.invoke<CrawlRef>("crawl.start", args, signal),
-  /** `crawl.hostAction` */
-  hostAction: (args: HostActionArgs, signal?: AbortSignal) => client.invoke<void>("crawl.hostAction", args, signal),
   /** `crawl.pause` */
   pause: (signal?: AbortSignal) => client.invoke<void>("crawl.pause", undefined, signal),
   /** `crawl.resume` */
@@ -49,6 +47,8 @@ export const crawl = {
   errorRecheckPreview: (args: ErrorRecheckArgs, signal?: AbortSignal) => client.invoke<ErrorRecheckPreview>("crawl.errorRecheckPreview", args, signal),
   /** `crawl.errorRecheck` – lang laufend: liefert sofort `OpHandle`, Ergebnis (ErrorRecheckResult) über `Tick.ops[].result`. */
   errorRecheck: (args: ErrorRecheckArgs, signal?: AbortSignal) => client.invoke<OpHandle>("crawl.errorRecheck", args, signal),
+  /** `crawl.hostAction` */
+  hostAction: (args: HostActionArgs, signal?: AbortSignal) => client.invoke<void>("crawl.hostAction", args, signal),
   /** `crawl.path` */
   path: (args: UrlIdArgs, signal?: AbortSignal) => client.invoke<CrawlPathDto[]>("crawl.path", args, signal),
 } as const;
