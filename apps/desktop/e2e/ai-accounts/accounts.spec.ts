@@ -150,6 +150,8 @@ test("Anthropic mit ungültigem Schlüssel: Fehler: 401 mit Meldung des Anbieter
   await dialog.getByRole("tab", { name: /Anthropic/ }).click();
   await dialog.getByLabel("API key Anthropic").fill(BAD);
   await dialog.getByRole("button", { name: "Save key" }).click();
+  // Erst der gespeicherte Schlüssel, dann „Verbinden“: Mit ihm kommt eine Zeile dazu, und der Knopf rutscht nach unten.
+  await expect(dialog.locator('[data-ai-key-state="present"]')).toBeVisible();
   await dialog.getByRole("button", { name: "Connect", exact: true }).click();
   const status = dialog.getByTestId("ai-account-status-anthropic");
   await expect(status).toHaveText(/^Error: 401 .*Invalid fixture credentials/, { timeout: 15_000 });
@@ -203,6 +205,8 @@ test("Einstellungen KI › Konten: Preis eingeben und zurücksetzen, Fähigkeits
   await accounts.getByRole("tab", { name: /OpenAI/ }).click();
   await accounts.getByLabel("API key OpenAI").fill(KEY);
   await accounts.getByRole("button", { name: "Save key" }).click();
+  // Erst der gespeicherte Schlüssel, dann „Verbinden“: Mit ihm kommt eine Zeile dazu, und der Knopf rutscht nach unten.
+  await expect(accounts.locator('[data-ai-key-state="present"]')).toBeVisible();
   await accounts.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(accounts.getByTestId("ai-account-status-openai")).toHaveText("Connected (2 models)", { timeout: 15_000 });
   await axe(settings, "[data-ai-accounts]");
