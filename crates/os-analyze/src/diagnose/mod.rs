@@ -876,8 +876,8 @@ fn findings(
         out.push(f);
     }
 
-    let (rendered, failed) = (run.sum("rendered"), run.sum("render_failures"));
-    if failed.all >= 5 || (failed.all > 0 && percent(failed.all, rendered.all) >= 1.0) {
+    let failed = run.sum("render_failures");
+    if failed.all >= 5 || run.share(failed) >= 1.0 {
         let mut f = run.finding(
             Code::RenderFailures,
             "render_failures",
