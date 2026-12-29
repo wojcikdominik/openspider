@@ -25,7 +25,7 @@ import brandLight from "../../assets/brand/mark-light.svg";
 import brandDark from "../../assets/brand/mark-dark.svg";
 import { eventBus } from "../../ipc/events";
 import { reportError } from "../notifications/controller";
-import { enterStartsCrawl, missingFolderSlash, normalizeInput, rememberUrl, startUrlDiffers, useHeader } from "./model";
+import { enterStartsCrawl, missingFolderSlash, normalizeInput, rememberUrl, startInput, startUrlDiffers, useHeader } from "./model";
 import { closeComparison, useComparison } from "../compare/model";
 import "./header.css";
 
@@ -57,8 +57,10 @@ export function Header() {
   const input = useRef<HTMLInputElement>(null);
   // B4-ENTER: the arrow keys moved into the suggestion list; the next Enter adopts an entry instead of starting.
   const browsingSuggestions = useRef(false);
-  const normalized = normalizeInput(url);
-  const normalizedSitemap = normalizeInput(sitemap);
+  const { url: normalized, credentials } = startInput(url);
+  // CRAWL-001: the field loses the credentials before the crawl starts; the notice follows with that start.
+  const credentialsRemoved = useRef(false);
+  const { url: normalizedSitemap, credentials: sitemapCredentials } = startInput(sitemap);
   const sitemapMode = mode === "list" && listKind === "sitemap";
   const validSitemap = normalizedSitemap && /\.xml(?:\.gz)?$/i.test(new URL(normalizedSitemap).pathname);
   const running = status?.phase === "running";
@@ -165,6 +167,10 @@ export function Header() {
     });
     // UI-003: the suggestion list is bookkeeping, not part of the start command. Its read/modify/write of the UI state can
     // outlast a short crawl; holding the command lock for it swallowed Enter and Start after that crawl had finished.
+    if (started && credentialsRemoved.current) {
+      credentialsRemoved.current = false;
+      useSession.getState().pushNotice({ level: "warning", code: "start-credentials-removed", args: {} });
+    }
     if (started && request.source.kind === "spider") await saveHistory(request.source.url);
   }
 
@@ -176,11 +182,14 @@ export function Header() {
       await perform(async () => {
         if (mode === "spider") {
           if (!normalized) return;
+          credentialsRemoved.current ||= credentials;
           const validated = await crawl.validateStartUrl({ input: normalized });
           useHeader.setState({ url: validated.normalized });
           request = { source: { kind: "spider", url: validated.normalized }, scope };
         } else if (sitemapMode && normalizedSitemap) {
+          credentialsRemoved.current ||= sitemapCredentials;
           const validated = await crawl.validateStartUrl({ input: normalizedSitemap });
+          if (sitemapCredentials) setSitemap(validated.normalized);
           request = { source: { kind: "list", items: [validated.normalized], label: t("header-sitemap") }, scope: "domain" };
         } else {
           const items = list.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);

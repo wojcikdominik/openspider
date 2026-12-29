@@ -1,0 +1,52 @@
+# Abnahme CRAWL-001, Zugangsdaten in der Start-URL. Alle Routen gelten für jeden Host, damit dieselbe Website über
+# `site.test` (CLI mit `--resolve`) und über 127.0.0.1 (App, MCP, Aufgaben) erreichbar ist. `/echo.html` legt die empfangenen
+# Header als Seiteninhalt ab: Käme die Anmeldung aus der Adresse, stünde sie damit auch in der Crawl-Datei.
+
+[[route]]
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>Start</title></head><body><h1>Start</h1><p><a href='/a.html'>a</a> <a href='/echo.html'>echo</a> <a href='/weiter'>weiter</a></p></body></html>"
+
+[[route]]
+path = "/a.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>A</title></head><body><h1>A</h1><p><a href='/b.html'>b</a> <a href='/'>start</a></p></body></html>"
+
+[[route]]
+path = "/b.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>B</title></head><body><h1>B</h1><p><a href='/c.html'>c</a></p></body></html>"
+
+[[route]]
+path = "/c.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>C</title></head><body><h1>C</h1></body></html>"
+
+[[route]]
+path = "/weiter"
+status = 302
+location = "/b.html"
+
+[[route]]
+path = "/echo.html"
+echo = "headers"
+
+[[route]]
+path = "/@profil/a@b.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>Profil</title></head><body><h1>Profil</h1></body></html>"
+
+[[route]]
+path = "/mit-link.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>Mit Link</title></head><body><h1>Mit Link</h1><p><a href='http://linkname:link-geheim-001@site.test/a.html'>a</a></p></body></html>"
+
+[[route]]
+path = "/karte.xml"
+content_type = "application/xml"
+body = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://site.test/nur-karte.html</loc></url></urlset>'
+
+[[route]]
+path = "/nur-karte.html"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><title>Nur Karte</title></head><body><h1>Nur Karte</h1></body></html>"

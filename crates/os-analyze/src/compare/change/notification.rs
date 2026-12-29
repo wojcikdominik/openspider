@@ -87,7 +87,7 @@ fn escape(value: &str) -> String {
 
 /// Crawl-Metadaten bewahren die normalisierte Start-URL einschließlich Userinfo.
 /// In der Abschlussmail darf diese Benutzername/Passwort-Komponente nicht erscheinen.
-fn start_address(value: &str) -> String {
+pub(in crate::compare) fn start_address(value: &str) -> String {
     let Some((scheme, rest)) = value.split_once("://") else {
         return String::new();
     };

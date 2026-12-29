@@ -27,6 +27,7 @@ notice-start-dns = Die Startadresse konnte nicht aufgelöst werden (DNS).
 notice-start-connection = Die Verbindung zur Startadresse ist fehlgeschlagen.
 notice-start-tls = Das TLS-Zertifikat der Startadresse konnte nicht bestätigt werden.
 notice-start-robots = robots.txt sperrt die Startadresse. Die Einstellung bleibt unverändert.
+notice-start-credentials-removed = Die Zugangsdaten wurden aus der Startadresse entfernt. Anmeldungen stellst du in der Konfiguration unter Authentifizierung ein.
 notice-start-redirect-host = Die Startadresse leitet auf einen anderen Host um.
 notice-disk-low = Zu wenig freier Speicherplatz. Der Crawl wurde pausiert.
 notice-auth-required = Der Server verlangt eine Basic-Anmeldung.

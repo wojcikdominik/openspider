@@ -143,23 +143,36 @@ fn userinfo_end(rest: &str, a: &Authority) -> Option<usize> {
     rest[..host].rfind('@')
 }
 
-/// Ersetzt die Zugangsdaten vor `@` durch `<redacted>`.
-fn redact_userinfo(u: &str) -> String {
+/// Bereich der Zugangsdaten (ohne das `@`).
+fn userinfo(u: &str) -> Option<std::ops::Range<usize>> {
     if let Some(a) = authority(u) {
         if let Some(at) = userinfo_end(&u[a.start..], &a) {
-            return format!("{}{REDACTED}{}", &u[..a.start], &u[a.start + at..]);
+            return Some(a.start..a.start + at);
         }
     }
     // Eine Adresse hinter einem Vorspann (`view-source:https://…`).
     let base = &u[..u.find(['?', '#']).unwrap_or(u.len())];
-    let Some(start) = base.find("://").map(|i| i + 3) else {
-        return u.to_string();
-    };
+    let start = base.find("://").map(|i| i + 3)?;
     let end = base[start..]
         .find(is_delimiter)
         .map_or(base.len(), |i| start + i);
-    match base[start..end].rfind('@') {
-        Some(at) => format!("{}{REDACTED}{}", &u[..start], &u[start + at..]),
+    let at = base[start..end].rfind('@')?;
+    Some(start..start + at)
+}
+
+/// Ersetzt die Zugangsdaten vor `@` durch `<redacted>`.
+fn redact_userinfo(u: &str) -> String {
+    match userinfo(u) {
+        Some(found) => format!("{}{REDACTED}{}", &u[..found.start], &u[found.end..]),
+        None => u.to_string(),
+    }
+}
+
+/// Dieselbe Adresse ohne `nutzer:kennwort@`; alles andere bleibt, wie es geschrieben ist. Für die Anzeige von Adressen aus
+/// Dateien, die vor der Klarstellung zu CRAWL-001 (29.12.2026) entstanden sind.
+pub fn without_userinfo(u: &str) -> String {
+    match userinfo(u) {
+        Some(found) => format!("{}{}", &u[..found.start], &u[found.end + 1..]),
         None => u.to_string(),
     }
 }
@@ -238,6 +251,20 @@ mod tests {
             ),
         ] {
             assert_eq!(url(input), want, "{input:?}");
+        }
+    }
+
+    // spec: CRAWL-001
+    #[test]
+    fn userinfo_can_be_left_out() {
+        for (input, want) in [
+            ("https://u:p@h.test/a?x=1#t", "https://h.test/a?x=1#t"),
+            ("u:p@h.test/a", "h.test/a"),
+            ("https://u@h.test/", "https://h.test/"),
+            ("https://h.test/a@b", "https://h.test/a@b"),
+            ("a@b.test", "a@b.test"),
+        ] {
+            assert_eq!(without_userinfo(input), want, "{input:?}");
         }
     }
 

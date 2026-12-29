@@ -361,3 +361,47 @@ fn deeply_nested_blob_url_normalizes_without_stack_overflow() {
     assert_eq!(n.origin, "null");
     assert_eq!(n.encoded, nested);
 }
+
+// spec: CRAWL-001
+#[test]
+fn a_crawl_start_has_no_credentials() {
+    use os_url::{parse_crawl_start, start_text_without_credentials};
+    for (input, want, removed) in [
+        (
+            "https://nutzer:kennwort@site.test/a",
+            "https://site.test/a",
+            true,
+        ),
+        (
+            "  HTTPS://nutzer@Site.TEST:8443  ",
+            "https://site.test:8443/",
+            true,
+        ),
+        (
+            "https://nutzer:k%40w@site.test/a@b",
+            "https://site.test/a@b",
+            true,
+        ),
+        (
+            "https://n:k@site.test/sitemap.xml",
+            "https://site.test/sitemap.xml",
+            true,
+        ),
+        ("site.test/a@b", "http://site.test/a@b", false),
+    ] {
+        let start = parse_crawl_start(input).unwrap();
+        assert_eq!(start.url.encoded, want, "{input:?}");
+        assert_eq!(start.credentials_removed, removed, "{input:?}");
+        assert_eq!(start.url, start(want), "{input:?}");
+        assert_eq!(start_text_without_credentials(input).is_some(), removed);
+    }
+    let error = parse_crawl_start("ftp://nutzer:kennwort@site.test/").unwrap_err();
+    assert!(!error.to_string().contains("kennwort"));
+    // Gespeicherter Text bleibt sonst, wie er geschrieben ist; ein Tippfehler wird nicht zu einer anderen Adresse.
+    let text = start_text_without_credentials;
+    assert_eq!(
+        text("nutzer:kennwort@Site.test/a").as_deref(),
+        Some("Site.test/a")
+    );
+    assert_eq!(text("https://site.test:80a/x@y.test"), None);
+}
