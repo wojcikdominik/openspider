@@ -244,8 +244,7 @@ impl CrawlConfig {
     /// im Speicher eine Konfiguration der aktuellen Version: die neuen Abschnitte tragen ihre Standardwerte
     /// (`LoadedConfig::migrated_from` meldet das beim Laden mit [`CrawlConfig::load_str`]).
     pub fn from_toml_str(s: &str) -> Result<Self, ModelError> {
-        let mut config: CrawlConfig =
-            toml::from_str(s).map_err(|e| ModelError::Config(e.to_string()))?;
+        let (_, mut config) = io::parse(s)?;
         if (1..CONFIG_SCHEMA_VERSION).contains(&config.schema_version) {
             config.schema_version = CONFIG_SCHEMA_VERSION;
         }
