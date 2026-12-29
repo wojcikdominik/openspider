@@ -9,7 +9,9 @@ use super::{
 };
 use chromiumoxide::{
     cdp::{
-        browser_protocol::page::CreateIsolatedWorldParams,
+        browser_protocol::page::{
+            AddScriptToEvaluateOnNewDocumentParams, CreateIsolatedWorldParams,
+        },
         js_protocol::runtime::{EvaluateParams, ExecutionContextId},
     },
     Page,
@@ -40,7 +42,7 @@ pub enum WaitResult {
     MaxReached,
 }
 
-/// Abstand der Prüfungen.
+/// Größter Abstand der Prüfungen.
 const POLL: Duration = Duration::from_millis(50);
 
 /// Netzwerkruhe einer Seite. Alle Zeiten zählen ab `load`.
@@ -70,16 +72,22 @@ impl Quiet {
         self.ended(now, age.saturating_sub(self.ignore_open));
     }
 
-    /// Ruhig, wenn Netzwerk und Dokument (`page` = Zeit ohne Änderung und lange Aufgabe) das ganze Fenster lang
-    /// ruhig waren.
-    fn is_quiet(&self, now: Duration, page: Duration) -> bool {
-        page >= self.window && now.saturating_sub(self.last_request) >= self.window
+    /// Was zur Ruhe noch fehlt; null, wenn Netzwerk und Dokument (`page` = Zeit ohne Änderung und lange Aufgabe) das
+    /// ganze Fenster lang ruhig waren. `page` kann vor `load` begonnen haben, das Fenster beginnt frühestens mit `load`.
+    fn missing(&self, now: Duration, page: Duration) -> Duration {
+        let network = now.saturating_sub(self.last_request);
+        self.window.saturating_sub(page.min(network))
     }
 }
 
-/// Beobachter in einer eigenen Skriptwelt: Die Seite sieht ihn nicht, das DOM bleibt unverändert. Ein Aufruf liefert
-/// die Millisekunden seit der letzten Änderung bzw. dem Ende der letzten langen Aufgabe.
+/// Skriptwelt des Beobachters. Chromium führt sie je Frame unter diesem Namen: [`observe`] und [`world`] meinen dieselbe.
+const WORLD: &str = "openspider-quiet";
+
+/// Beobachter in einer eigenen Skriptwelt: Die Seite sieht ihn nicht, das DOM bleibt unverändert. Der erste Aufruf im
+/// Dokument setzt ihn ein, jeder liefert die Millisekunden seit der letzten Änderung bzw. dem Ende der letzten langen
+/// Aufgabe. Nur das Hauptdokument wird abgefragt, Frames bleiben ohne Beobachter.
 const OBSERVER: &str = r"(() => {
+  if (self !== top) return 0;
   const state = globalThis.__openspiderQuiet ||= (() => {
     let last = performance.now();
     const changed = records => { if (records.length) last = performance.now(); };
@@ -93,6 +101,20 @@ const OBSERVER: &str = r"(() => {
   return state();
 })()";
 
+/// Setzt den Beobachter in jedes neue Dokument ein, bevor dessen Skripte laufen. So zählt er ab Dokumentbeginn, und die
+/// Zeit bis zur ersten Abfrage nach `load` verlängert das Warten nicht.
+pub(super) async fn observe(page: &Page) -> Result<(), RenderError> {
+    let script = AddScriptToEvaluateOnNewDocumentParams::builder()
+        .source(OBSERVER)
+        .world_name(WORLD)
+        .build()
+        .map_err(protocol)?;
+    page.evaluate_on_new_document(script)
+        .await
+        .map_err(protocol)?;
+    Ok(())
+}
+
 async fn world(page: &Page) -> Result<ExecutionContextId, RenderError> {
     let frame = page
         .mainframe()
@@ -101,7 +123,7 @@ async fn world(page: &Page) -> Result<ExecutionContextId, RenderError> {
         .ok_or_else(|| protocol("Seite ohne Hauptframe"))?;
     let params = CreateIsolatedWorldParams::builder()
         .frame_id(frame)
-        .world_name("openspider-quiet")
+        .world_name(WORLD)
         .build()
         .map_err(protocol)?;
     Ok(page
@@ -136,6 +158,12 @@ async fn page_quiet_for(
     Ok(Duration::from_secs_f64(ms.max(0.0) / 1000.0))
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    /// Hält die erste Abfrage nach `load` auf, wie es ein langsamer Browser tut.
+    static FIRST_ACCESS_DELAY: Duration;
+}
+
 /// Wartet ab `loaded` auf Ruhe, höchstens bis zur Obergrenze. Ergebnis: Ausgang und Wartezeit ab `load` in ms.
 pub(super) async fn wait(
     page: &Page,
@@ -147,6 +175,10 @@ pub(super) async fn wait(
     let quiet = async {
         let mut quiet = Quiet::new(opts);
         let mut context = None;
+        #[cfg(test)]
+        if let Ok(delay) = FIRST_ACCESS_DELAY.try_with(|delay| *delay) {
+            tokio::time::sleep(delay).await;
+        }
         loop {
             let document = page_quiet_for(page, &mut context).await;
             if document.is_err() {
@@ -160,10 +192,12 @@ pub(super) async fn wait(
                     OpenRequest::Ended(at) => quiet.ended(now, at.elapsed()),
                 }
             }
-            if document.is_ok_and(|since| quiet.is_quiet(now, since)) {
+            // Nicht länger schlafen, als bis zur Ruhe noch fehlt.
+            let missing = document.map_or(POLL, |since| quiet.missing(now, since));
+            if missing.is_zero() {
                 return;
             }
-            tokio::time::sleep(POLL).await;
+            tokio::time::sleep(missing.min(POLL)).await;
         }
     };
     let result = match tokio::time::timeout_at(loaded + limit, quiet).await {
@@ -177,6 +211,7 @@ pub(super) async fn wait(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{LaunchOpts, RenderOpts, RenderedPage, Renderer};
 
     const OPTS: IdleOpts = IdleOpts {
         window_ms: 500,
@@ -186,6 +221,82 @@ mod tests {
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
+    }
+
+    impl Quiet {
+        fn is_quiet(&self, now: Duration, page: Duration) -> bool {
+            self.missing(now, page).is_zero()
+        }
+    }
+
+    /// Rendert eine Seite der Fixture `render-r01`; die erste Abfrage nach `load` kommt erst nach `delay`.
+    async fn render_with_late_access(path: &str, idle: IdleOpts, delay: Duration) -> RenderedPage {
+        let _chromium = super::super::browser::tests::CHROMIUM.lock().await;
+        let site = os_testsite::TestSite::start("render-r01").await.unwrap();
+        let renderer = Renderer::launch(LaunchOpts::default())
+            .await
+            .expect("requires_chromium");
+        let opts = RenderOpts {
+            page_timeout_ms: 60_000,
+            idle: Some(idle),
+            screenshots: false,
+            ..RenderOpts::default()
+        };
+        let page = FIRST_ACCESS_DELAY
+            .scope(delay, renderer.render(&site.url(path), &opts))
+            .await
+            .unwrap();
+        renderer.close().await;
+        page
+    }
+
+    // Käme die Zeit bis zur ersten Abfrage zum Fenster hinzu, wäre die Seite erst nach 10 s ruhig und die Obergrenze
+    // käme vorher.
+    // spec: CRAWL-150
+    #[tokio::test]
+    async fn requires_chromium_a_late_first_access_does_not_extend_the_wait() {
+        let idle = IdleOpts {
+            window_ms: 5_000,
+            max_ms: 9_500,
+            ..OPTS
+        };
+        let page = render_with_late_access("/static.html", idle, ms(5_000)).await;
+        assert_eq!(page.wait_result, WaitResult::Idle, "{:?}", page.timings);
+        assert!(page.timings.wait_ms >= 5_000, "{:?}", page.timings);
+    }
+
+    // Die Änderung (2.000 ms nach `load`) und die lange Aufgabe (2.000 – 2.300 ms) liegen vor der ersten Abfrage; ohne
+    // sie wäre die Seite schon bei dieser Abfrage ruhig.
+    // spec: CRAWL-150
+    #[tokio::test]
+    async fn requires_chromium_activity_before_the_first_access_counts() {
+        let idle = IdleOpts {
+            window_ms: 2_000,
+            max_ms: 30_000,
+            ..OPTS
+        };
+        for (path, quiet_from) in [("/delayed.html", 2_000), ("/late-task.html", 2_300)] {
+            let page = render_with_late_access(path, idle, ms(2_500)).await;
+            assert_eq!(page.wait_result, WaitResult::Idle, "{path}");
+            // `load` kommt über einen eigenen Kanal an, etwas nach dem Ereignis in der Seite.
+            assert!(
+                page.timings.wait_ms >= quiet_from + 2_000 - 500,
+                "{path}: {:?}",
+                page.timings
+            );
+        }
+    }
+
+    // spec: CRAWL-150
+    #[test]
+    fn the_next_check_comes_when_the_window_can_end() {
+        let mut quiet = Quiet::new(OPTS);
+        // Der Beobachter zählt schon vor `load`, das Fenster erst ab `load`.
+        assert_eq!(quiet.missing(ms(20), ms(900)), ms(480));
+        assert_eq!(quiet.missing(ms(490), ms(470)), ms(30));
+        quiet.ended(ms(490), ms(100));
+        assert_eq!(quiet.missing(ms(490), ms(470)), ms(400));
+        assert_eq!(quiet.missing(ms(900), ms(900)), ms(0));
     }
 
     // spec: CRAWL-150

@@ -454,14 +454,14 @@ async fn watch_memory(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::intercept::TargetWatch;
     use super::*;
     use std::sync::Arc;
 
     // Echte Browsertests nacheinander: parallele Chromium-Starts überschreiten auf dem Windows-Runner die Startzeit
     // ("Timeout while resolving websocket URL"). Gleiche Regel wie in tests/render_chromium.rs.
-    static CHROMIUM: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    pub(crate) static CHROMIUM: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     #[derive(Debug, Default)]
     struct HoldFirstResource {

@@ -315,6 +315,9 @@ async fn run(
         .map_err(protocol)?;
     // Registrierungen ebenfalls verhindern: Bypass allein erlaubt Worker-Nebeneffekte.
     page.evaluate_on_new_document("if ('serviceWorker' in navigator) { Object.defineProperty(ServiceWorkerContainer.prototype, 'register', {value: () => Promise.reject(new DOMException('Service workers disabled', 'NotAllowedError'))}); }").await.map_err(protocol)?;
+    if opts.idle.is_some() {
+        super::quiet::observe(page).await?;
+    }
     if !opts.cookies.is_empty() {
         let cookies = opts
             .cookies
