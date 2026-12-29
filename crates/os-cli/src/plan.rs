@@ -1120,7 +1120,7 @@ mod tests {
         for (settings, accepted) in [
             (&[][..], false),
             (&[JAVASCRIPT], false),
-            // Ohne Rendering entsteht kein gerendertes HTML; das meldet schon die Prüfung des Profils.
+            // Ohne Rendering entsteht kein gerendertes HTML; das Profil allein warnt nur.
             (&[RENDERED], false),
             (&[RENDERED, JAVASCRIPT], true),
             (&[ORIGINAL], true),
@@ -1143,12 +1143,9 @@ mod tests {
                 Err(err) => {
                     assert!(!accepted, "{settings:?}: {}", err.message);
                     assert_eq!(err.exit, crate::exit::Exit::Usage);
-                    let key = if settings.contains(&RENDERED) {
-                        "extraction.store_rendered_html"
-                    } else {
-                        "extraction.store_html"
-                    };
-                    assert!(err.message.contains(key), "{settings:?}: {}", err.message);
+                    for part in ["extraction.store_html", "JavaScript-Rendering"] {
+                        assert!(err.message.contains(part), "{settings:?}: {}", err.message);
+                    }
                 }
             }
         }
