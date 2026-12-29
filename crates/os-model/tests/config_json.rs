@@ -305,6 +305,46 @@ fn type_errors_name_found_and_expected_type_but_never_the_value() {
 }
 
 // spec: OUT-288
+// spec: OUT-221
+// spec: OUT-225
+#[test]
+fn a_mistyped_choice_is_named_only_if_it_looks_like_a_name() {
+    let long = "a".repeat(25);
+    for (text, quoted) in [
+        ("mode = \"turbo\"".to_string(), Some("turbo")),
+        ("{\"mode\": \"turbo\"}".to_string(), Some("turbo")),
+        (
+            "[trap_guard]\nsignals = [\"tiefe\"]".to_string(),
+            Some("tiefe"),
+        ),
+        (
+            "[speed]\nconnections_per_host = \"viele\"".to_string(),
+            Some("viele"),
+        ),
+        // Ziffern, Bindestriche und Überlänge sehen nicht nach einem Namen aus.
+        ("mode = \"hunter2\"".to_string(), None),
+        ("mode = \"sk-geheim\"".to_string(), None),
+        (format!("mode = \"{long}\""), None),
+        // Kein Auswahlfeld, Zugangsdaten, Header.
+        ("[speed]\nthreads = \"viele\"".to_string(), None),
+        ("[auth]\nbasic = \"geheim\"".to_string(), None),
+        ("[http]\nheaders = [\"geheim\"]".to_string(), None),
+    ] {
+        let message = CrawlConfig::load_str(&text).expect_err(&text).message;
+        match quoted {
+            Some(name) => assert!(
+                message.starts_with(&format!("\"{name}\" gefunden, erwartet: ")),
+                "{text}: {message}"
+            ),
+            None => assert!(
+                message.starts_with("Text gefunden, erwartet: "),
+                "{text}: {message}"
+            ),
+        }
+    }
+}
+
+// spec: OUT-288
 #[test]
 fn comments_are_detected_only_outside_of_text() {
     let read = |rel: &str| fs::read_to_string(fixtures().join(rel)).unwrap();
