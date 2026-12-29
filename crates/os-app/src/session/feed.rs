@@ -120,22 +120,24 @@ fn finishing(p: &Progress) -> Option<bool> {
     (p.finishing || matches!(p.state, CrawlState::Completed | CrawlState::Failed)).then_some(true)
 }
 
-/// Steuerkanal eines fremden Besitzers (OUT-286): erreichbar und wartend; `None` = nein. `control` ist die Angabe aus
-/// den Metadaten der Crawl-Datei.
+/// Steuerkanal eines fremden Besitzers (OUT-286): erreichbar, wartend und nur auf Hosts wartend (CRAWL-149);
+/// `None` = nein.
 fn control_state(
-    control: Option<String>,
     m: &os_store::CrawlMeta,
+    control: Option<String>,
+    pause_reason: Option<String>,
     live: bool,
     now: os_model::Timestamp,
-) -> (Option<bool>, Option<bool>) {
+) -> [Option<bool>; 3] {
     let own = m.owner_pid.as_deref() == Some(std::process::id().to_string().as_str());
     if !live || own || control.as_deref() != Some("1") {
-        return (None, None);
+        return [None; 3];
     }
-    let waiting = m.state == CrawlState::Paused;
-    let reachable = (waiting || m.state == CrawlState::Running)
+    let paused = m.state == CrawlState::Paused;
+    let reachable = (paused || m.state == CrawlState::Running)
         && os_store::control::reachable_at(true, m.owner_pid.as_deref(), m.heartbeat_at, now);
-    (reachable.then_some(true), waiting.then_some(true))
+    let for_hosts = paused && pause_reason.as_deref() == Some(os_store::control::NO_RESPONSE);
+    [reachable, paused && !for_hosts, for_hosts].map(|yes| yes.then_some(true))
 }
 
 /// Read metadata on a fixed lane, independent of aggregate readers; never opens a writing connection for foreign crawls.
@@ -157,8 +159,13 @@ pub async fn snapshot(
                 // mit fremder PID öffnet die App ihn nur lesend (AGENT-020). Der Zustand bleibt wie CRAWL-125.
                 let live =
                     state == CrawlState::Running || f.occupancy(clock.as_ref())?.active_owner;
-                let (reachable, waiting) =
-                    control_state(f.get_meta("control")?, &f.meta()?, live, clock.now());
+                let [reachable, waiting, waiting_for_hosts] = control_state(
+                    &f.meta()?,
+                    f.get_meta("control")?,
+                    f.get_meta("pause_reason")?,
+                    live,
+                    clock.now(),
+                );
                 let owner = CrawlOwner {
                     kind: match f.get_meta("owner_kind")?.as_deref() {
                         Some("cli") => OwnerKind::Cli,
@@ -199,6 +206,7 @@ pub async fn snapshot(
                         file_bytes,
                         schema_version: m.schema_version,
                         owner,
+                        waiting_for_hosts,
                     },
                     f.config()?,
                     state,
@@ -315,8 +323,13 @@ pub(super) async fn refresh_aligned(
                 // 08 AI-020 [M4]: wie `snapshot`; ein laufender eigener Lauf (`local`) ist nie fremd.
                 let live = state == CrawlState::Running
                     || (!local && f.occupancy(clock.as_ref())?.active_owner);
-                let (reachable, waiting) =
-                    control_state(f.get_meta("control")?, &f.meta()?, live, clock.now());
+                let [reachable, waiting, waiting_for_hosts] = control_state(
+                    &f.meta()?,
+                    f.get_meta("control")?,
+                    f.get_meta("pause_reason")?,
+                    live,
+                    clock.now(),
+                );
                 let owner = CrawlOwner {
                     kind: match f.get_meta("owner_kind")?.as_deref() {
                         Some("cli") => OwnerKind::Cli,
@@ -402,7 +415,8 @@ pub(super) async fn refresh_aligned(
                     status.rate = 0.0;
                     status.finishing = None;
                     status.paused_hosts = None;
-                    status.waiting_for_hosts = None;
+                    // Nur ein fremder Besitzer kann mit laufender Engine auf Hosts warten.
+                    status.waiting_for_hosts = waiting_for_hosts;
                 }
                 tx.commit()?;
                 if seq != before.seq && ids.len() <= CHANGE_LIMIT as usize {

@@ -138,6 +138,12 @@ impl CrawlHandle {
         self.writer.flush_if_idle()
     }
 
+    /// Schreibseite für [`crate::testing::pace_clock`].
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn weak_writer(&self) -> crate::writer_thread::WeakWriterSender {
+        self.writer.clone()
+    }
+
     /// Pausiert den Crawl: keine neuen Abrufe, laufende werden gespeichert, Zustand `Paused`, die
     /// Warteschlange bleibt in der Datei. `wait()` liefert danach die Zusammenfassung (kein Abschluss-Hook).
     pub fn pause(&self) {

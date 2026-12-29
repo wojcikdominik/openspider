@@ -107,7 +107,7 @@ function YieldingField({ text }: { text: string }) {
 /** UI-013: text of the crawl phase; CRAWL-130: „Finishing crawl“ instead of „Running“ once that phase has lasted 1 s;
  * CRAWL-149: „Paused – no response“ while the whole crawl waits for unresponsive hosts. */
 export function crawlPhaseText(t: (key: string) => string, crawl: SessionState["crawl"], finishingShown: boolean): string {
-  if (crawl?.phase === "running" && crawl.waitingForHosts) return t("status-waiting-hosts");
+  if ((crawl?.phase === "running" || crawl?.phase === "paused") && crawl.waitingForHosts) return t("status-waiting-hosts");
   return t(finishingShown && isFinishing(crawl) ? "status-finishing" : `status-${crawl?.phase ?? "idle"}`);
 }
 

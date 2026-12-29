@@ -257,77 +257,145 @@ async fn a_killed_waiting_owner_leaves_a_crawl_that_can_be_resumed_elsewhere() {
     assert_eq!(state(&crawl), CrawlState::Completed);
 }
 
-// Der einzige Host fällt aus, der Crawl wartet mit laufender Engine. Ohne automatisches Fortsetzen gibt es keine
-// Prüfabrufe: Nur „Fortsetzen“ aus dem anderen Prozess kann die Pause beenden.
+/// CLI-Lauf, dessen einziger Host ausgefallen ist: Der Crawl wartet mit laufender Engine.
+struct HostsPaused {
+    env: Env,
+    base: String,
+    port: u16,
+    child: Child,
+    crawl: PathBuf,
+}
+
+impl HostsPaused {
+    async fn new(unresponsive: &[&str]) -> HostsPaused {
+        let site = site("out-basic-site").await;
+        let (base, port) = (site.base_url(), site.port());
+        let env = Env::new();
+        let mut args = crawl_args(&base, &env.out(), true);
+        args.extend(["--progress", "json"].map(String::from));
+        for set in ["after_s=10", "min_failures=1"].iter().chain(unresponsive) {
+            args.extend(["--set".to_string(), format!("speed.unresponsive.{set}")]);
+        }
+        let child = env
+            .command()
+            .args(&args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        until("Crawl läuft", || {
+            site.total_requests() >= 4 && env.crawl_files().len() == 1
+        })
+        .await;
+        let crawl = env.crawl_files().remove(0);
+        drop(site);
+        until("alle Hosts pausiert", || {
+            meta(&crawl, "pause_reason").as_deref() == Some("no_response")
+        })
+        .await;
+        assert_eq!(state(&crawl), CrawlState::Paused);
+        HostsPaused {
+            env,
+            base,
+            port,
+            child,
+            crawl,
+        }
+    }
+
+    /// Der Host ist unter derselben Adresse wieder da.
+    async fn site(&self) -> TestSite {
+        let options = SiteOptions {
+            port: self.port,
+            log_requests: true,
+        };
+        let dir = os_testsite::fixtures_root().join("out-basic-site");
+        TestSite::start_dir_with(dir, options).await.unwrap()
+    }
+
+    /// Wartet auf das Ende; Exporte und Crawl-Datei sind wie nach einem Lauf ohne Ausfall.
+    async fn end_like_an_undisturbed_run(self) -> Run {
+        let child = self.child;
+        let output = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
+            .await
+            .unwrap();
+        let ended = Run::from_output(output);
+        assert_eq!(ended.code, 0, "{}", ended.dump());
+        assert_eq!(state(&self.crawl), CrawlState::Completed);
+        for key in ["owner_pid", "control", "pause_reason"] {
+            assert_eq!(meta(&self.crawl, key), None, "{key}");
+        }
+        let reference = Env::new();
+        let whole = reference
+            .run_async(crawl_args(&self.base, &reference.out(), false))
+            .await;
+        assert_eq!(whole.code, 0, "{}", whole.dump());
+        assert_eq!(
+            pages(&self.env.out().join(EXPORT)),
+            pages(&reference.out().join(EXPORT))
+        );
+        ended
+    }
+}
+
+// Ohne automatisches Fortsetzen gibt es keine Prüfabrufe: Nur „Fortsetzen“ aus dem anderen Prozess kann die Pause beenden.
 // spec: OUT-286
 // spec: CRAWL-149
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resume_from_another_process_lifts_the_host_pause_of_a_cli_run() {
-    let site = site("out-basic-site").await;
-    let (base, port) = (site.base_url(), site.port());
-    let env = Env::new();
-    let mut args = crawl_args(&base, &env.out(), true);
-    args.extend(["--progress", "json"].map(String::from));
-    for set in ["after_s=10", "min_failures=1", "auto_resume=false"] {
-        args.extend(["--set".to_string(), format!("speed.unresponsive.{set}")]);
-    }
-    let mut child = env
-        .command()
-        .args(&args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    until("Crawl läuft", || {
-        site.total_requests() >= 4 && env.crawl_files().len() == 1
-    })
-    .await;
-    let crawl = env.crawl_files().remove(0);
-    drop(site);
-    until("alle Hosts pausiert", || {
-        meta(&crawl, "pause_reason").as_deref() == Some("no_response")
-    })
-    .await;
-    assert_eq!(state(&crawl), CrawlState::Paused);
-
-    let options = SiteOptions {
-        port,
-        log_requests: true,
-    };
-    let dir = os_testsite::fixtures_root().join("out-basic-site");
-    let site = TestSite::start_dir_with(dir, options).await.unwrap();
+    let mut run = HostsPaused::new(&["auto_resume=false"]).await;
+    let site = run.site().await;
     // Länger als die Grenze der Erreichbarkeit: Der Heartbeat läuft weiter, Abrufe gibt es keine.
     tokio::time::sleep(Duration::from_secs(6)).await;
-    assert!(child.try_wait().unwrap().is_none());
-    assert_eq!(meta(&crawl, "owner_pid"), Some(child.id().to_string()));
-    let l = listing(&env);
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert!(run.child.try_wait().unwrap().is_none());
+    assert_eq!(
+        meta(&run.crawl, "owner_pid"),
+        Some(run.child.id().to_string())
+    );
+    let l = listing(&run.env);
     let now = SystemClock.now();
-    assert!(l.controllable(now) && l.waits_for_resume(now));
+    assert!(l.controllable(now) && l.waits_for_resume(now) && l.waits_for_hosts(now));
     assert_eq!(site.total_requests(), 0);
 
-    ask(&crawl, Request::Resume).await.unwrap();
-    let output = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
-        .await
-        .unwrap();
-    let ended = Run::from_output(output);
-    assert_eq!(ended.code, 0, "{}", ended.dump());
+    ask(&run.crawl, Request::Resume).await.unwrap();
+    let ended = run.end_like_an_undisturbed_run().await;
     assert!(ended.stderr.contains(r#""phase":"paused""#));
     // Die Engine lief durch: weder angehalten noch neu gestartet.
     assert!(!ended.stderr.contains("Pausiert (ID"), "{}", ended.dump());
-    assert_eq!(state(&crawl), CrawlState::Completed);
-    for key in ["owner_pid", "control", "pause_reason"] {
-        assert_eq!(meta(&crawl, key), None, "{key}");
-    }
+}
 
-    let reference = Env::new();
-    let whole = reference
-        .run_async(crawl_args(&base, &reference.out(), false))
-        .await;
-    assert_eq!(whole.code, 0, "{}", whole.dump());
-    assert_eq!(
-        pages(&env.out().join(EXPORT)),
-        pages(&reference.out().join(EXPORT))
-    );
+// „Pausieren“ während des Wartens auf Hosts: eine gewöhnliche Pause ohne Prüfabrufe, obwohl der Host wieder da ist.
+// spec: OUT-286
+// spec: CRAWL-149
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pause_from_another_process_turns_the_wait_for_hosts_into_an_ordinary_pause() {
+    let mut run = HostsPaused::new(&["probe_interval_s=2"]).await;
+    ask(&run.crawl, Request::Pause).await.unwrap();
+    until("angefordert pausiert", || {
+        let l = listing(&run.env);
+        let now = SystemClock.now();
+        l.waits_for_resume(now) && !l.waits_for_hosts(now)
+    })
+    .await;
+    assert_eq!(meta(&run.crawl, "pause_reason"), None);
+    let site = run.site().await;
+    // Die Prüfabrufe kämen nach höchstens 4, 8 und 16 s.
+    tokio::time::sleep(Duration::from_secs(18)).await;
+    assert_eq!(site.total_requests(), 0, "Prüfabruf trotz Pause");
+    assert!(run.child.try_wait().unwrap().is_none());
+    assert!(waits(&run.env));
+    let twice = ask(&run.crawl, Request::Pause).await.unwrap_err();
+    assert!(matches!(
+        twice,
+        ControlError::WrongState(CrawlState::Paused)
+    ));
+
+    ask(&run.crawl, Request::Resume).await.unwrap();
+    let ended = run.end_like_an_undisturbed_run().await;
+    for text in ["Pausiert (ID", "Fortgesetzt (ID"] {
+        assert!(ended.stderr.contains(text), "{text}: {}", ended.dump());
+    }
 }
 
 /// Legt eine Anforderung so ab, wie die App sie schreibt.

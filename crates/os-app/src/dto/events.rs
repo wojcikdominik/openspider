@@ -84,7 +84,7 @@ pub struct CrawlOwner {
     /// Der fremde Besitzerprozess ist erreichbar und nimmt „Pausieren“ und „Fortsetzen“ an (`crawls.control`, OUT-286).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reachable: Option<bool>,
-    /// Der fremde Besitzerprozess hat angehalten und wartet auf „Fortsetzen“ (OUT-286).
+    /// Der fremde Besitzerprozess hat angehalten und wartet auf „Fortsetzen“ (OUT-286); nicht, solange er nur auf Hosts wartet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<bool>,
 }

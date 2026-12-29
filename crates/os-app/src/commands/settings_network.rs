@@ -117,7 +117,7 @@ fn network_notice(notice: os_engine::host_pace::NetworkNotice) -> crate::dto::No
             match event.kind {
                 HostEventKind::Paused => "crawl-host-paused",
                 HostEventKind::Resumed => "crawl-host-resumed",
-                HostEventKind::Abandoned => "crawl-host-abandoned",
+                HostEventKind::Abandoned | HostEventKind::Dead => "crawl-host-abandoned",
             },
             vec![
                 ("host", event.host.into()),
