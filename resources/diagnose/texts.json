@@ -87,10 +87,11 @@
       ]
     },
     "render_failures": {
-      "en": {"title": "Rendering errors", "explanation": "The browser could not finish rendering these pages. Their data may come from the original HTML only."},
-      "de": {"title": "Rendering-Fehler", "explanation": "Der Browser konnte diese Seiten nicht fertig rendern. Ihre Daten stammen womöglich nur aus dem ursprünglichen HTML."},
+      "en": {"title": "Rendering errors", "explanation": "The browser could not finish rendering these pages, or they were still loading at the wait limit. Their data may be incomplete or come from the original HTML only."},
+      "de": {"title": "Rendering-Fehler", "explanation": "Der Browser konnte diese Seiten nicht fertig rendern, oder sie luden an der Wartegrenze noch. Ihre Daten sind womöglich unvollständig oder stammen nur aus dem ursprünglichen HTML."},
       "suggestions": [
         {"en": "Raise the time limit per page.", "de": "Zeitlimit je Seite erhöhen.", "setting": "rendering.page_timeout_s"},
+        {"en": "If pages reach the wait limit, wait longer for them to become quiet.", "de": "Erreichen Seiten die Wartegrenze, länger auf Ruhe warten.", "setting": "rendering.idle_max_s"},
         {"en": "Render fewer pages at the same time.", "de": "Weniger Seiten gleichzeitig rendern.", "setting": "rendering.tabs"}
       ]
     },
@@ -110,11 +111,12 @@
       ]
     },
     "scope_excluded": {
-      "en": {"title": "Many targets excluded", "explanation": "Include or exclude rules or the crawl scope skipped a large part of the found URLs."},
-      "de": {"title": "Viele ausgeschlossene Ziele", "explanation": "Include- oder Exclude-Regeln oder der Crawl-Bereich haben einen großen Teil der gefundenen URLs übersprungen."},
+      "en": {"title": "Many targets excluded", "explanation": "Include or exclude rules, link position rules or the crawl scope skipped a large part of the found URLs."},
+      "de": {"title": "Viele ausgeschlossene Ziele", "explanation": "Include- oder Exclude-Regeln, Positionsregeln für Links oder der Crawl-Bereich haben einen großen Teil der gefundenen URLs übersprungen."},
       "suggestions": [
         {"en": "Check whether the exclude rules match more than intended.", "de": "Prüfen, ob die Exclude-Regeln mehr treffen als gewollt.", "setting": "scope.exclude"},
-        {"en": "Check whether the include rules are too narrow.", "de": "Prüfen, ob die Include-Regeln zu eng sind.", "setting": "scope.include"}
+        {"en": "Check whether the include rules are too narrow.", "de": "Prüfen, ob die Include-Regeln zu eng sind.", "setting": "scope.include"},
+        {"en": "Check whether the position rules leave out links that should be followed.", "de": "Prüfen, ob die Positionsregeln Links auslassen, denen der Crawl folgen soll.", "setting": "link_positions.exclude"}
       ]
     }
   }

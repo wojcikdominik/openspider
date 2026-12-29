@@ -46,7 +46,7 @@ const QUEUED: &str = "u.is_internal = 1 AND u.state <> 'done' AND u.robots_block
 /// Fragment-URLs sind dieselbe Adresse wie ihre Basis (wie in `os_store::restrictions`).
 const NOT_FRAGMENT: &str = "NOT EXISTS (SELECT 1 FROM url_ext_data d WHERE d.url_id = u.id \
      AND d.key_id = (SELECT id FROM ext_keys WHERE key = 'crawl.fragment_base'))";
-/// Filter aus CRAWL-150; zählt mit, sobald es ihn gibt.
+/// Filter aus CRAWL-150. Er enthält nur Seiten mit Status `ok`, also nie eine mit gescheitertem Rendering.
 const WAIT_LIMIT_FILTER: &str = "Render Wait Limit Reached";
 
 macro_rules! codes {
@@ -283,12 +283,8 @@ fn conditions(tabs: &[TabDef]) -> Conditions {
         "u.is_internal = 1 AND u.state = 'discovered' AND (u.not_crawled_reason = 'depth_limit' \
          OR (u.not_crawled_reason = 'list_mode_depth' AND u.crawl_depth >= 2)) AND {NOT_FRAGMENT}"
     );
-    let wait_limit = filter_condition(tabs, "JavaScript", WAIT_LIMIT_FILTER);
-    let failed = format!("u.in_tables = 1 AND {RENDER_FAILED}");
-    let failed = match &wait_limit {
-        Some(wait) => format!("(({failed}) OR ({wait}))"),
-        None => failed,
-    };
+    let wait_limit = of("JavaScript", WAIT_LIMIT_FILTER);
+    let failed = format!("((u.in_tables = 1 AND {RENDER_FAILED}) OR ({wait_limit}))");
     Conditions(vec![
         ("answered", ANSWERED.into()),
         (
@@ -357,7 +353,7 @@ fn conditions(tabs: &[TabDef]) -> Conditions {
         ("render_timeout", render("timeout")),
         ("render_crashed", render("crashed")),
         ("render_failed", render("failed")),
-        ("wait_limit", wait_limit.unwrap_or("0".into())),
+        ("wait_limit", wait_limit),
         (
             "blocked_resources",
             of("JavaScript", "Pages With Blocked Resources"),
@@ -366,11 +362,12 @@ fn conditions(tabs: &[TabDef]) -> Conditions {
         ("depth_limit", depth),
         (
             "scope",
-            skipped("'excluded','not_included','outside_scope'"),
+            skipped("'excluded','not_included','outside_scope','position_rule'"),
         ),
         ("excluded", skipped("'excluded'")),
         ("not_included", skipped("'not_included'")),
         ("outside_scope", skipped("'outside_scope'")),
+        ("position_rule", skipped("'position_rule'")),
     ])
 }
 
@@ -894,7 +891,12 @@ fn findings(
             "render_failed",
             "wait_limit",
         ]);
-        f.queries.push(view("Internal", "HTML"));
+        // Für gescheitertes Rendering gibt es keinen Filter; liegen alle Seiten nur an der Wartegrenze, passt deren Filter.
+        f.queries.push(if run.sum("wait_limit").all == failed.all {
+            view("JavaScript", WAIT_LIMIT_FILTER)
+        } else {
+            view("Internal", "HTML")
+        });
         out.push(f);
     }
 
@@ -935,7 +937,13 @@ fn findings(
     let share = percent(scope.all, run.sum("found").all);
     if scope.all > 0 && share >= 20.0 {
         let mut f = run.finding(Code::ScopeExcluded, "scope", share, None);
-        f.details = run.all(&["found", "excluded", "not_included", "outside_scope"]);
+        f.details = run.all(&[
+            "found",
+            "excluded",
+            "not_included",
+            "outside_scope",
+            "position_rule",
+        ]);
         f.report = Some("Crawl Overview");
         out.push(f);
     }
@@ -1010,6 +1018,7 @@ mod tests {
             (TAB, "Internal Redirect Loop"),
             ("Internal", "HTML"),
             ("JavaScript", "Pages With Blocked Resources"),
+            ("JavaScript", WAIT_LIMIT_FILTER),
         ] {
             assert!(
                 filter_condition(&tabs, tab, filter).is_some(),
