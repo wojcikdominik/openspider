@@ -1357,7 +1357,10 @@ async fn every_missing_answer_counts_but_not_the_redirect_limit() {
     let links: Vec<&str> = reasons.iter().map(|(p, _)| *p).collect();
     let mut pages = vec![("/", page("Start", &links))];
     pages.extend(links.iter().map(|p| (*p, Page::Drop)));
-    let rig = crawled(pages).await;
+    // Fünf Fehlschläge ohne Antwort dazwischen lösen sonst die Host-Pause aus (CRAWL-149).
+    let mut c = config();
+    c.speed.unresponsive.enabled = false;
+    let rig = crawled_with(pages, c).await;
     for (path, reason) in reasons {
         set_reason(&rig, path, reason);
     }

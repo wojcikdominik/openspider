@@ -2,7 +2,7 @@
 //! Ansage ausfallen, Request-Log in simulierter Zeit und Lesehilfen für die Crawl-Datei.
 //!
 //! Die Zeit läuft nur über `#[tokio::test(start_paused = true)]`. Auf den Writer (eigener Betriebssystem-Thread) wartet
-//! [`wait_file`], ohne die simulierte Zeit weiterlaufen zu lassen.
+//! [`wait_file`], ohne die simulierte Zeit weiterlaufen zu lassen; im Übrigen hält [`pace_clock`] die Uhr am Schreiben fest.
 #![allow(dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -12,7 +12,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use os_engine::testing::{test_deps, SimFetcher, SimPage, SimSite};
+use os_engine::testing::{pace_clock, test_deps, SimFetcher, SimPage, SimSite};
 use os_engine::{
     resume_crawl, start_crawl, CrawlHandle, CrawlRequest, CrawlSource, CrawlSummary, EngineDeps,
 };
@@ -478,6 +478,7 @@ pub async fn start_from(
     )
     .await
     .expect("Crawl startet");
+    pace_clock(&handle);
     Run {
         net: Arc::clone(net),
         handle,
@@ -488,14 +489,16 @@ pub async fn start_from(
 
 /// Setzt den Crawl am nächsten Tag fort.
 pub async fn resume(net: &Arc<Net>, path: &Path, cfg: Option<CrawlConfig>) -> CrawlHandle {
-    resume_crawl(
+    let handle = resume_crawl(
         Arc::clone(net),
         path.to_path_buf(),
         cfg,
         deps("cli", day(2)),
     )
     .await
-    .expect("Crawl lässt sich fortsetzen")
+    .expect("Crawl lässt sich fortsetzen");
+    pace_clock(&handle);
+    handle
 }
 
 impl Run {

@@ -371,12 +371,13 @@ impl Random {
     }
 
     fn word(&mut self, style: [bool; 3]) {
-        const WORDS: [&str; 16] = [
+        const WORDS: [&str; 23] = [
             "a", "wort", "10", "Preis:", "(neu)", ".", "!", "„x“", "€", "ä", "*", "~", "_b_", "\\",
-            " ", "x y",
+            " ", "x y", "&", "lt;", "#", "35;", "<", "b>", "\u{a0}",
         ];
-        let word = WORDS[self.next(16)];
-        self.html.push_str(word);
+        let word = WORDS[self.next(23)];
+        self.html
+            .push_str(&word.replace('&', "&amp;").replace('<', "&lt;"));
         self.push(word, style);
     }
 

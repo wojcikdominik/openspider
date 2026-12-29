@@ -19,6 +19,7 @@ fn validate<'a>(_: &'a App, _: CallCtx, args: serde_json::Value) -> BoxFuture<'a
         })?;
         to_json(&NormalizedUrl {
             normalized: start.url.encoded,
+            credentials_removed: start.credentials_removed,
         })
     })
 }

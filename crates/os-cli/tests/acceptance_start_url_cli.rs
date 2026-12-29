@@ -21,10 +21,12 @@ use os_sched::tasks::{CrawlSpec, Execution, Notify, Output, Schedule, Source, Ta
 use os_testsite::TestSite;
 use serde_json::{json, Value};
 
-/// Zeilen auf stderr, die das Entfernen der Zugangsdaten melden.
+/// Zeilen auf stderr, die das Entfernen der Zugangsdaten melden. Das Protokoll wiederholt dort jede Meldung mit einem
+/// Zeitstempel davor; diese Zeilen zählen nicht.
 fn hints(run: &Run) -> Vec<&str> {
     run.stderr
         .lines()
+        .filter(|l| !l.starts_with(|c: char| c.is_ascii_digit()))
         .filter(|l| {
             let l = l.to_lowercase();
             l.contains("zugangsdaten") && l.contains("entfernt")

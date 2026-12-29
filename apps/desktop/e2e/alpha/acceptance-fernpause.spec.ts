@@ -102,7 +102,7 @@ test("the management offers deleting a project and asks first", async ({ alpha }
   await alpha.open();
   await alpha.invoke("projects.create", { name: "Kunde Ä" });
   await manage(page);
-  await page.getByRole("treegrid", { name: "Projects" }).getByText("Kunde Ä", { exact: true }).click();
+  await page.getByRole("treegrid", { name: "Projects" }).getByRole("gridcell", { name: /^Kunde Ä/ }).click();
   const remove = page.getByRole("button", { name: "Delete project", exact: true });
   await remove.click();
   const confirm = page.getByRole("dialog", { name: "Delete project", exact: true });

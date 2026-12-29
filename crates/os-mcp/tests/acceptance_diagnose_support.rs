@@ -401,6 +401,7 @@ impl Env {
             let mut affected = BTreeSet::new();
             if query["tab"].is_string() {
                 let (total, rows) = self.view(id, query, search);
+                let mut sum = total;
                 assert_eq!(
                     query["total"],
                     json!(total),
@@ -409,11 +410,21 @@ impl Env {
                 for more in query["more"].as_array().into_iter().flatten() {
                     let (n, extra) = self.view(id, more, search);
                     assert_eq!(more["total"], json!(n), "{code}: {more}");
+                    assert!(
+                        n <= total,
+                        "{code}: query nennt den größten Filter: {query}"
+                    );
+                    sum += n;
                     affected.extend(extra);
                 }
                 if exact {
-                    assert_eq!(urls, total, "{code}: exact, aber ungleiche Zahlen: {f}");
+                    // Klarstellung 29.12.2026: Bei mehreren Filtern ergibt die Summe aller `total` die gemeldete Zahl; die
+                    // Filter überschneiden sich dann nicht, keine URL zählt doppelt.
+                    assert_eq!(urls, sum, "{code}: exact, aber ungleiche Zahlen: {f}");
                     affected.extend(rows);
+                    if urls <= 500 {
+                        assert_eq!(affected.len() as u64, urls, "{code}: doppelt gezählt: {f}");
+                    }
                 }
             }
             if !exact {

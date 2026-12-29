@@ -85,6 +85,67 @@ fn data_links_become_text_and_code_keeps_its_blank_lines() {
 
 // spec: OUT-289
 #[test]
+fn text_is_escaped_across_element_borders() {
+    for (html, expected) in [
+        ("&amp;<span>lt;</span>", "\\&lt;"),
+        ("&amp;<span>#</span>3<i>5</i>; a", "\\&#3*5*; a"),
+        ("<b>&amp;</b>amp<i>;</i>", "\\&amp;"),
+        ("&amp;a &amp;<b>b</b> c;", "&a &**b** c;"),
+        ("&lt;<span>b&gt;</span>", "\\<b>"),
+        ("!<span>[x](y)</span>", "!\\[x\\](y)"),
+        ("<span>*</span>a<span>*</span>", "\\*a\\*"),
+        ("<span>#</span><span> x</span>", "\\# x"),
+        ("<span>12</span><span>.</span> x", "12\\. x"),
+        ("a<br><span>-</span><span> x</span>", "a\\\n\\- x"),
+    ] {
+        assert_eq!(
+            md(&format!("<p>{html}</p>")),
+            format!("{expected}\n"),
+            "{html}"
+        );
+    }
+}
+
+// spec: OUT-289
+#[test]
+fn protected_spaces_are_no_html_space_and_stay() {
+    for (html, expected) in [
+        (
+            "<p>x</p>&nbsp;&nbsp;&nbsp;&nbsp;y",
+            "x\n\n\u{a0}\u{a0}\u{a0}\u{a0}y\n",
+        ),
+        ("<p> &nbsp; x &nbsp; </p>", "\u{a0} x \u{a0}\n"),
+        ("<p>a&nbsp; <br> &nbsp;b<br> </p>", "a\u{a0}\\\n\u{a0}b\n"),
+        ("<h2>&nbsp;x</h2>", "## \u{a0}x\n"),
+        ("<p><b>&nbsp;x&nbsp;</b>y</p>", "\u{a0}**x**\u{a0}y\n"),
+        // Ohne sichtbares Zeichen entsteht weiterhin kein Absatz.
+        ("<p>&nbsp;<br>&nbsp;</p>", "\n"),
+    ] {
+        assert_eq!(md(html), expected, "{html}");
+    }
+}
+
+// spec: OUT-289
+#[test]
+fn output_never_starts_with_a_byte_order_mark() {
+    assert_eq!(md("&#xFEFF;Hallo"), "Hallo\n");
+    assert_eq!(md("<p>&#xFEFF;<b>&#xFEFF;# x</b></p>"), "**# x**\n");
+    assert_eq!(md("<p>&#xFEFF;# x</p>"), "\\# x\n");
+    assert_eq!(md("<p>&#xFEFF;</p>a&#xFEFF;b"), "a\u{feff}b\n");
+}
+
+// spec: OUT-289
+#[test]
+fn an_image_in_a_code_block_leaves_its_alt_text() {
+    assert_eq!(
+        md("<pre>siehe <a href=/x>hier</a> <img src=/b.png alt=Bild></pre>"),
+        "```\nsiehe hier Bild\n```\n"
+    );
+    assert_eq!(md("<pre>a<img src=/b.png>b</pre>"), "```\nab\n```\n");
+}
+
+// spec: OUT-289
+#[test]
 fn page_text_never_becomes_markup_or_html() {
     assert_eq!(
         md("<p>&lt;script&gt;alert(1)&lt;/script&gt; ![x](y) &amp;lt;b&amp;gt;</p>"),
@@ -168,7 +229,7 @@ fn output_cut_at_the_limit_ends_with_its_own_paragraph() {
         "a".repeat(200_000)
     );
     let end = format!("\n\n{TRUNCATED}\n");
-    assert_eq!(TRUNCATED, "\\[Ausgabe gekürzt\\]");
+    assert_eq!(TRUNCATED, "[Ausgabe gekürzt]");
     for (open, item, close) in [
         ("", "<p><a href=x>y</a></p>", ""),
         ("<p>", "<a href=x>y</a> ", "</p>"),

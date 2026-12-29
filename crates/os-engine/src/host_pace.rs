@@ -9,6 +9,8 @@ use std::{
 use tokio::sync::Notify;
 use url::Url;
 
+use crate::frontier::QueueItem;
+
 struct State {
     auto_mode: bool,
     responses: u64,
@@ -27,6 +29,8 @@ struct State {
     timer_anchor: Option<(Duration, tokio::time::Instant)>,
     /// Neustart nach einer Host-Pause (CRAWL-149): ein Abruf zur Zeit, bis der Mindestabstand wieder entfällt.
     restarting: bool,
+    /// Zeitpunkt und Eintrag der zuletzt beantworteten URL des Crawls (CRAWL-149); die robots.txt zählt nicht.
+    answered: Option<(Duration, Box<QueueItem>)>,
 }
 impl Default for State {
     fn default() -> Self {
@@ -47,6 +51,7 @@ impl Default for State {
             delay_cap_reported: false,
             timer_anchor: None,
             restarting: false,
+            answered: None,
         }
     }
 }
@@ -203,6 +208,37 @@ impl HostPacer {
             s.fast = 0;
         }
     }
+    /// CRAWL-149: Hat `host` in diesem Lauf nie geantwortet, ein anderer Host aber nach `since`? Geht alle Hosts durch und
+    /// wird nur gefragt, wenn ein nicht antwortender Host erkannt ist; die Merker liegen im ohnehin geführten Zustand.
+    pub(crate) fn only_this_host_is_silent(&self, host: &str, since: Duration) -> bool {
+        let hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        let mut others_answer = false;
+        for (key, pace) in hosts.iter() {
+            let s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
+            if pace.name == host || key == host {
+                if s.answered.is_some() {
+                    return false;
+                }
+            } else {
+                others_answer |= s.answered.as_ref().is_some_and(|(at, _)| *at > since);
+            }
+        }
+        others_answer
+    }
+    /// CRAWL-149: Eintrag der URL, die `host` in diesem Lauf zuletzt beantwortet hat.
+    pub(crate) fn last_answered(&self, host: &str) -> Option<QueueItem> {
+        let hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        let of_host = hosts
+            .iter()
+            .filter(|(key, pace)| pace.name == host || *key == host);
+        of_host
+            .filter_map(|(_, pace)| {
+                let s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
+                s.answered.clone()
+            })
+            .max_by_key(|(at, _)| *at)
+            .map(|(_, item)| *item)
+    }
     pub fn new(cap: Option<u32>) -> Self {
         Self {
             notices: Arc::default(),
@@ -341,9 +377,30 @@ impl HostPacer {
         }
     }
     pub fn on_result(&self, url: &Url, result: &FetchResult, cfg: &CrawlConfig, clock: &dyn Clock) {
+        self.on_item_result(url, None, result, cfg, clock);
+    }
+    /// Wie [`on_result`](Self::on_result) für einen Eintrag der Warteschlange.
+    pub(crate) fn on_item_result(
+        &self,
+        url: &Url,
+        item: Option<&QueueItem>,
+        result: &FetchResult,
+        cfg: &CrawlConfig,
+        clock: &dyn Clock,
+    ) {
         let host = self.host(url);
         let mut s = host.state.lock().unwrap_or_else(|p| p.into_inner());
         let now = s.now(clock);
+        if crate::host_pause::unanswered(result).is_none() {
+            match (&mut s.answered, item) {
+                (Some((at, last)), Some(item)) => {
+                    *at = now;
+                    **last = item.clone();
+                }
+                (none, Some(item)) => *none = Some((now, Box::new(item.clone()))),
+                (_, None) => {}
+            }
+        }
         let (status, elapsed, timeout, retry) = match &result.outcome {
             FetchOutcome::Response(r) => (
                 r.status,

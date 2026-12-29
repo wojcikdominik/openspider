@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use os_engine::control::{waits, Listener};
 use os_engine::host_pause::HostAction;
-use os_engine::testing::{SimFetcher, SimPage, SimSite, TokioClock};
+use os_engine::testing::{pace_clock, SimFetcher, SimPage, SimSite, TokioClock};
 use os_engine::{start_crawl, CrawlHandle, CrawlRequest, CrawlSource, CrawlSummary};
 use os_fetch::{Fetch, FetchOutcome, FetchPurpose, FetchRequest, FetchResult};
 use os_model::{CrawlConfig, CrawlState, EndReason, NoResponseReason, Progress, Timestamp};
@@ -89,7 +89,8 @@ impl Net {
     fn begin(&self, req: &FetchRequest) -> Option<Mode> {
         let host = req.url.host_str().unwrap().to_string();
         let mut state = self.state.lock().unwrap();
-        let mut mode = None;
+        // Einzelne tote Adressen eines sonst gesunden Hosts.
+        let mut mode = req.url.path().starts_with("/tot-").then_some(Mode::Refuse);
         if let Some(o) = self.outage.as_ref().filter(|o| o.hosts.contains(&&*host)) {
             if state.answers >= o.after {
                 let began = *state.began.get_or_insert_with(Instant::now);
@@ -193,13 +194,6 @@ async fn launch(cfg: CrawlConfig, outage: Option<Outage>) -> Run {
 }
 
 async fn launch_at(cfg: CrawlConfig, outage: Option<Outage>, start: &str) -> Run {
-    // Der Writer ist ein echter Thread: Ohne kurze echte Pausen liefe die simulierte Uhr ihm beliebig weit voraus.
-    tokio::spawn(async {
-        loop {
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            std::thread::sleep(Duration::from_micros(200));
-        }
-    });
     let dir = tempfile::tempdir().unwrap();
     let file = crawl_file_in(&dir, "a.ospider");
     let mut deps = deps();
@@ -220,6 +214,7 @@ async fn launch_at(cfg: CrawlConfig, outage: Option<Outage>, start: &str) -> Run
         name: "host-pause".into(),
     };
     let handle = start_crawl(Arc::clone(&net), request, deps).await.unwrap();
+    pace_clock(&handle);
     Run {
         net,
         handle,
@@ -337,10 +332,11 @@ async fn a_silent_host_is_paused_without_error_rows_while_the_other_host_goes_on
         assert!(host.next_check_s.is_some_and(|s| s <= 30), "{host:?}");
         assert!(!p.waiting_for_hosts, "site.test läuft noch");
 
-        // Eine hängende Verbindung wird wiederholt (CRAWL-097); als Fehlschlag zählt die URL.
+        // Eine hängende Verbindung wird wiederholt (CRAWL-097); als Fehlschlag zählt die URL. Höchstens `min_failures` +
+        // Threads, dazu in 60 s sechs einzelne Nachfragen unter Verdacht (Einzelheit 10).
         let failed = run.net.requests(DOWN).into_iter().filter(|r| !r.2);
         let failed = failed.map(|(url, ..)| url).collect::<BTreeSet<_>>().len();
-        assert!((5..=9).contains(&failed), "{failed} Fehlschläge");
+        assert!((5..=15).contains(&failed), "{failed} Fehlschläge");
 
         // Erst Prüfabrufe, sonst nichts; der andere Host wird weiter abgerufen.
         run.until("nur noch wartende Hosts", |p| p.waiting_for_hosts)
@@ -722,4 +718,158 @@ async fn a_slowly_failing_host_is_paused_although_its_first_failures_are_stored(
     let stored = unanswered(&file);
     assert!((1..5).contains(&stored), "{stored} gespeichert");
     assert_eq!(codes(&file), ["host_paused"]);
+}
+
+/// Erster und letzter Abruf eines Hosts.
+fn span(net: &Net, host: &str) -> (Duration, Duration) {
+    let times = net.since(host, Duration::ZERO);
+    (times[0], times[times.len() - 1])
+}
+
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn a_dead_external_host_is_given_up_at_detection() {
+    // Hängende Verbindungen zählen erst nach ihren Wiederholungen: Dort ist die Mindestzahl später erreicht als das Fenster.
+    for (mode, last_at, at_most) in [(Mode::Refuse, 61, 75), (Mode::Hang, 180, 240)] {
+        let outage = Outage {
+            hosts: &["tot-1.test"],
+            after: 0,
+            lasts: None,
+            mode,
+        };
+        let run = launch_at(config_ignoring_robots(), Some(outage), "/fremd.html").await;
+        run.until("alle URLs fertig", |p| p.crawled > 10 && p.queued == 0)
+            .await;
+        // Vor dem Abschluss gemessen: Auf den echten Writer-Thread wartet die simulierte Uhr nicht.
+        let done = run.net.now();
+        let (net, summary, file, _dir) = run.finish().await;
+        let (first, last) = span(&net, "tot-1.test");
+        // Zehn Seiten zu 5 s: `site.test` ist fertig, bevor der tote Host erkannt ist; der Crawl endet mit der Erkennung.
+        assert!(
+            last - first < Duration::from_secs(last_at),
+            "{first:?} {last:?}"
+        );
+        assert!(done - first < Duration::from_secs(at_most), "{done:?}");
+        assert_eq!(summary.state, CrawlState::Completed);
+        assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+        assert_eq!(codes(&file), ["host_abandoned"]);
+        let message = &events(&file)[0].1;
+        let begin = "Host tot-1.test: antwortet seit ";
+        assert!(message.starts_with(begin), "{message}");
+        assert!(!message.contains("Pause"), "{message}");
+        assert_eq!(singles(&file), [0; 8]);
+        // Nur interne Hosts zählen als aufgegeben (CRAWL-154).
+        assert_eq!(meta(&file, "hosts_given_up"), "0");
+        assert_eq!(count(&file, "SELECT COUNT(*) FROM queue"), 0);
+    }
+}
+
+// Der fremde Host war nie erreichbar, aber seit seinem ersten Fehlschlag antwortet auch sonst niemand.
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn an_outage_of_every_host_pauses_a_never_reached_external_host() {
+    let outage = Outage {
+        hosts: &[HOST, "tot-1.test"],
+        after: 1,
+        lasts: Some(Duration::from_secs(200)),
+        mode: Mode::Refuse,
+    };
+    let mut cfg = config_ignoring_robots();
+    cfg.speed.unresponsive.min_failures = 1;
+    let run = launch_at(cfg, Some(outage), "/fremd.html").await;
+    let p = run.until("Crawl-Pause", |p| p.waiting_for_hosts).await;
+    let hosts: Vec<_> = p.paused_hosts.iter().map(|h| h.host.as_str()).collect();
+    assert_eq!(hosts, [HOST, "tot-1.test"]);
+    let (_, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.state, CrawlState::Completed);
+    let codes = codes(&file);
+    assert!(!codes.contains(&"host_abandoned".to_string()), "{codes:?}");
+    assert_eq!(singles(&file), [404; 8], "neu versucht und beantwortet");
+}
+
+// Ein externer Host mit früherer Antwort und ein interner ohne jede Antwort pausieren.
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn an_answered_external_and_a_never_reached_internal_host_are_paused() {
+    let external = |after| Outage {
+        hosts: &["tot-1.test"],
+        after,
+        ..Outage::of_down(None)
+    };
+    let internal = Outage {
+        after: 0,
+        ..Outage::of_down(None)
+    };
+    let mut few = config_ignoring_robots();
+    few.speed.unresponsive.min_failures = 1;
+    for (cfg, outage, start) in [
+        (config_ignoring_robots(), external(1), "/fremd.html"),
+        (few, internal, "/"),
+    ] {
+        let host = outage.hosts[0];
+        let run = launch_at(cfg, Some(outage), start).await;
+        let p = run.paused().await;
+        assert_eq!(p.paused_hosts[0].host, host);
+        run.handle.stop();
+        let (_, _, file, _dir) = run.finish().await;
+        assert_eq!(codes(&file), ["host_paused"], "{host}");
+    }
+}
+
+/// Adressen `/tot-*` ohne Antwort in der Datei.
+fn dead_rows(file: &Path) -> i64 {
+    count(
+        file,
+        "SELECT COUNT(*) FROM urls WHERE state = 'done' AND status_code = 0 AND url LIKE 'http://site.test/tot-%'",
+    )
+}
+
+fn without_retries() -> CrawlConfig {
+    let mut cfg = config();
+    cfg.http.retries_network = 0;
+    cfg
+}
+
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn five_dead_urls_at_the_end_of_a_healthy_host_cost_one_probe() {
+    let run = launch_at(without_retries(), None, "/tote-am-ende.html").await;
+    let (net, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+    assert_eq!(codes(&file), ["host_paused", "host_resumed"]);
+    assert_eq!(dead_rows(&file), 5);
+    let requests = net.requests(HOST);
+    let of = |path: &str| requests.iter().filter(|r| r.0.ends_with(path)).count();
+    assert_eq!(of("/tote-am-ende.html"), 2, "einmal zum Prüfen");
+    for n in 1..=5 {
+        assert_eq!(of(&format!("/tot-{n:02}")), 2, "genau ein weiterer Versuch");
+    }
+    assert_eq!(requests.len(), 12);
+    // 5 s Startseite, 60 s Erkennung, 30 s bis zum Prüfabruf (5 s), dann je 1 s Abstand.
+    let last = requests[11].1;
+    assert!(last < Duration::from_secs(115), "{last:?}");
+    // Der Prüfabruf hinterlässt keine zweite Zeile und zählt nicht.
+    assert_eq!(result(&file).len(), 6);
+    assert_eq!(count(&file, "SELECT COUNT(*) FROM queue"), 0);
+}
+
+// spec: CRAWL-149
+#[tokio::test(start_paused = true)]
+async fn a_probe_finds_the_living_urls_behind_dead_ones() {
+    let run = launch_at(without_retries(), None, "/tote-vorn.html").await;
+    let p = run.paused().await;
+    assert_eq!(p.paused_hosts[0].host, HOST);
+    let at = run.net.now();
+    let (net, summary, file, _dir) = run.finish().await;
+    assert_eq!(summary.end_reason, Some(EndReason::QueueEmpty));
+    assert!(!codes(&file).contains(&"host_abandoned".to_string()));
+    assert_eq!(dead_rows(&file), 14);
+    let living = "SELECT COUNT(*) FROM urls WHERE status_code = 200 AND url LIKE '%/seite-%'";
+    // Nur `seite-26` ist verlinkt; über die Startseite findet sie alle anderen.
+    assert_eq!(count(&file, living), 30);
+    let requests = net.requests(HOST);
+    let of = |path: &str| requests.iter().filter(|r| r.0.contains(path)).count();
+    assert_eq!(of("/seite-26"), 1, "die lebende URL hinter den toten");
+    let found = requests.iter().find(|r| r.0.contains("/seite-")).unwrap().1;
+    assert!(found - at < Duration::from_secs(100), "{found:?}");
 }

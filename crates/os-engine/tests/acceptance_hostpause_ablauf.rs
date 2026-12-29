@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use acceptance_hostpause_support::*;
-use os_engine::control::waits;
+use os_engine::control::{waits, Listener};
 use os_engine::host_pause::{HostAction, PAUSE_REASON};
 use os_engine::lifecycle::check_config_change;
 use os_model::{CrawlConfig, CrawlState, EndReason};
@@ -114,8 +114,16 @@ async fn an_outside_pause_turns_the_wait_into_an_ordinary_pause() {
     let net = Net::new(site.build());
     everything_fails(&net);
     let run = start(&net, config(), "cli").await;
-    run.until_waiting().await;
     let id = run.handle.crawl_id();
+    // Der Besitzer nimmt Anforderungen an (OUT-286). Sein Thread rechnet in echter Zeit, die simulierte Uhr steht so lange.
+    let clock = std::sync::Arc::new(os_model::SystemClock);
+    let _listener = Listener::start(&run.path, id, clock, |_| {}).unwrap();
+    let reported = (0..200).any(|_| {
+        std::thread::sleep(Duration::from_millis(50));
+        meta(&open(&run.path), "control") == "1"
+    });
+    assert!(reported, "Testaufbau: Steuerkanal nicht gemeldet");
+    run.until_waiting().await;
     run.handle.pause_and_wait();
     let done = run.finish().await;
     assert_eq!(done.summary.state, CrawlState::Paused);

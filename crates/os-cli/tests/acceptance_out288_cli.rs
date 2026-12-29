@@ -417,10 +417,13 @@ async fn both_formats_give_the_same_crawl_and_exports() {
     let stored = |env: &Env| {
         let files = env.crawl_files();
         assert_eq!(files.len(), 1);
-        os_store::CrawlFile::open(&files[0], os_store::OpenMode::ReadOnly)
+        let mut cfg = os_store::CrawlFile::open(&files[0], os_store::OpenMode::ReadOnly)
             .unwrap()
             .config()
-            .unwrap()
+            .unwrap();
+        // Der Ausgabeordner gehört zum Lauf, nicht zum Profil; hier hat jeder Lauf seinen eigenen.
+        assert_eq!(cfg.custom_js.output_dir.take(), Some(env.out()));
+        cfg
     };
     assert_eq!(stored(&json_env), stored(&toml_env));
 }

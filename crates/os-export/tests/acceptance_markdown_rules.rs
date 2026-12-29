@@ -170,6 +170,8 @@ fn code_keeps_its_text_and_picks_a_long_enough_fence() {
         ),
         ("<pre class='x lang-py'>a</pre>", "<pre py>a\n</pre>"),
         ("<pre>a</pre>", "<pre>a\n</pre>"),
+        // Leerzeilen im Codeblock bleiben wie im Original.
+        ("<pre>a\n\n\n\nb</pre>", "<pre>a\n\n\n\nb\n</pre>"),
         (
             "<pre>```\nx\n````\n</pre><p>c</p>",
             "<pre>```\nx\n````\n</pre><p>c</p>",
@@ -312,6 +314,8 @@ fn links_are_absolute_and_degenerate_ones_follow_the_rules() {
         ("<a name=x>T</a>", "<p>T</p>"),
         ("<a href=javascript:alert(1)>T</a>", "<p>T</p>"),
         ("<a href='JaVaScRiPt:alert(1)'>T</a>", "<p>T</p>"),
+        ("<a href='data:text/html,x'>T</a>", "<p>T</p>"),
+        ("<a href=' DATA:text/html,x'>T</a>", "<p>T</p>"),
         ("<a href='&#1; javascript:alert(1)'>T</a>", "<p>T</p>"),
         ("<a href='java&#10;scr&#9;ipt:alert(1)'>T</a>", "<p>T</p>"),
         (

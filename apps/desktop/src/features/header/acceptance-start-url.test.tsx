@@ -1,7 +1,7 @@
 // acceptance: independent
 // Unabhängige Abnahme CRAWL-001, Klarstellung vom 29.12.2026: Zugangsdaten in der Start-URL gelangen weder in den Crawl-Start
 // noch in das Feld, die Autovervollständigung oder den gespeicherten UI-Zustand. Der nachgebildete Kern antwortet wie
-// `crawl.validateStartUrl` laut Spec: mit der Adresse ohne Zugangsdaten.
+// `crawl.validateStartUrl` laut Spec: mit der Adresse ohne Zugangsdaten und der Angabe, ob welche entfernt wurden.
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Header } from "./Header";
@@ -19,9 +19,10 @@ beforeEach(async () => {
   core = setupHeader();
   core.handlers.set("crawl.validateStartUrl", (args) => {
     const url = new URL((args as { input: string }).input);
+    const credentialsRemoved = url.username !== "" || url.password !== "";
     url.username = "";
     url.password = "";
-    return { normalized: url.href };
+    return { normalized: url.href, credentialsRemoved };
   });
   await setLanguage("en");
 });

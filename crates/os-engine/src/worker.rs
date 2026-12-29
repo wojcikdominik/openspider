@@ -222,13 +222,39 @@ impl From<WriterGone> for Failure {
     }
 }
 
+/// Der eigentliche Abruf eines Eintrags.
+pub(crate) async fn send<F: Fetch>(sh: &Shared<F>, item: &QueueItem, url: &Url) -> FetchResult {
+    // CRAWL-115: Auch als Seite behandelte Ziele („Canonicals immer folgen“) können auf fremden Hosts liegen. Externe
+    // Prüfungen senden schon wegen ihres Zwecks keine eigenen Header.
+    let foreign = item.purpose != Purpose::External && crate::robots_glue::foreign(sh, url);
+    let cookies = sh.lock_core().session_jar(item.session);
+    sh.fetcher
+        .fetch_scoped(
+            FetchRequest {
+                url: url.clone(),
+                purpose: item.purpose.fetch_purpose(),
+                cookies,
+                max_body_bytes: body_limit(&sh.cfg, item.purpose),
+                attempt: item.attempt,
+                body_limit: os_fetch::BodyLimit {
+                    max_decoded_bytes: body_limit(&sh.cfg, item.purpose),
+                    abort_media_after: Some(64 * 1024),
+                },
+            },
+            foreign,
+        )
+        .await
+}
+
 /// `true`, wenn neue Daten der URL gespeichert sind; `false`, wenn sie unverändert blieb (Pause, Stopp, Wiederholung folgt).
 async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<bool, Failure> {
     let url = Url::parse(&item.url)
         .map_err(|e| Failure::Engine(EngineError::Invalid(format!("{}: {e}", item.url))))?;
     let cfg = &*sh.cfg;
-    if crate::heap(|| crate::host_pause::record_without_fetch(sh, item, &url)).await? {
-        return Ok(true);
+    if let Some(stored) =
+        crate::heap(|| crate::host_pause::without_regular_fetch(sh, item, &url)).await?
+    {
+        return Ok(stored);
     }
     let t = std::time::Instant::now();
     let _host = sh.host_pacer.acquire(&url).await;
@@ -302,28 +328,8 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<boo
     if crate::host_pause::hold_back(sh, item) {
         return Ok(false);
     }
-    // CRAWL-115: Auch als Seite behandelte Ziele („Canonicals immer folgen“) können auf fremden Hosts liegen. Externe
-    // Prüfungen senden schon wegen ihres Zwecks keine eigenen Header.
-    let foreign = item.purpose != Purpose::External && crate::robots_glue::foreign(sh, &url);
-    let cookies = sh.lock_core().session_jar(item.session);
     let t = std::time::Instant::now();
-    let result = sh
-        .fetcher
-        .fetch_scoped(
-            FetchRequest {
-                url: url.clone(),
-                purpose: item.purpose.fetch_purpose(),
-                cookies,
-                max_body_bytes: body_limit(cfg, item.purpose),
-                attempt: item.attempt,
-                body_limit: os_fetch::BodyLimit {
-                    max_decoded_bytes: body_limit(cfg, item.purpose),
-                    abort_media_after: Some(64 * 1024),
-                },
-            },
-            foreign,
-        )
-        .await;
+    let result = crate::heap(|| send(sh, item, &url)).await;
     let fetched = diag::add_max(&diag::STATS.fetch_ns, &diag::STATS.fetch_max_ns, t);
     if fetched >= diag::SLOW_FETCH_NS {
         diag::inc(&diag::STATS.fetch_slow);
@@ -341,7 +347,8 @@ async fn run_item<F: Fetch>(sh: &Arc<Shared<F>>, item: &QueueItem) -> Result<boo
         &diag::STATS.mem_fetch_bytes_max,
         fetched_bytes,
     );
-    sh.host_pacer.on_result(&url, &result, cfg, &*sh.clock);
+    sh.host_pacer
+        .on_item_result(&url, Some(item), &result, cfg, &*sh.clock);
     if crate::host_pause::withhold(sh, item, &result) {
         return Ok(false);
     }

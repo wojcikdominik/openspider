@@ -63,7 +63,7 @@
       ]
     },
     "throttled": {
-      "en": {"title": "Throttled by the server", "explanation": "The server asked for fewer requests (429 or 503) or stopped answering for a while. The crawl file does not store the total throttled time."},
+      "en": {"title": "Throttled by the server", "explanation": "The server asked for fewer requests (429 or 503) or stopped answering for a while. The crawl file does not store the total duration of the throttling."},
       "de": {"title": "Drosselung durch den Server", "explanation": "Der Server hat weniger Anfragen verlangt (429 oder 503) oder zeitweise nicht geantwortet. Die gedrosselte Gesamtdauer steht nicht in der Crawl-Datei."},
       "suggestions": [
         {"en": "Limit the requests per second.", "de": "Abrufe pro Sekunde begrenzen.", "setting": "speed.max_urls_per_sec"},

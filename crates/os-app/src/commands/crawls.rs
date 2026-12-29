@@ -188,6 +188,7 @@ async fn listing(app: &App, args: serde_json::Value) -> CmdResult {
         // `owner_pid`) bleibt wie in 1.0 steuerbar.
         let foreign_led = l.occupancy(now).foreign_active_owner(std::process::id());
         let (controllable, waiting) = (l.controllable(now), l.waits_for_resume(now));
+        let for_hosts = l.waits_for_hosts(now);
         let end_reason = l.meta.end_reason.map(|r| r.as_str().to_string());
         let duration_ms = l.duration_ms.or_else(|| {
             l.meta.started_at.map(|start| {
@@ -236,8 +237,9 @@ async fn listing(app: &App, args: serde_json::Value) -> CmdResult {
                     live,
                     controllable: own && !foreign_led,
                     reachable: (foreign_led && controllable).then_some(true),
-                    waiting: (foreign_led && waiting).then_some(true),
+                    waiting: (foreign_led && waiting && !for_hosts).then_some(true),
                 },
+                waiting_for_hosts: for_hosts.then_some(true),
             },
             project,
             locked: l.locked,

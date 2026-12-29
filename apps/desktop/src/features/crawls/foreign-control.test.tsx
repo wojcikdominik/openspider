@@ -60,6 +60,30 @@ it("pauses and resumes a crawl of another process from the management and names 
   expect(fixture.core.calls.some((c) => c.cmd === "crawl.open" || c.cmd === "crawl.resume")).toBe(false);
 });
 
+// spec: CRAWL-149
+// spec: OUT-286
+it("a foreign crawl that only waits for hosts says so and can be paused or resumed", async () => {
+  const row = led("paused", { waiting: null });
+  const waiting = { ...row, crawl: { ...row.crawl, waitingForHosts: true } };
+  const { controls } = await manage(waiting);
+  const id = fixtureRows[0]!.crawl.crawlId;
+  const table = () => plain(screen.getByRole("table", { name: "Saved crawls" }));
+  expect(table()).toContain("Paused – no response");
+  expect(table()).not.toContain("waiting to resume");
+  expect(button("Resume")).toBeEnabled();
+  fireEvent.click(button("Pause"));
+  // The requested pause is an ordinary one.
+  await waitFor(() => expect(table()).toContain("Paused – waiting to resume (cli, PID 4711)"));
+  expect(button("Pause")).toBeDisabled();
+  await waitFor(() => expect(button("Resume")).toBeEnabled());
+  fireEvent.click(button("Resume"));
+  await waitFor(() => expect(controls()).toEqual([{ id, request: "pause" }, { id, request: "resume" }]));
+  // A crawl of this app in the same state is protected as well.
+  const own = { ...waiting, crawl: { ...waiting.crawl, owner: { ...waiting.crawl.owner, controllable: true, reachable: null } } };
+  expect(permissions([own])).toMatchObject({ rename: false, delete: false, move: false });
+  expect(foreignControl(own)).toBeNull();
+});
+
 // spec: OUT-286
 it("an unreachable owner leaves the buttons disabled with a tooltip and gets no request", async () => {
   for (const [row, name] of [[led("running", { reachable: null }), "Pause"], [led("paused", { reachable: null }), "Resume"]] as const) {

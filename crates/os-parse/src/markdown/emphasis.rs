@@ -167,6 +167,18 @@ impl Emphasis {
         }
     }
 
+    /// An der Stelle `place` kommt ein Zeichen dazu: Alles dahinter rückt um eine Stelle weiter.
+    pub(super) fn shift_after(&mut self, place: usize) {
+        for (at, _) in self
+            .events
+            .iter_mut()
+            .rev()
+            .take_while(|(at, _)| *at > place)
+        {
+            *at += 1;
+        }
+    }
+
     /// Setzt die lesbaren Auszeichnungen in `text` ein. Alle Paare sind geschlossen.
     pub(super) fn apply(self, text: String) -> String {
         if self.pairs.is_empty() {
