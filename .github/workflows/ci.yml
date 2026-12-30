@@ -101,7 +101,7 @@ jobs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       others: ${{ steps.matrix.outputs.others }}
       # Nur die macOS-Plattformen, für Teil 2 der Rust-Tests im Job `ci-tests-b-macos` (21.12.2026), je Plattform in
-      # zwei Hälften (`haelfte`: A oder B; 24.12.2026, Begründung dort).
+      # zwei Hälften (`haelfte`: A oder B; 24.12.2026, Begründung dort), unter Intel B als B1 und B2 (30.12.2026).
       macos: ${{ steps.matrix.outputs.macos }}
       # Nächtlich: `true`, wenn der Push-Lauf desselben Commits spec-coverage schon bestanden hat.
       abdeckung: ${{ steps.vorlauf.outputs.abdeckung }}
@@ -145,7 +145,7 @@ jobs:
           x64='{"name":"macos-x64","os":"macos-15-intel"}'
           win='{"name":"windows-x64","os":"windows-latest"}'
           arm_b='{"name":"macos-arm64","os":"macos-15","haelfte":"A"},{"name":"macos-arm64","os":"macos-15","haelfte":"B"}'
-          x64_b='{"name":"macos-x64","os":"macos-15-intel","haelfte":"A"},{"name":"macos-x64","os":"macos-15-intel","haelfte":"B"}'
+          x64_b='{"name":"macos-x64","os":"macos-15-intel","haelfte":"A"},{"name":"macos-x64","os":"macos-15-intel","haelfte":"B1"},{"name":"macos-x64","os":"macos-15-intel","haelfte":"B2"}'
           if [ "$intel" = "true" ]; then
             matrix="[$arm,$x64,$win]"
             macos="[$arm_b,$x64_b]"
@@ -712,6 +712,9 @@ jobs:
   # npm, Vite-Build und der Bau von `openspider-desktop` und der übrigen Crates dort entfallen.
   # Hälfte A braucht kein Frontend (kein `openspider-desktop`) und hat einen eigenen Cache-Schlüssel, weil sie mit
   # weniger Abhängigkeiten baut; sonst legte nur der schnellere Job seinen Cache unter dem gemeinsamen Schlüssel ab.
+  # 30.12.2026, nur macOS Intel: Hälfte B in zwei Jobs (B1, B2; dieselbe Entscheidung). Im Nachtlauf 52711167386 (30cbd6c8e,
+  # Stand 1.2) lief ihr Testschritt ohne hängenden Test in seine 90 min. B2 (os-ai, os-analyze, os-export; rund 49 min)
+  # braucht weder Frontend noch CLI und hat einen eigenen Cache-Schlüssel. macos-arm64 bleibt bei A und B.
   ci-tests-b-macos:
     name: ci-tests-b (${{ matrix.name }}, Hälfte ${{ matrix.haelfte }})
     needs: plan
@@ -736,18 +739,18 @@ jobs:
           toolchain: "1.99.1"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: tests-b-macos${{ matrix.haelfte == 'A' && '-a' || '' }}
+          key: tests-b-macos${{ matrix.haelfte == 'A' && '-a' || matrix.haelfte == 'B2' && '-b2' || '' }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        if: ${{ matrix.haelfte == 'B' }}
+        if: ${{ matrix.haelfte == 'B' || matrix.haelfte == 'B1' }}
         timeout-minutes: 10
         with:
           node-version: 22
           cache: npm
       - name: npm ci
-        if: ${{ matrix.haelfte == 'B' }}
+        if: ${{ matrix.haelfte == 'B' || matrix.haelfte == 'B1' }}
         run: npm ci
       - name: Vite-Build (Hauptfenster, Einstellungen, Visualisierungen)
-        if: ${{ matrix.haelfte == 'B' }}
+        if: ${{ matrix.haelfte == 'B' || matrix.haelfte == 'B1' }}
         run: npm run -w apps/desktop build
       - name: Paketauswahl bestimmen und prüfen
         env:
@@ -765,7 +768,7 @@ jobs:
       # nebenbei mit den Tests von os-cli; die laufen jetzt in Hälfte A, also baut Hälfte B die Programme selbst
       # (wie paket-linux.yml).
       - name: CLI und Testserver bauen (Hälfte B)
-        if: ${{ matrix.haelfte == 'B' }}
+        if: ${{ matrix.haelfte == 'B' || matrix.haelfte == 'B1' }}
         run: cargo build --locked -p os-cli --bin openspider -p os-testsite --bin os-testsite
       - name: Rust tests, Teil 2
         # 60 min wie zuvor im Job `ci` (Ja des Nutzers vom 16.12.2026, K2-63). 22.12.2026: unter macOS Intel 90 min (Ja des
