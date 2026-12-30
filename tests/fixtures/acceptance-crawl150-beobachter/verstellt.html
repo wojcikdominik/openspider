@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="de"><head><meta charset="utf-8"><title>Verstellte Schnittstellen</title>
-<script>function da(name){const p=document.createElement("p");p.id="da-"+name;document.body.append(p)}</script></head>
+<script>function da(name){const p=document.createElement("p");p.id="da-"+name;p.dataset.zeit=+new Date();p.dataset.beginn=Math.ceil(performance.timeOrigin);document.body.append(p)}</script></head>
 <body><h1>Verstellte Schnittstellen</h1>
 <script>
   // Die Seite ersetzt alles, womit sich Ruhe messen lässt; ihr später Inhalt braucht davon nichts.
