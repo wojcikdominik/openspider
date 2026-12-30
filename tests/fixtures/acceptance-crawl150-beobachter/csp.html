@@ -11,6 +11,8 @@
         clearInterval(uhr);
         const p = document.createElement("p");
         p.id = "da-" + "spaet";
+        p.dataset.zeit = +new Date();
+        p.dataset.beginn = Math.ceil(performance.timeOrigin);
         p.textContent = "Verstöße: " + verstoesse.length;
         document.body.append(p);
       }

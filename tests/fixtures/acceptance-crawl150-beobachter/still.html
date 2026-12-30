@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="de"><head><meta charset="utf-8"><title>Still</title>
-<script>function da(name){const p=document.createElement("p");p.id="da-"+name;document.body.append(p)}</script></head>
+<script>function da(name){const p=document.createElement("p");p.id="da-"+name;p.dataset.zeit=+new Date();p.dataset.beginn=Math.ceil(performance.timeOrigin);document.body.append(p)}</script></head>
 <body><h1>Still</h1>
 <p>Nichts lädt nach.</p>
 </body></html>

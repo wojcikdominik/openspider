@@ -160,9 +160,10 @@ async fn requires_chromium_manual_proxy_auth_and_bypass() {
 // Spec-Fixture `crawl-proxy` (lokaler Proxy, Ziel render-r01).
 // spec: CRAWL-122
 async fn unreachable_proxy_fails_at_launch() {
-    let socket = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let port = socket.local_addr().unwrap().port();
-    drop(socket);
+    // Freier Port unterhalb des Bereichs, aus dem das System bei Port 0 zuteilt: Kein parallel laufender Test bekommt ihn.
+    let port = (20_000..30_000)
+        .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
+        .unwrap();
     let mut launch = LaunchOpts::default();
     launch.network.proxy.mode = ProxyMode::Manual;
     launch.network.proxy.host = "127.0.0.1".into();
