@@ -24,10 +24,46 @@ enum Weg {
     Eingespielt,
 }
 
-/// Abzug für Untergrenzen, die sich aus Zeitgebern der Seite und Fenster zusammensetzen: Die Zeitgeber laufen ab dem
-/// `load` in der Seite, `wait_ms` erst ab dessen Meldung an den Renderer (gemessen: 3 ms). Reine Fenster und
-/// Obergrenzen werden ohne Abzug geprüft.
-const LADEMELDUNG_MS: u32 = 50;
+/// Ergebnis samt Uhrzeit (Unix, ms), zu der das Warten spätestens zu Ende war.
+struct Messung {
+    page: RenderedPage,
+    ende: i64,
+}
+
+impl Messung {
+    /// Höchstens so viele ms lagen zwischen der letzten Änderung (`data-zeit`, Uhr der Seite) und dem Ende des Wartens.
+    /// `wait_ms` allein taugt dafür nicht: Es zählt ab der Meldung von `load` an den Renderer, und die kommt auf einem
+    /// ausgelasteten Rechner beliebig spät nach dem `load` der Seite, ab dem deren Zeitgeber laufen.
+    ///
+    /// Beide Schätzungen des Endes liegen nie zu früh, die kleinere gilt: (1) Rückkehr des Aufrufs abzüglich der Zeit,
+    /// die der Renderer nach dem Warten noch brauchte; (2) Navigationsbeginn der Seite (`data-beginn`) plus Lade- und
+    /// Wartezeit, denn der Renderer zählt spätestens ab der Navigation. Je 2 ms gleichen abgeschnittene ms aus.
+    fn fenster_ms(&self) -> i64 {
+        let zeiten = &self.page.timings;
+        let marke = |name: &str| -> i64 {
+            let text = format!("data-{name}=\"");
+            let werte = self.page.dom_html.split(text.as_str()).skip(1);
+            werte
+                .filter_map(|rest| rest.split('"').next()?.parse().ok())
+                .max()
+                .unwrap_or_else(|| panic!("data-{name} fehlt: {}", kurz(&self.page)))
+        };
+        let ab_navigation = marke("beginn") + i64::from(zeiten.load_ms + zeiten.wait_ms);
+        self.ende.min(ab_navigation) + 2 - marke("zeit")
+    }
+}
+
+impl std::ops::Deref for Messung {
+    type Target = RenderedPage;
+    fn deref(&self) -> &RenderedPage {
+        &self.page
+    }
+}
+
+fn jetzt() -> i64 {
+    let seit = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    seit.unwrap().as_millis() as i64
+}
 
 struct Probe {
     site: TestSite,
@@ -47,18 +83,12 @@ impl Probe {
         }
     }
 
-    async fn render(&self, path: &str, weg: Weg, opts: RenderOpts) -> RenderedPage {
+    async fn render(&self, path: &str, weg: Weg, opts: RenderOpts) -> Messung {
         self.render_as(path, path, weg, opts).await
     }
 
     /// `file` ist die Fassung, die die Engine von `path` erhalten hat.
-    async fn render_as(
-        &self,
-        path: &str,
-        file: &str,
-        weg: Weg,
-        mut opts: RenderOpts,
-    ) -> RenderedPage {
+    async fn render_as(&self, path: &str, file: &str, weg: Weg, mut opts: RenderOpts) -> Messung {
         if weg != Weg::Direkt {
             let file = file.split('?').next().unwrap().trim_start_matches('/');
             opts.main_response = Some(MainResponse {
@@ -70,10 +100,17 @@ impl Probe {
         if weg == Weg::Selbst {
             opts.main_response_address = Some("127.0.0.1".parse().unwrap());
         }
-        self.renderer
+        let page = self
+            .renderer
             .render(&self.site.url(path), &opts)
             .await
-            .unwrap_or_else(|error| panic!("{path} ({weg:?}): {error}"))
+            .unwrap_or_else(|error| panic!("{path} ({weg:?}): {error}"));
+        let zeiten = &page.timings;
+        let danach = i64::from(zeiten.total_ms) - i64::from(zeiten.load_ms + zeiten.wait_ms);
+        Messung {
+            ende: jetzt() - danach,
+            page,
+        }
     }
 }
 
@@ -142,11 +179,7 @@ async fn stille_vor_load_zaehlt_nicht_zum_fenster() {
     }
     for page in [&direkt, &selbst] {
         assert!(da(page, "spaet"), "{}", kurz(page));
-        assert!(
-            page.timings.wait_ms >= 5_000 - LADEMELDUNG_MS,
-            "{}",
-            kurz(page)
-        );
+        assert!(page.fenster_ms() >= 3_000, "{}", kurz(page));
     }
     assert!(nichts.timings.wait_ms >= 1_500, "{}", kurz(&nichts));
     assert!(!da(&gegenprobe, "spaet"), "{}", kurz(&gegenprobe));
@@ -217,11 +250,7 @@ async fn dom_aenderungen_nach_load_verlaengern_das_warten() {
     ] {
         assert!(da(page, "spaet"), "{art}: {}", kurz(page));
         assert_eq!(page.wait_result, WaitResult::Idle, "{art}: {}", kurz(page));
-        assert!(
-            page.timings.wait_ms >= 4_500 - LADEMELDUNG_MS,
-            "{art}: {}",
-            kurz(page)
-        );
+        assert!(page.fenster_ms() >= 1_500, "{art}: {}", kurz(page));
     }
     assert!(!da(&nichts, "spaet"), "{}", kurz(&nichts));
     assert_eq!(nichts.wait_result, WaitResult::Idle, "{}", kurz(&nichts));
@@ -242,11 +271,7 @@ async fn lange_aufgaben_nach_load_verlaengern_das_warten() {
         .await;
     assert!(da(&lang, "spaet"), "{}", kurz(&lang));
     assert_eq!(lang.wait_result, WaitResult::Idle, "{}", kurz(&lang));
-    assert!(
-        lang.timings.wait_ms >= 4_500 - LADEMELDUNG_MS,
-        "{}",
-        kurz(&lang)
-    );
+    assert!(lang.fenster_ms() >= 1_500, "{}", kurz(&lang));
     let kurze = probe
         .render("/nach-load.html?art=nichts", Weg::Direkt, opts())
         .await;
@@ -294,12 +319,8 @@ async fn offene_anfragen_verlaengern_das_warten() {
     for page in [&nach, &selbst, &vor] {
         assert!(da(page, "daten"), "{}", kurz(page));
         assert_eq!(page.wait_result, WaitResult::Idle, "{}", kurz(page));
+        assert!(page.fenster_ms() >= 500, "{}", kurz(page));
     }
-    assert!(
-        nach.timings.wait_ms >= 3_500 - LADEMELDUNG_MS,
-        "{}",
-        kurz(&nach)
-    );
     assert!(vor.timings.load_ms < 4_500, "{}", kurz(&vor));
     for page in [&gegen_nach, &gegen_vor] {
         assert!(!da(page, "daten"), "{}", kurz(page));
@@ -358,12 +379,8 @@ async fn nach_dem_neuladen_gilt_die_ruhe_der_neuen_fassung() {
             "{weg:?}: {}",
             kurz(&page)
         );
-        // 300 ms bis zum Neuladen, 1,5 s bis zum Inhalt, dann ein volles Fenster.
-        assert!(
-            page.timings.wait_ms >= 4_300 - LADEMELDUNG_MS,
-            "{weg:?}: {}",
-            kurz(&page)
-        );
+        // Nach dem späten Inhalt der zweiten Fassung ein volles Fenster.
+        assert!(page.fenster_ms() >= 2_500, "{weg:?}: {}", kurz(&page));
     }
     let gegenprobe = probe
         .render("/neu-laden.html", Weg::Direkt, idle(200, 20_000, 10_000))
@@ -429,11 +446,7 @@ async fn weiternavigieren_beginnt_das_fenster_neu() {
             "{weg:?}: {}",
             kurz(&page)
         );
-        assert!(
-            page.timings.wait_ms >= 3_000 - LADEMELDUNG_MS,
-            "{weg:?}: {}",
-            kurz(&page)
-        );
+        assert!(page.fenster_ms() >= 2_000, "{weg:?}: {}", kurz(&page));
     }
     let gegenprobe = probe
         .render("/weiter.html", Weg::Direkt, idle(100, 20_000, 10_000))
@@ -475,11 +488,7 @@ async fn anfragen_aus_rahmen_desselben_hosts_zaehlen() {
     for page in [&innen, &spaeter] {
         assert!(da(page, "rahmen"), "{}", kurz(page));
         assert_eq!(page.wait_result, WaitResult::Idle, "{}", kurz(page));
-        assert!(
-            page.timings.wait_ms >= 3_500 - LADEMELDUNG_MS,
-            "{}",
-            kurz(page)
-        );
+        assert!(page.fenster_ms() >= 500, "{}", kurz(page));
     }
     assert_eq!(still.wait_result, WaitResult::Idle, "{}", kurz(&still));
     for page in [&gegen_innen, &gegen_spaeter] {
@@ -571,11 +580,7 @@ async fn seite_kann_die_messung_nicht_verstellen() {
         );
         assert!(da(&lang, "spaet"), "{}", kurz(&lang));
         assert_eq!(lang.wait_result, WaitResult::Idle, "{}", kurz(&lang));
-        assert!(
-            lang.timings.wait_ms >= 4_500 - LADEMELDUNG_MS,
-            "{}",
-            kurz(&lang)
-        );
+        assert!(lang.fenster_ms() >= 1_500, "{}", kurz(&lang));
         assert!(!da(&gegenprobe, "spaet"), "{}", kurz(&gegenprobe));
         assert!(lang.console.is_empty(), "{seite}: {:?}", lang.console);
         if seite == "/csp.html" {
@@ -713,7 +718,7 @@ mod zeitbudget {
             .await;
         assert!(da(&page, "spaet"), "{}", kurz(&page));
         assert!(
-            (5_000 - LADEMELDUNG_MS..=5_300).contains(&page.timings.wait_ms),
+            page.fenster_ms() >= 3_000 && page.timings.wait_ms <= 5_300,
             "{}",
             kurz(&page)
         );

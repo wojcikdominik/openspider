@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="de"><head><meta charset="utf-8"><title>Unruhe nach load</title>
-<script>function da(name){const p=document.createElement("p");p.id="da-"+name;document.body.append(p)}</script></head>
+<script>function da(name){const p=document.createElement("p");p.id="da-"+name;p.dataset.zeit=+new Date();p.dataset.beginn=Math.ceil(performance.timeOrigin);document.body.append(p)}</script></head>
 <body><h1>Unruhe nach load</h1>
 <div><p id="ziel">Text</p></div>
 <script>
