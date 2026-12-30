@@ -5,17 +5,26 @@ import { performance as clock } from "node:perf_hooks";
 import { startPerfBridge } from "./bridge";
 
 // Each command gets its own bridge; a slow overview must not hide the other budgets.
-for (const [name, budget] of [
-  ["overview", 100],
+// `first`: Budget für den ersten Aufruf. Nur die Übersicht hat eins (Ja des Nutzers vom 30.12.2026, K2-63): Beim ersten
+// Aufruf zählt der Kern den Crawl einmal ganz (höchstens 15 s); 100 ms gelten für den schon gezählten Crawl.
+for (const [name, budget, first] of [
+  ["overview", 100, 15_000],
   ["issues", 100],
   ["siteStructure", 1000],
   ["responseTimes", 1000],
-] as const) {
+] as ReadonlyArray<
+  readonly [
+    "overview" | "issues" | "siteStructure" | "responseTimes",
+    number,
+    number?,
+  ]
+>) {
   // spec: UI-145
   test(`sidebar ${name}: independent RPC latency`, async ({ page }, info) => {
     test.setTimeout(45_000);
     const bridge = await startPerfBridge();
     let started: number | undefined;
+    let running: { metric: string; budget: number } = { metric: "ms", budget };
     const result = {
       scenario: `sidebar-${name}`,
       engine: info.project.name,
@@ -38,24 +47,30 @@ for (const [name, budget] of [
       await page.waitForFunction(() => window.uiPerf?.ready(), undefined, {
         timeout: 30_000,
       });
-      started = clock.now();
-      const value = await page.evaluate(
-        (name) => window.uiPerf.rpcLatency(name),
-        name,
-      );
-      result.metrics.ms = {
-        value,
-        budget,
-        completed: true,
-        passed: value <= budget,
-      };
-      result.passed = value <= budget;
+      const calls = [
+        ...(first === undefined ? [] : [{ metric: "firstMs", budget: first }]),
+        { metric: "ms", budget },
+      ];
+      for (running of calls) {
+        started = clock.now();
+        const value = await page.evaluate(
+          (name) => window.uiPerf.rpcLatency(name),
+          name,
+        );
+        result.metrics[running.metric] = {
+          value,
+          budget: running.budget,
+          completed: true,
+          passed: value <= running.budget,
+        };
+      }
+      result.passed = Object.values(result.metrics).every((m) => m.passed);
     } catch (error) {
       result.details.error = String(error);
       if (started !== undefined)
-        result.metrics.ms = {
+        result.metrics[running.metric] = {
           value: clock.now() - started,
-          budget,
+          budget: running.budget,
           completed: false,
           passed: false,
         };
