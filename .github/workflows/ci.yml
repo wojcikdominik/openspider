@@ -100,6 +100,8 @@ jobs:
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       others: ${{ steps.matrix.outputs.others }}
+      # `true`, wenn macOS Intel mitläuft (Job `ci-app-b-intel`).
+      intel: ${{ steps.matrix.outputs.intel }}
       # Nur die macOS-Plattformen, für Teil 2 der Rust-Tests im Job `ci-tests-b-macos` (21.12.2026), je Plattform in
       # zwei Hälften (`haelfte`: A oder B; 24.12.2026, Begründung dort), unter Intel B als B1 und B2 (30.12.2026).
       macos: ${{ steps.matrix.outputs.macos }}
@@ -162,6 +164,7 @@ jobs:
             echo "matrix=$matrix"
             echo "macos=$macos"
             echo "others=$others"
+            echo "intel=$intel"
           } >> "$GITHUB_OUTPUT"
           echo "Plattformen: $matrix (Ereignis $EVENT, Ref $REF)" >> "$GITHUB_STEP_SUMMARY"
 
@@ -358,6 +361,9 @@ jobs:
         # 22.12.2026: unter macOS Intel 45 statt 30 min für beide Hälften zusammen (Ja des Nutzers vom 22.12.2026, K2-63);
         # im Nachtlauf 51004128618 brauchte Hälfte A 14 min, Hälfte B wurde ohne roten Test nach 16 min abgeschnitten.
         # macos-arm64, Windows und Linux unverändert.
+        # 30.12.2026: unter macOS Intel gelten die 45 min nur noch für Hälfte A; Hälfte B läuft dort im eigenen Job
+        # `ci-app-b-intel` mit eigenen 45 min (Ja des Nutzers vom 30.12.2026, K2-63). Im Lauf 52747121061 (d504b58a1)
+        # brauchte Hälfte A 26 min, Hälfte B wurde nach 19 min ohne roten oder hängenden Test abgeschnitten.
         timeout-minutes: ${{ matrix.name == 'macos-x64' && 45 || (runner.os == 'macOS' && 30 || 50) }}
         env:
           OS_APP_BUDGET_MIN: ${{ matrix.name == 'macos-x64' && 45 || 30 }}
@@ -421,16 +427,16 @@ jobs:
 
       # Bauen ohne eigene Grenze wie bei Hälfte A. Mit gebaut werden nur die Programme der os-app-Binärziele, die die
       # Integrationstests über CARGO_BIN_EXE_* brauchen (vom Löschen oben mit erfasst, klein).
-      - name: "Rust tests, os-app Hälfte B (build, macOS)"
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
+      - name: "Rust tests, os-app Hälfte B (build, macOS arm64)"
+        if: ${{ !cancelled() && matrix.name == 'macos-arm64' }}
         run: |
           : "${OS_APP_B:?os-app-Hälften fehlen}"
           # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
           cargo test --locked --no-run -p os-app $OS_APP_B
 
-      - name: "Rust tests, os-app Hälfte B (macOS)"
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
-        # Rest des gemeinsamen Budgets (30 min, macOS Intel 45 min; Ausgabe `rest` des Schritts „Rust tests“, siehe dort).
+      - name: "Rust tests, os-app Hälfte B (macOS arm64)"
+        if: ${{ !cancelled() && matrix.name == 'macos-arm64' }}
+        # Rest des gemeinsamen Budgets von 30 min (Ausgabe `rest` des Schritts „Rust tests“, siehe dort).
         timeout-minutes: ${{ fromJSON(steps.rust_tests.outputs.rest || '1') }}
         env:
           REST_ROH: ${{ steps.rust_tests.outputs.rest_roh }}
@@ -447,15 +453,15 @@ jobs:
           cargo test --locked --no-fail-fast -p os-app --doc -- --skip zeitbudget:: || status=$?
           exit "$status"
 
-      - name: "Rust Zeitbudgets, os-app Hälfte B (macOS)"
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
+      - name: "Rust Zeitbudgets, os-app Hälfte B (macOS arm64)"
+        if: ${{ !cancelled() && matrix.name == 'macos-arm64' }}
         timeout-minutes: 5
         run: |
           : "${OS_APP_B:?os-app-Hälften fehlen}"
           scripts/ci/zeitbudget.sh -p os-app --nur-ziele "$OS_APP_B"
 
-      - name: "Testprogramme von os-app Hälfte B löschen (macOS)"
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
+      - name: "Testprogramme von os-app Hälfte B löschen (macOS arm64)"
+        if: ${{ !cancelled() && matrix.name == 'macos-arm64' }}
         run: |
           df -k /System/Volumes/Data | tail -n 1
           find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.dylib' ! -name '*.so' -delete || true
@@ -820,6 +826,56 @@ jobs:
           if-no-files-found: warn
 
       # Diagnose am Jobende wie im Job `ci` (21.12.2026); der Tiefststand-Schritt zeigt auch den Platz am Ende.
+      - *df-lowpoint
+      - *io-diagnose
+
+  # os-app Hälfte B unter macOS Intel (30.12.2026, Ja des Nutzers vom 30.12.2026, K2-63): eigener Job mit eigenen 45 min für
+  # die reine Testausführung; vorher teilten sich beide Hälften im Job `ci (macos-x64)` 45 min (Messwerte dort beim Schritt
+  # „Rust tests“). Auswahl, Doctests und Zeitbudget-Spur (5 min) sind unverändert, jeder Test läuft genau einmal. macos-arm64
+  # bleibt bei beiden Hälften im Job `ci` mit zusammen 30 min. Job-Limit 180 min wie bei den anderen Intel-Jobs.
+  ci-app-b-intel:
+    name: ci-app-b (macos-x64)
+    needs: plan
+    if: ${{ needs.plan.outputs.intel == 'true' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 180
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - *macos-cleanup
+      - *df-monitor
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: "1.99.1"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: app-b
+      # Ohne Frontend und CLI, wie die os-app-Hälften in paket-linux.yml (dort seit 22.12.2026 ohne `npm ci`).
+      - name: os-app-Hälften bestimmen und prüfen
+        run: |
+          scripts/ci/os-app-haelften.sh --check
+          b="$(scripts/ci/os-app-haelften.sh --cargo-args B)"
+          echo "OS_APP_B=$b" >> "$GITHUB_ENV"
+      - name: Rust tests, os-app Hälfte B (build)
+        run: |
+          # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+          cargo test --locked --no-run -p os-app ${OS_APP_B:?os-app-Hälften fehlen}
+      - name: Rust tests, os-app Hälfte B
+        timeout-minutes: 45
+        run: |
+          status=0
+          # shellcheck disable=SC2086 # Zielauswahl absichtlich in Wörter zerlegt
+          cargo test --locked --no-fail-fast -p os-app ${OS_APP_B:?os-app-Hälften fehlen} -- --skip zeitbudget:: || status=$?
+          cargo test --locked --no-fail-fast -p os-app --doc -- --skip zeitbudget:: || status=$?
+          exit "$status"
+      - name: Rust Zeitbudgets, os-app Hälfte B
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: scripts/ci/zeitbudget.sh -p os-app --nur-ziele "${OS_APP_B:?os-app-Hälften fehlen}"
       - *df-lowpoint
       - *io-diagnose
 
