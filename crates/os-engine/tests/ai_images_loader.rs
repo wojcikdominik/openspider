@@ -359,7 +359,11 @@ async fn hosts_with_missing_credentials_are_not_contacted() {
 #[tokio::test]
 async fn oversized_images_stop_at_the_header_or_at_the_limit() {
     let (fx, path) = crawl(base_config()).await;
-    let cfg = base_config();
+    let mut cfg = base_config();
+    // Geprüft wird die Größe, nicht die Dauer: Auf langsamen Rechnern brauchen die 20 MiB in Stücken länger als die 20 s
+    // der Voreinstellung, und der Abruf endete vorher mit `timeout`. Das Zeitlimit prüft
+    // `failures_have_the_detail_of_the_spec`.
+    cfg.advanced.response_timeout_s = 300;
     let l = loader(&fx, &path, &cfg, &MemorySecretStore::new());
     for p in ["/gross/angekuendigt.png", "/gross/stueckweise.png"] {
         assert_eq!(l.load(&url(p)).await, Err(ImageLoadError::TooLarge), "{p}");
