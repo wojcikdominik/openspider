@@ -24,7 +24,10 @@ async function setup(lang: "en" | "de") {
 
 async function open(name: string) {
   act(() => openConfig({ anchor: "speed.connections_per_host" }));
-  return screen.findByRole("dialog", { name });
+  const dialog = await screen.findByRole("dialog", { name });
+  // Der Dialog steht, bevor Konfiguration und Schema geladen sind; das Feld kommt erst danach.
+  await waitFor(() => expect(dialog.querySelector('[data-setting-anchor="speed.connections_per_host"]')).not.toBeNull());
+  return dialog;
 }
 
 const speed = () => fake.config.speed as Record<string, unknown>;
