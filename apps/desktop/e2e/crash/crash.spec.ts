@@ -128,7 +128,8 @@ for (const lang of ["de", "en"] as const) {
 test("network capture: view and don't send, restart → no connection; failure, try again and the help list", async ({ page }) => {
   const t = T.en;
   const mock = await mockServer();
-  const { home } = await homeWithReport();
+  const { home, text } = await homeWithReport();
+  const { id } = JSON.parse(text) as { id: string };
   let core = await bridge(home, mock.url);
   try {
     await open(page, core.url, "en");
@@ -137,6 +138,8 @@ test("network capture: view and don't send, restart → no connection; failure, 
     await page.getByRole("dialog", { name: t.region }).getByRole("button", { name: t.close, exact: true }).click();
     await hint.getByRole("button", { name: t.dont }).click();
     await expect(hint).toHaveCount(0);
+    // Der Hinweis verschwindet sofort beim Klick, die Entscheidung speichert der Kern danach: erst dann neu starten.
+    await expect.poll(() => readFile(join(home, "logs", "crashes", "dismissed.json"), "utf8").catch(() => "")).toContain(id);
     await core.stop();
     core = await bridge(home, mock.url);
     await open(page, core.url, "en");
