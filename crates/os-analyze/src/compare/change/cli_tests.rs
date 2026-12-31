@@ -560,7 +560,14 @@ async fn smtp_fixture(require_auth: bool) -> (u16, tokio::task::JoinHandle<Vec<S
         .unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = tokio::spawn(async move {
-        tokio::time::timeout(std::time::Duration::from_secs(30), async move {
+        // Nur gegen endloses Warten, kein Tempo der App. macOS Intel 120 statt 30 s (Ja des Nutzers vom 30.12.2026, K2-63):
+        // Der Aufgabenlauf brauchte auf den langsamen CI-Rechnern dort länger.
+        let limit = if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+            120
+        } else {
+            30
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(limit), async move {
             let mut messages = Vec::new();
             while messages.len() < 2 {
                 let (socket, _) = listener.accept().await.unwrap();
