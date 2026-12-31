@@ -1031,6 +1031,11 @@ jobs:
           fi
           free
           drop_test_binaries
+          # 31.12.2026: Der Job endet auch bei roten Tests grün (erst `spec-coverage` wertet aus). Namen und Meldungen
+          # stehen deshalb hier im Protokoll, sonst kennt sie nur das Artefakt.
+          echo "Fehlgeschlagene Tests ($TEIL):"
+          grep -E '^test .* FAILED$|^test result: FAILED' "$out" || echo "keine"
+          awk '/^failures:$/ { an = 1 } an { print } /^test result: FAILED/ { an = 0 }' "$out" | cut -c 1-400 | sed -n '1,400p'
           tail -n 30 "$out"
           echo "cargo-test-exit ($TEIL)=$status" >> "$GITHUB_STEP_SUMMARY"
           exit 0
