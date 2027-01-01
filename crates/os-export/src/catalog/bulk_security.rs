@@ -99,7 +99,7 @@ fn run(job: &TableJob<'_>, writer: &mut dyn TableWriter) -> Result<u64, ExportEr
         } else {
             ""
         };
-        format!("{HTML_SOURCE}{https} AND EXISTS (SELECT 1 FROM url_ext e, json_each(e.v_text) r WHERE e.url_id=s.id AND e.key='security.resources' AND json_extract(r.value,'$.path')=l.link_path AND json_extract(r.value,'$.raw')=l.target_raw AND json_extract(r.value,'$.{flag}')=1)")
+        format!("{HTML_SOURCE}{https} AND EXISTS (SELECT 1 FROM url_ext e, json_each(e.v_text) r WHERE e.url_id=s.id AND e.key='security.references' AND json_extract(r.value,'$.path')=l.link_path AND json_extract(r.value,'$.raw')=l.target_raw AND json_extract(r.value,'$.{flag}')=1)")
     };
     stream_references(job, writer, &condition, false)
 }

@@ -54,6 +54,28 @@ fn resource_element_set_and_source_scheme_are_exact() {
     ));
 }
 
+// spec: ONPAGE-033, ONPAGE-037
+// Issue #44: the resource list is stored once per page, with the flags the exports filter on.
+#[test]
+fn the_resource_list_is_stored_only_once() {
+    let p = page("https", "mixed.html");
+    let lists: Vec<&str> = p
+        .ext
+        .iter()
+        .filter_map(|(_, v)| match v {
+            Value::Text(t) if t.contains("\"protocol_relative\"") => Some(t.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lists.len(), 1);
+    assert!(!p
+        .ext
+        .iter()
+        .any(|(k, _)| k.as_str() == "security.resources"));
+    let entries: Vec<serde_json::Value> = serde_json::from_str(lists[0]).unwrap();
+    assert!(entries.iter().any(|e| e["http"] == true));
+}
+
 // spec: ONPAGE-034, ONPAGE-035
 #[test]
 fn forms_resolve_against_base_except_empty_actions_and_ignore_non_http_targets() {
