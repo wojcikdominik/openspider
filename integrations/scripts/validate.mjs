@@ -142,7 +142,8 @@ export function validate(base = root) {
   const offered = registry();
   // Skills may name the AI tools, but the catalog lists them in a section of its own: without the AI switch the server hides them.
   const tools = registry(undefined, { preview: true });
-  const fieldNames = new Set(['crawl_id', 'next_cursor', 'not_evaluated', 'filter_state', 'inlinks_cursor', 'outlinks_cursor']);
+  const fieldNames = new Set(['crawl_id', 'next_cursor', 'not_evaluated', 'filter_state', 'inlinks_cursor', 'outlinks_cursor',
+    'top_issues', 'needs_crawl_analysis', 'filter_state_note']);
   const checkToolReferences = (file) => {
     for (const [, name] of read(file).matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)) {
       assert(name in tools || fieldNames.has(name), `Unknown tool/field reference ${name}: ${file}`);

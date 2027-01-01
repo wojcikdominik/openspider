@@ -1,0 +1,16 @@
+{
+  "name": "openspider-skills",
+  "owner": { "name": "OpenSpider contributors" },
+  "metadata": {
+    "description": "Agent skill for website audits with the OpenSpider crawler."
+  },
+  "plugins": [
+    {
+      "name": "openspider-skill",
+      "description": "Audit a website with OpenSpider crawls: prioritized report, AI search readiness, redirects, indexability and crawl comparisons. Needs OpenSpider connected as an MCP server.",
+      "source": "./",
+      "strict": false,
+      "skills": ["./skills/openspider"]
+    }
+  ]
+}

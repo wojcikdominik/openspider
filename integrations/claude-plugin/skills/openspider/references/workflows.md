@@ -2,6 +2,10 @@
 
 ## Technical audit or indexability
 
+For a complete audit with a written report follow [audit-report.md](audit-report.md); for AI
+search readiness follow [ai-search.md](ai-search.md). The steps below are the short form for
+a focused technical or indexability question.
+
 1. Discover the requested saved snapshot with `list_crawls`. For a new target use
    `start_crawl` only when the crawl class is available and the requested scope is clear;
    keep its returned ID and poll `crawl_status`. A read-only server can audit saved crawls.
