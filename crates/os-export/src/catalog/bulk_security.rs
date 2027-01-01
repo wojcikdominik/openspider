@@ -99,7 +99,9 @@ fn run(job: &TableJob<'_>, writer: &mut dyn TableWriter) -> Result<u64, ExportEr
         } else {
             ""
         };
-        format!("{HTML_SOURCE}{https} AND EXISTS (SELECT 1 FROM url_ext e, json_each(e.v_text) r WHERE e.url_id=s.id AND e.key='security.references' AND json_extract(r.value,'$.path')=l.link_path AND json_extract(r.value,'$.raw')=l.target_raw AND json_extract(r.value,'$.{flag}')=1)")
+        // Uncorrelated on purpose: SQLite reads every page's list once. As an EXISTS per link it re-read the
+        // whole list for each link of the page (45 s instead of 0.1 s on 30 pages with 1,000 images each).
+        format!("{HTML_SOURCE}{https} AND (s.id,l.link_path,l.target_raw) IN (SELECT e.url_id, json_extract(r.value,'$.path'), json_extract(r.value,'$.raw') FROM url_ext e, json_each(e.v_text) r WHERE e.key='security.references' AND json_extract(r.value,'$.{flag}')=1)")
     };
     stream_references(job, writer, &condition, false)
 }
