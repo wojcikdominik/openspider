@@ -23,6 +23,16 @@ export const CONFIG_SECTION_ANCHORS: Readonly<Record<string, string>> = {
   "config.js": "custom_js",
 };
 
+/** Einträge des Untermenüs „Profile“ (UI-002) und ihre Stelle auf der Profilseite. */
+export const PROFILE_ACTION_ANCHORS: Readonly<Record<string, string>> = {
+  "profile.saveAs": "profiles.save",
+  "profile.load": "profiles.list",
+  "profile.recent": "profiles.list",
+  "profile.setDefault": "profiles.list",
+  "profile.resetDefault": "profiles.reset",
+  "profile.exportJson": "profiles.file",
+};
+
 export function ConfigHost() {
   const open = useConfigDialog((s) => s.open);
   useEffect(() => {
@@ -30,7 +40,7 @@ export function ConfigHost() {
       registerAction("config.spider", () => openConfig()),
       registerAction("config.profiles", () => openConfig({ anchor: "profiles" })),
       registerAction("config.diff", () => openConfig({ diff: true })),
-      ...Object.entries(CONFIG_SECTION_ANCHORS).map(([id, anchor]) => registerAction(id, () => openConfig({ anchor }))),
+      ...Object.entries({ ...CONFIG_SECTION_ANCHORS, ...PROFILE_ACTION_ANCHORS }).map(([id, anchor]) => registerAction(id, () => openConfig({ anchor }))),
     ];
     const offMenu = registerMenuContributions("features/config", configMenu());
     return () => {

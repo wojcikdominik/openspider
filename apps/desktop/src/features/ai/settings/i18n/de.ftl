@@ -23,9 +23,10 @@ ai-settings-redaction-switch = Personenbezogene Daten vor dem Senden schwärzen
 ai-settings-patterns = Eigene Muster (ein regulärer Ausdruck je Zeile)
 ai-settings-patterns-save = Muster speichern
 ai-settings-pattern-invalid = Ungültiges Muster in Zeile { $line }, Position { $position }.
-ai-settings-advanced-hint = Gleichzeitige Anfragen je KI-Anbieter. Anbieter mit eigener Vorgabe zeigen deren Standard.
+ai-settings-advanced-hint = Gleichzeitige Anfragen und Request-Timeout je KI-Anbieter. Anbieter mit eigener Vorgabe zeigen deren Standard.
 ai-settings-concurrency = Gleichzeitige Anfragen an { $provider }
 ai-settings-concurrency-hint = Standard: { $standard } · Bereich { $min }–{ $max }
+ai-settings-timeout = Request-Timeout für { $provider } (Sekunden)
 ai-settings-concurrency-invalid = Bitte eine ganze Zahl von { $min } bis { $max } eingeben.
 
 ## Konfigurationsseite KI: Modellwahl je Aufgabe (AI-011)
@@ -84,7 +85,7 @@ ai-policy-eu-only = EU-Verarbeitung erzwingen
 ai-policy-local-only = Nur lokal
 ai-policy-unrestricted-hint = Alle verbundenen Anbieter sind zulässig.
 ai-policy-eu-only-hint = Nur Endpunkte mit Verarbeitung in der EU; sonst „Skipped (policy)“. Kein stiller Rückfall auf den globalen Endpunkt.
-ai-policy-local-only-hint = Nur lokale Modelle (Ollama); kein KI-Request verlässt den Rechner.
+ai-policy-local-only-hint = Nur lokale Modelle (Ollama ohne dessen Cloud); kein KI-Request verlässt den Rechner.
 ai-budget-title = Crawl-Budget bezahlter APIs
 ai-budget-crawl = Budget je Crawl (USD)
 ai-budget-crawl-hint = Gilt für alle bezahlten Aufrufe dieses Crawls; 0 heißt keine kostenpflichtigen Aufrufe.
@@ -108,6 +109,7 @@ ai-sugg-options-title = Optimierungsvorschläge
 ai-sugg-options-candidates = Kandidaten je URL und Element (1–5)
 ai-sugg-options-repair-rounds = Reparaturrunden der Validierung (0–3)
 ai-sugg-options-range = Bitte eine ganze Zahl von { $min } bis { $max } eingeben.
+ai-sugg-options-h1-may-equal-title = H1 darf dem Seitentitel gleichen
 ai-sugg-options-rules = Prüfregeln der Validierung
 ai-sugg-options-rule = ({ $n }) { $name }
 ai-sugg-options-rule-length = Zeichenlänge
@@ -117,3 +119,15 @@ ai-sugg-options-rule-format = Platzhalter, Zeilenumbrüche und Anführungszeiche
 ai-sugg-options-rule-language = Sprache gleich Seitensprache
 ai-sugg-options-rule-style = Stil- und Markenregeln
 ai-sugg-options-rule-fixed = Die Prüfung der Pixelbreite lässt sich nicht abschalten.
+
+## Bilder für KI-Läufe (AI-026)
+ai-external-images-title = Bilder für KI-Läufe
+ai-external-images-label = Externe Bilder einbeziehen
+ai-external-images-hint = Bildfragen laden nur Bilder der eigenen Website kurz neu. Ist die Option an, werden auch Bilder fremder Hosts geladen und an den KI-Anbieter gesendet, sofern der Crawl sie mit Status 200 geprüft hat.
+
+## Lokale Vorprüfung der Seitensprache (AI-057)
+ai-language-check-title = Lokale Vorprüfung
+ai-language-check-label = Seitensprache zuerst lokal prüfen
+ai-language-check-hint = Gilt für die mitgelieferten Fragen zur Seitensprache. Erkennt OpenSpider die angegebene Sprache auf diesem Rechner sicher genug, geht für diese Seite keine Anfrage an den KI-Anbieter.
+ai-language-check-min = Mindestkonfidenz (0 bis 1)
+ai-language-check-invalid = Gib eine Zahl von 0 bis 1 ein.

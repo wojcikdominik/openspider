@@ -27,6 +27,20 @@ describe("EmptyState (UI-016)", () => {
     expect(el).toHaveTextContent("HTTP-Header werden nicht gespeichert");
   });
 
+  // spec: TECH-320, TECH-323
+  it("nennt bei ausgeschalteter Social-Erfassung den Namen der Option", async () => {
+    await act(async () => {
+      await setLanguage("de");
+    });
+    for (const [arg, name] of [["extraction.social", "Social-Metadaten erfassen"], ["extraction.social_images", "Social-Bilder prüfen"]]) {
+      const { container, unmount } = render(<EmptyState state={{ code: "FEATURE_DISABLED", arg }} />);
+      const el = container.querySelector("[data-empty-state]");
+      expect(el?.getAttribute("data-empty-state")).toBe(`FEATURE_DISABLED(${arg})`);
+      expect(el).toHaveTextContent(`„${name}“ ist aus.`);
+      unmount();
+    }
+  });
+
   // spec: UI-016
   it("jeder der elf Codes hat einen übersetzten Text in beiden Sprachen (kein Schlüsselname)", async () => {
     for (const lang of ["en", "de"]) {

@@ -22,8 +22,8 @@
 //! * **Was nicht ausgelagert wird:** Einträge, deren Zusatzfelder sich nicht aus der Datei ergeben:
 //!   Weiterleitungsziele (`hops > 0`), Einträge einer eigenen Cookie-Sitzung, „Neu crawlen“ (`replace`), Einträge
 //!   mit ungewöhnlichem Schlüssel (Priorität 0 ohne Tiefe, Priorität 1 mit Tiefe) und Kennungen jenseits von
-//!   [`MAX_SPILL_ID`]. Der Zweck (Seite, Ressource, extern) ergibt sich aus `urls.is_internal` und einer Bitmenge der
-//!   Ressourcen-Kennungen.
+//!   [`MAX_SPILL_ID`]. Der Zweck (Seite, Ressource, extern) ergibt sich aus `urls.is_internal` und je einer
+//!   Bitmenge der Ressourcen und der externen Prüfungen auf dem eigenen Host (CRAWL-010).
 //! * **Kürzerer Weg (`improve`):** Ein ausgelagerter Eintrag, dessen URL über einen kürzeren Weg erneut gefunden
 //!   wird, bekommt einen neuen Schlüssel; der Aufrufer schreibt wie bisher einen neuen `QueueOp::Push` (die Zeile in
 //!   `queue` wird ersetzt). Fällt der neue Schlüssel in das Fenster (oder läuft gerade ein Auftrag), kommt der Eintrag
@@ -33,7 +33,7 @@
 //! ([`crate::queue_disk`], [`crate::queue_maint`]).
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -183,13 +183,22 @@ impl IdSet {
         self.ones + self.big.len()
     }
 
+    fn ids(&self) -> impl Iterator<Item = i64> + '_ {
+        let small = self.words.iter().enumerate().flat_map(|(w, bits)| {
+            (0..64)
+                .filter(move |b| (bits >> b) & 1 == 1)
+                .map(move |b| (w as i64) << 6 | b)
+        });
+        small.chain(self.big.iter().copied())
+    }
+
     fn clear_all(&mut self) {
         self.words.iter_mut().for_each(|w| *w = 0);
         self.ones = 0;
         self.big.clear();
     }
 
-    fn bytes(&self) -> usize {
+    pub fn bytes(&self) -> usize {
         self.words.capacity() * 8 + self.big.capacity() * 9
     }
 }
@@ -247,6 +256,9 @@ struct Spill {
     disk: IdSet,
     /// Kennungen, deren Zweck `Resource` ist (für ausgelagerte Einträge).
     resource: IdSet,
+    /// Kennungen mit Zweck `External`. Nötig für URLs des eigenen Hosts außerhalb des Startordners: Sie stehen in der
+    /// Datei als intern (CRAWL-010).
+    external: IdSet,
     /// Grenze der startbaren RAM-Einträge; gilt, solange `disk` nicht leer ist.
     floor: Key,
     /// Ungefähre Zahl der RAM-Einträge mit Schlüssel `<= floor` (Auslöser für das vorausschauende Nachladen).
@@ -273,7 +285,33 @@ pub struct Frontier {
     /// Heap-Bytes der Adressen im RAM (auf 16 Byte gerundet, Schätzung für die Speicherzähler).
     url_bytes: usize,
     spill: Option<Box<Spill>>,
+    /// Zurückgestellte Einträge pausierter Hosts (CRAWL-149), je Host.
+    parked: BTreeMap<String, Parked>,
+    /// Kennungen aller zurückgestellten Einträge.
+    parked_ids: IdSet,
+    /// Aus der Pause entlassene Einträge der Datei, die auf das Ende des laufenden Auftrags warten.
+    returning: IdSet,
 }
+
+/// Zurückgestellte Einträge eines Hosts. Ihre Zeilen in `queue` bleiben stehen; ist die Warteschlange ausgelagert,
+/// merkt sich das RAM ab [`PARKED_IN_RAM`] Einträgen nur noch die Kennung.
+#[derive(Default)]
+struct Parked {
+    items: HashMap<i64, QueueItem>,
+    disk: IdSet,
+}
+
+/// So viele zurückgestellte Einträge je Host bleiben auch bei ausgelagerter Warteschlange vollständig im RAM: Aus ihnen
+/// kommen die Prüfabrufe.
+const PARKED_IN_RAM: usize = 64;
+
+/// Kleinster Schlüssel: Alles in der Datei liegt dahinter.
+const FLOOR_START: Key = Key {
+    priority: 0,
+    depth: 0,
+    seq: 0,
+    id: 0,
+};
 
 /// Was ein Aufrufer von `improve` über die URL weiß, falls der Eintrag nur in der Datei steht.
 pub struct ImproveHint<'a> {
@@ -305,8 +343,8 @@ fn spillable_item(item: &QueueItem) -> bool {
         && normal_shape(item)
 }
 
-fn purpose_of(internal: bool, resource: bool) -> Purpose {
-    if !internal {
+pub(crate) fn purpose_of(internal: bool, external_check: bool, resource: bool) -> Purpose {
+    if !internal || external_check {
         Purpose::External
     } else if resource {
         Purpose::Resource
@@ -324,12 +362,8 @@ impl Frontier {
             path,
             disk: IdSet::default(),
             resource: IdSet::default(),
-            floor: Key {
-                priority: 0,
-                depth: 0,
-                seq: 0,
-                id: 0,
-            },
+            external: IdSet::default(),
+            floor: FLOOR_START,
             poppable: 0,
             pinned: self.items.values().filter(|i| !spillable_item(i)).count(),
             starved: false,
@@ -360,6 +394,11 @@ impl Frontier {
                     s.resource.set(item.id.0);
                 } else {
                     s.resource.clear(item.id.0);
+                }
+                if item.purpose == Purpose::External {
+                    s.external.set(item.id.0);
+                } else {
+                    s.external.clear(item.id.0);
                 }
                 // ein Eintrag im RAM ersetzt einen ausgelagerten derselben URL (der Push überschreibt die Zeile)
                 s.disk.clear(item.id.0);
@@ -450,11 +489,96 @@ impl Frontier {
                 None => Popped::Empty,
             };
         }
-        if gate.is_some() {
+        if gate.is_some() || self.returning.len() > 0 {
             self.starve()
         } else {
             Popped::Empty
         }
+    }
+
+    /// Stellt einen gerade genommenen Eintrag zurück, weil sein Host pausiert (CRAWL-149).
+    pub(crate) fn park(&mut self, host: &str, item: QueueItem) {
+        let on_disk = self
+            .spill
+            .as_ref()
+            .is_some_and(|s| s.disk.len() > 0 && spillable_item(&item));
+        self.parked_ids.set(item.id.0);
+        let parked = match self.parked.get_mut(host) {
+            Some(p) => p,
+            None => self.parked.entry(host.to_string()).or_default(),
+        };
+        if on_disk && parked.items.len() >= PARKED_IN_RAM {
+            parked.disk.set(item.id.0);
+        } else {
+            parked.items.insert(item.id.0, item);
+        }
+    }
+
+    /// Kennung und Rang des zurückgestellten Eintrags mit dem kleinsten Rang, bei gleichem Rang des vordersten.
+    pub(crate) fn next_parked(
+        &self,
+        host: &str,
+        rank: impl Fn(&QueueItem) -> u64,
+    ) -> Option<(u64, i64)> {
+        let items = self.parked.get(host)?.items.values();
+        let (rank, key) = items.map(|i| (rank(i), Key::of(i))).min()?;
+        Some((rank, key.id))
+    }
+
+    /// Nimmt einen zurückgestellten Eintrag des Hosts (für einen Prüfabruf).
+    pub(crate) fn pop_parked(&mut self, host: &str, id: i64) -> Option<QueueItem> {
+        let parked = self.parked.get_mut(host)?;
+        let item = parked.items.remove(&id);
+        self.parked_ids.clear(id);
+        if parked.items.is_empty() && parked.disk.len() == 0 {
+            self.parked.remove(host);
+        }
+        item
+    }
+
+    /// Zahl der zurückgestellten Einträge des Hosts.
+    pub(crate) fn parked_len(&self, host: &str) -> usize {
+        self.parked
+            .get(host)
+            .map_or(0, |p| p.items.len() + p.disk.len())
+    }
+
+    /// Reiht alle zurückgestellten Einträge des Hosts wieder an ihrer alten Stelle ein.
+    pub(crate) fn unpark(&mut self, host: &str) {
+        let Some(parked) = self.parked.remove(host) else {
+            return;
+        };
+        for (id, item) in parked.items {
+            self.parked_ids.clear(id);
+            self.insert_ram(item);
+        }
+        for id in parked.disk.ids() {
+            self.parked_ids.clear(id);
+            self.returning.set(id);
+        }
+        self.settle_returning();
+    }
+
+    /// Übergibt die entlassenen Einträge der Datei an das Fenster. Ihre Schlüssel liegen vor der bisherigen Grenze, also
+    /// wird die Datei wieder von vorn gelesen; während eines Auftrags (er setzt die Grenze neu) geht das nicht.
+    fn settle_returning(&mut self) {
+        let Some(s) = self.spill.as_mut() else {
+            return;
+        };
+        if s.job.is_some() || self.returning.len() == 0 {
+            return;
+        }
+        let returning = std::mem::take(&mut self.returning);
+        for id in returning.ids() {
+            s.disk.set(id);
+        }
+        s.floor = FLOOR_START;
+        self.rebuild();
+    }
+
+    /// Einträge, die nicht wegen eines pausierten Hosts zurückgestellt sind.
+    pub(crate) fn ready_len(&self) -> usize {
+        self.items.len() + self.disk_len() + self.returning.len()
     }
 
     fn starve(&mut self) -> Popped {
@@ -476,6 +600,22 @@ impl Frontier {
         new_seq: u64,
     ) -> Option<QueueItem> {
         let floor = self.gate();
+        if let Some(item) = self
+            .parked
+            .values_mut()
+            .filter(|_| self.parked_ids.get(id.0))
+            .find_map(|p| p.items.get_mut(&id.0))
+        {
+            let better = (priority, depth.unwrap_or(NO_DEPTH))
+                < (item.priority, item.depth.unwrap_or(NO_DEPTH));
+            if !better {
+                return None;
+            }
+            item.priority = priority;
+            item.depth = depth;
+            item.seq = new_seq;
+            return Some(item.clone());
+        }
         let item = self.items.get_mut(&id.0)?;
         let better = priority < item.priority
             || (priority == item.priority
@@ -508,11 +648,16 @@ impl Frontier {
         new_seq: u64,
         hint: &ImproveHint<'_>,
     ) -> Option<QueueItem> {
-        if self.items.contains_key(&id.0) {
+        let parked = self.parked_ids.get(id.0);
+        if self.items.contains_key(&id.0)
+            || (parked && self.parked.values().any(|p| p.items.contains_key(&id.0)))
+        {
             return self.improve(id, priority, depth, new_seq);
         }
+        // Ein zurückgestellter Eintrag der Datei bleibt zurückgestellt; der neue Push ersetzt nur seine Zeile.
+        let waits = parked || self.returning.get(id.0);
         let s = self.spill.as_mut()?;
-        if !s.disk.get(id.0) {
+        if !waits && !s.disk.get(id.0) {
             return None;
         }
         // Der Eintrag in der Datei hat (bei normalem Schlüssel) die bisher bekannte Tiefe der URL.
@@ -528,7 +673,7 @@ impl Frontier {
             depth,
             priority,
             seq: new_seq,
-            purpose: purpose_of(hint.internal, s.resource.get(id.0)),
+            purpose: purpose_of(hint.internal, s.external.get(id.0), s.resource.get(id.0)),
             hops: 0,
             session: 0,
             replace: false,
@@ -536,7 +681,7 @@ impl Frontier {
         };
         // Im Fenster (oder während eines Auftrags, dessen Block die neue Zeile vielleicht nicht enthält) kommt der
         // Eintrag ins RAM; sonst bleibt er in der Datei, der neue Push ersetzt die Zeile.
-        if s.job.is_some() || Key::of(&item) <= s.floor {
+        if !waits && (s.job.is_some() || Key::of(&item) <= s.floor) {
             s.disk.clear(id.0);
             diag::inc(&diag::STATS.q_improved_disk);
             self.insert_ram(item.clone());
@@ -546,17 +691,20 @@ impl Frontier {
 
     /// Anzahl wartender URLs (RAM und Datei).
     pub fn len(&self) -> usize {
-        self.items.len() + self.disk_len()
+        self.ready_len() + self.parked_ids.len()
     }
 
     /// Ob nichts wartet.
     pub fn is_empty(&self) -> bool {
-        self.items.is_empty() && self.disk_len() == 0
+        self.ready_len() == 0 && self.parked.is_empty()
     }
 
     /// Ob die URL wartet.
     pub fn contains(&self, id: UrlId) -> bool {
-        self.items.contains_key(&id.0) || self.spill.as_ref().is_some_and(|s| s.disk.get(id.0))
+        self.items.contains_key(&id.0)
+            || self.spill.as_ref().is_some_and(|s| s.disk.get(id.0))
+            || self.returning.get(id.0)
+            || self.parked_ids.get(id.0)
     }
 
     /// Einträge, die nur in der Tabelle `queue` stehen.
@@ -574,10 +722,9 @@ impl Frontier {
     /// Einträge im RAM)`.
     pub fn memory(&self) -> (u64, u64, u64, u64, u64, u64) {
         let slot = std::mem::size_of::<(i64, QueueItem)>() + 1;
-        let bits = self
-            .spill
-            .as_ref()
-            .map_or(0, |s| s.disk.bytes() + s.resource.bytes());
+        let bits = self.spill.as_ref().map_or(0, |s| {
+            s.disk.bytes() + s.resource.bytes() + s.external.bytes()
+        });
         let items_bytes = self.items.capacity() * slot + self.url_bytes + bits;
         let heap_bytes = self.heap.capacity() * std::mem::size_of::<Reverse<Key>>();
         (
@@ -653,6 +800,7 @@ impl Frontier {
             s.job = None;
             s.retry_at = Some(now + RETRY_AFTER);
         }
+        self.settle_returning();
     }
 
     /// Der Auftrag hat seine Dateiarbeit erledigt: Ergebnis übernehmen.
@@ -666,6 +814,7 @@ impl Frontier {
             _ => {}
         }
         self.rebuild();
+        self.settle_returning();
         if let Some(s) = self.spill.as_mut() {
             s.starved = false;
             s.retry_at = None;
@@ -746,7 +895,7 @@ impl Frontier {
                 depth: row.depth,
                 priority: row.priority,
                 seq: row.seq,
-                purpose: purpose_of(row.internal, s.resource.get(row.id)),
+                purpose: purpose_of(row.internal, s.external.get(row.id), s.resource.get(row.id)),
                 hops: 0,
                 session: 0,
                 replace: false,
@@ -816,6 +965,13 @@ impl Frontier {
     pub(crate) fn mark_resource(&mut self, id: i64) {
         if let Some(s) = self.spill.as_mut() {
             s.resource.set(id);
+        }
+    }
+
+    /// Merkt, dass die Kennung eine externe Prüfung auf dem eigenen Host ist (nur mit eingeschalteter Auslagerung).
+    pub(crate) fn mark_external(&mut self, id: i64) {
+        if let Some(s) = self.spill.as_mut() {
+            s.external.set(id);
         }
     }
 
@@ -1230,6 +1386,56 @@ mod tests {
         );
     }
 
+    // spec: CRAWL-149
+    #[test]
+    fn parked_entries_keep_their_place_for_any_window() {
+        for window in [10usize, 1_000] {
+            let mut rig = Rig::new(window);
+            for id in 1..=400 {
+                rig.push(id, Some(1 + (id % 5) as u32));
+            }
+            let mut expected: Vec<(u32, i64)> =
+                (1..=400).map(|id| (1 + (id % 5) as u32, id)).collect();
+            expected.sort();
+            // Die ersten 200 Einträge werden zurückgestellt; ihre Zeilen in `queue` bleiben stehen.
+            for _ in 0..200 {
+                loop {
+                    rig.run_jobs();
+                    match rig.f.pop_checked() {
+                        Popped::Item(i) => break rig.f.park("site.test", i),
+                        Popped::Empty => panic!("leer"),
+                        _ => {}
+                    }
+                }
+            }
+            assert_eq!(rig.f.parked_len("site.test"), 200);
+            assert_eq!((rig.f.len(), rig.f.ready_len()), (400, 200));
+            assert!(rig.f.contains(UrlId(5)) && !rig.f.is_empty());
+            // Ein Prüfabruf nimmt den ersten Eintrag und stellt ihn wieder zurück.
+            let probe = {
+                let (_, id) = rig.f.next_parked("site.test", |_| 0).unwrap();
+                rig.f.pop_parked("site.test", id).unwrap()
+            };
+            assert_eq!(probe.id.0, expected[0].1);
+            rig.f.park("site.test", probe);
+            // Ein kürzerer Weg gilt auch für einen zurückgestellten Eintrag.
+            let last = expected[199];
+            assert!(rig.improve(last.1, Some(last.0), 1));
+            assert_eq!(rig.f.parked_len("site.test"), 200);
+            expected.remove(199);
+            expected.insert(80, (1, last.1));
+
+            rig.f.unpark("site.test");
+            assert_eq!((rig.f.len(), rig.f.parked_len("site.test")), (400, 0));
+            let mut out = Vec::new();
+            while let Some(id) = rig.pop() {
+                out.push(id);
+            }
+            let expected: Vec<i64> = expected.into_iter().map(|(_, id)| id).collect();
+            assert_eq!(out, expected, "Fenster {window}");
+        }
+    }
+
     // spec: PERF-001
     #[test]
     fn a_random_workload_matches_the_unbounded_queue_for_any_window() {
@@ -1299,5 +1505,62 @@ mod tests {
             }
             assert!(rig.f.is_empty());
         }
+    }
+
+    // spec: CRAWL-010, CRAWL-156
+    #[test]
+    fn a_check_on_the_own_host_keeps_its_purpose_on_disk_and_when_improved() {
+        let mut f = Frontier::default();
+        f.enable_spill(2, PathBuf::from("nicht-benutzt"));
+        let purpose = |id: i64| match id % 3 {
+            0 => Purpose::External,
+            1 => Purpose::Resource,
+            _ => Purpose::Page,
+        };
+        let row = |i: &QueueItem| DiskRow {
+            id: i.id.0,
+            seq: i.seq,
+            depth: i.depth,
+            priority: i.priority,
+            url: i.url.to_string(),
+            internal: true, // der eigene Host, auch bei den Prüfungen
+        };
+        let mut rows = Vec::new();
+        for id in 1..=12 {
+            let mut it = item(id, Some(2), id as u64);
+            it.purpose = purpose(id);
+            rows.push(row(&it));
+            f.push(it);
+        }
+        assert!(f.begin_job(13, Instant::now()).is_some());
+        f.finish_job(JobData::Counted(12));
+        assert_eq!(f.disk_len(), 10);
+        // kürzerer Weg zu einem ausgelagerten Eintrag
+        let hint = ImproveHint {
+            old_depth: 2,
+            url: "https://site.test/12",
+            internal: true,
+        };
+        let better = f.improve_with(UrlId(12), 0, Some(1), 13, &hint).unwrap();
+        assert_eq!(better.purpose, Purpose::External);
+        let mut got = BTreeMap::new();
+        loop {
+            match f.pop_checked() {
+                Popped::Item(i) => got.insert(i.id.0, i.purpose),
+                Popped::Empty => break,
+                Popped::NeedRefill => {
+                    let plan = f.begin_job(14, Instant::now()).unwrap();
+                    let block: Vec<_> = rows
+                        .iter()
+                        .filter(|r| Key::of_row(r) > plan.after)
+                        .take(plan.limit)
+                        .cloned()
+                        .collect();
+                    f.finish_job(JobData::Block(block));
+                    None
+                }
+            };
+        }
+        assert_eq!(got, (1..=12).map(|id| (id, purpose(id))).collect());
     }
 }

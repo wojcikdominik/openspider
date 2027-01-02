@@ -15,6 +15,12 @@ use crate::naming;
 pub enum ReportRequirement {
     /// Die Crawl-Analyse (CRAWL-141) muss gelaufen sein; vorher fehlen Filter im Report.
     CrawlAnalysis,
+    /// Genau dieser Filter muss bereit sein (OUT-052, Klarstellung 23.12.2026): Offene Schritte der Crawl-Analyse, aus denen der
+    /// Export nichts liest, sperren ihn nicht. Prüfung an der Crawl-Datei ([`crate::reports::prereq::filter_warning`]).
+    Filter {
+        tab: &'static str,
+        filter: &'static str,
+    },
     /// Konfigurationsschlüssel, der `true` sein muss (z. B. Extraktion eingeschaltet).
     Config {
         /// Konfigurationspfad, z. B. `extraction.hash`.

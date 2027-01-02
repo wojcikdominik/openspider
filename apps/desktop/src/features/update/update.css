@@ -11,6 +11,10 @@
 .os-update-notes li + li { margin-top:var(--os-size-4); }
 .os-update-notes p { margin:0 0 var(--os-size-8); }
 .os-update-notes a { color:var(--os-link); }
+/* OUT-257: the notes box of „Neuigkeiten“; several releases with their detailed notes. */
+.os-whatsnew-notes { max-height:var(--os-size-360); }
+.os-whatsnew-notes h3 { margin:0 0 var(--os-size-8); font-size:var(--os-font-body); font-weight:600; }
+.os-whatsnew-notes article + article { margin-top:var(--os-size-20); }
 .os-update-status:empty { display:none; }
 .os-update-status > p { margin:var(--os-size-8) 0 0; }
 .os-update-auto { margin-top:var(--os-size-12); }

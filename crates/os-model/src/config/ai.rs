@@ -16,6 +16,8 @@ pub struct AiConfig {
     pub suggestions: SuggestionConfig,
     pub policy: AiPolicy,
     pub budget: BudgetLimits,
+    /// Bilder für KI-Läufe (08 AI-026).
+    pub images: super::AiImagesConfig,
     /// Automatische Ausführung der aktiven Fragen während des Crawls (08 AI-039, Nutzerentscheidung E-6 a; M4-D05):
     /// Standard an – wirkt, sobald Fragen aktiv sind; aus = erst „KI-Analyse starten“.
     pub auto_run: DefaultOn,
@@ -27,6 +29,98 @@ pub struct AiConfig {
     /// gelten aus der Definition bzw. den Standardwerten aus AI-037. Leer wird nicht geschrieben.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub thresholds: BTreeMap<String, QuestionThresholds>,
+    /// Im Profil gespeicherte Abfragen von „Frag den Crawl“ (08 AI-105), auf jeden Crawl anwendbar. Leer wird nicht
+    /// geschrieben.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub queries: Vec<SavedQuery>,
+    /// Ausführung je Frage-`id` (08 AI-035, Dropdown „Ausführung“; M4-D06b): steht im Profil und nicht in der Fragendatei,
+    /// weil Fragen geteilt und exportiert werden. Gilt auch für Systemfragen. Ohne Eintrag gilt „automatisch“; Einträge
+    /// ohne zugehörige aktive Frage bleiben ohne Wirkung. Leer wird nicht geschrieben.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub routing: BTreeMap<String, QuestionRouting>,
+    /// Einstellungen für alle Prompts eines Anbieters (04 INTEG-190), je Anbieterkennung. Leer wird nicht geschrieben.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub prompt_providers: BTreeMap<String, PromptProvider>,
+    /// „Lokale Vorprüfung“ der Seitensprache (08 AI-057).
+    pub language_check: LanguageCheck,
+}
+
+/// Einstellungen für alle Prompts eines Anbieters.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct PromptProvider {
+    /// „Prompts auch bei leerer Eingabe senden“ (04 INTEG-190).
+    pub send_empty_input: bool,
+}
+
+/// „Lokale Vorprüfung“ (08 AI-057): Bestätigt der Sprachdetektor die deklarierte Sprache, wird kein Request gesendet.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct LanguageCheck {
+    pub enabled: bool,
+    /// Mindestkonfidenz des Detektors, 0 bis 1.
+    pub min_confidence: f64,
+}
+
+impl Default for LanguageCheck {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            min_confidence: 0.95,
+        }
+    }
+}
+
+impl LanguageCheck {
+    /// Mindestkonfidenz, wenn die Vorprüfung an ist.
+    pub fn active(&self) -> Option<f64> {
+        self.enabled.then_some(self.min_confidence)
+    }
+
+    /// Prüfung beim Speichern: Feldpfad und Meldung (deutsch).
+    pub fn issues(&self) -> Vec<(&'static str, String)> {
+        let v = self.min_confidence;
+        if (0.0..=1.0).contains(&v) {
+            return Vec::new();
+        }
+        vec![(
+            "ai.language_check.min_confidence",
+            format!("muss zwischen 0 und 1 liegen (ist {v})"),
+        )]
+    }
+}
+
+/// Eine im Profil gespeicherte Abfrage (08 AI-105); der Name ist innerhalb des Profils eindeutig.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct SavedQuery {
+    pub name: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub question: String,
+    pub sql: String,
+}
+
+/// Ausführung einer Frage im Profil (08 AI-035; M4-D06b).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct QuestionRouting {
+    pub mode: QuestionRoutingMode,
+    /// Modell X bei `structured-output`; sonst ohne Bedeutung.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelChoice>,
+}
+
+/// Wert des Dropdowns „Ausführung“ (08 AI-035).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum QuestionRoutingMode {
+    /// „automatisch“.
+    #[default]
+    Automatic,
+    /// „immer Decisions API“.
+    DecisionsApi,
+    /// „immer strukturierte Ausgabe mit Modell X“.
+    StructuredOutput,
 }
 
 /// Schwellwerte einer Frage im Profil (08 AI-037; M4-D02a). Jedes Feld ist optional; ein fehlendes Feld lässt den Wert
@@ -49,6 +143,25 @@ pub struct QuestionThresholds {
 }
 
 impl AiConfig {
+    /// Prüfung der Ausführung je Frage (08 AI-035; M4-D06b): „strukturierte Ausgabe“ braucht ein Modell. Geprüft werden nur
+    /// aktive Fragen; ein übrig gebliebener Eintrag einer gelöschten Frage hält das Speichern nicht auf.
+    pub fn routing_issues(&self) -> Vec<(String, String)> {
+        self.routing
+            .iter()
+            .filter(|(id, r)| {
+                r.mode == QuestionRoutingMode::StructuredOutput
+                    && r.model.is_none()
+                    && self.active_questions.contains(id)
+            })
+            .map(|(id, _)| {
+                (
+                    format!("ai.routing.{id}.model"),
+                    "fehlt: „strukturierte Ausgabe“ braucht ein Modell".to_string(),
+                )
+            })
+            .collect()
+    }
+
     /// Prüfung der Schwellwerte je Frage (08 AI-037; Klärung K4-103, Entscheidung des Orchestrators 01.12.2026; M4-D02a-N2
     /// B-6): `true_at`, die Grenzen von `uncertain` und `low_confidence_below` sind Zahlen von 0 bis 1 (einschließlich), das
     /// Band braucht `von ≤ bis`; `below` ist eine Score-Grenze (Level-Index, AI-052 z. B. 1,5) und muss eine endliche Zahl
@@ -145,6 +258,8 @@ pub struct SuggestionConfig {
     pub meta: bool,
     pub h1: bool,
     pub alt: bool,
+    /// „H1 darf Title gleichen“ (08 AI-074), Standard an.
+    pub h1_may_equal_title: DefaultOn,
     pub style: StyleRules,
     pub segment_styles: BTreeMap<String, StyleRules>,
     /// Kandidaten je URL und Element (08 AI-070, Nachtrag K4-35): Bereich 1–5, Standard 3.
@@ -162,6 +277,7 @@ impl Default for SuggestionConfig {
             meta: false,
             h1: false,
             alt: false,
+            h1_may_equal_title: DefaultOn::default(),
             style: StyleRules::default(),
             segment_styles: BTreeMap::new(),
             candidates: Self::CANDIDATES_DEFAULT,
@@ -283,9 +399,10 @@ impl Default for EmbeddingsConfig {
         Self {
             enabled: false,
             source_prompt: None,
-            similarity_enabled: false,
+            // INTEG-180, Nachtrag 22.12.2026: Der Hauptschalter allein genügt für beide Teilfunktionen.
+            similarity_enabled: true,
             similarity_threshold: 0.95,
-            low_relevance_enabled: false,
+            low_relevance_enabled: true,
             low_relevance_threshold: 0.4,
             only_indexable: true,
             rules: Vec::new(),
@@ -314,7 +431,23 @@ pub struct EmbeddingPairRule {
 /// K4-106 – keine Platzhalter). **Die eine Stelle** für „Aufgabe in 1.1 angeboten“: Modellwahl und Teilbudgets der App
 /// (`TaskRow::offered`) und die Element-Filter des Tabs „AI Suggestions“ (K4-106-N2) richten sich danach. Mit dem Bau
 /// einer Aufgabe kommt sie hier hinzu; gespeicherte Profilwerte anderer Aufgaben bleiben unverändert.
-pub const TASKS_OFFERED_1_1: [&str; 3] = ["decision", "suggest-title", "suggest-meta"];
+/// Seit 1.2 auch `decision-vision` (Bildfragen, 08 AI-030, Nachtrag 22.12.2026), `suggest-h1` (AI-074) und `suggest-alt`
+/// (AI-073) sowie die Embeddings (04 INTEG-180), das Redirect-Mapping `redirect-confirm` (AI-082),
+/// die internen Linkvorschläge `link-anchor` (AI-091), „Frag den Crawl“ `ask-sql` (AI-101) und der Maßnahmenplan
+/// `audit-summary` (AI-106).
+pub const TASKS_OFFERED_1_1: [&str; 11] = [
+    "decision",
+    "decision-vision",
+    "suggest-title",
+    "suggest-meta",
+    "suggest-h1",
+    "suggest-alt",
+    "redirect-confirm",
+    "link-anchor",
+    "ask-sql",
+    "audit-summary",
+    "embedding",
+];
 
 /// Ist die Aufgabe (`decision`, `suggest-h1`, …) in Release 1.1 angeboten ([`TASKS_OFFERED_1_1`])?
 pub fn task_offered(task: &str) -> bool {
@@ -335,6 +468,9 @@ pub struct AiAppSettings {
     pub redaction_patterns: Vec<String>,
     pub system_prompt: String,
     pub provider_endpoints: BTreeMap<String, ProviderEndpoint>,
+    /// Eigene Endpunkte (04 INTEG-161), höchstens fünf. Ohne eigenen Endpunkt fehlt der Schlüssel in der Datei.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom_endpoints: Vec<super::ai_custom::CustomEndpoint>,
 }
 impl Default for AiAppSettings {
     fn default() -> Self {
@@ -353,6 +489,7 @@ impl Default for AiAppSettings {
                     ..ProviderEndpoint::default()
                 },
             )]),
+            custom_endpoints: Vec::new(),
         }
     }
 }
@@ -552,6 +689,82 @@ pair_rules = [{ source_regex = "guide", target_regex = "shop" }]
         assert!(upgraded.contains("[ai]"));
         assert!(upgraded.contains("[embeddings]"));
         assert_eq!(CrawlConfig::load_str(&upgraded).unwrap().config, old);
+    }
+
+    // spec: AI-057
+    #[test]
+    fn local_language_check_is_on_by_default_and_checks_its_range() {
+        let default = CrawlConfig::default();
+        assert_eq!(default.ai.language_check.active(), Some(0.95));
+
+        let fixture = "schema_version = 2\n[ai.language_check]\nenabled = false\n";
+        let mut cfg = CrawlConfig::load_str(fixture).unwrap().config;
+        assert_eq!(cfg.ai.language_check.active(), None);
+        assert_eq!(cfg.ai.language_check.min_confidence, 0.95);
+        let text = cfg.to_osconfig_string().unwrap();
+        assert_eq!(CrawlConfig::load_str(&text).unwrap().config, cfg);
+
+        for (value, valid) in [
+            (0.0, true),
+            (1.0, true),
+            (-0.1, false),
+            (1.1, false),
+            (f64::NAN, false),
+        ] {
+            cfg.ai.language_check.min_confidence = value;
+            let reported = cfg
+                .validate()
+                .errors
+                .iter()
+                .any(|e| e.path == "ai.language_check.min_confidence");
+            assert_eq!(reported, !valid, "{value}");
+        }
+    }
+
+    // spec: AI-035 [M4]
+    // Ausführung je Frage im Profil: Rundreise über die Datei, ohne Eintrag kein Schlüssel in der Datei; fehlendes Modell
+    // ist nur bei einer aktiven Frage ein Fehler.
+    #[test]
+    fn routing_per_question_roundtrips_and_leftover_entries_do_not_block_saving() {
+        let fixture = r#"schema_version = 2
+[ai]
+active_questions = ["page-type"]
+[ai.routing.page-type]
+mode = "decisions-api"
+[ai.routing.own-question]
+mode = "structured-output"
+model = { provider = "anthropic", model = "mock", endpoint = "messages" }
+[ai.routing.deleted-question]
+mode = "structured-output"
+"#;
+        let mut cfg = CrawlConfig::load_str(fixture).unwrap().config;
+        assert_eq!(
+            cfg.ai.routing["page-type"].mode,
+            QuestionRoutingMode::DecisionsApi
+        );
+        assert_eq!(
+            cfg.ai.routing["own-question"]
+                .model
+                .as_ref()
+                .unwrap()
+                .provider,
+            "anthropic"
+        );
+        let text = cfg.to_osconfig_string().unwrap();
+        assert_eq!(CrawlConfig::load_str(&text).unwrap().config, cfg);
+        let routing_errors = |cfg: &CrawlConfig| {
+            cfg.validate()
+                .errors
+                .into_iter()
+                .filter(|e| e.path.starts_with("ai.routing"))
+                .map(|e| e.path)
+                .collect::<Vec<_>>()
+        };
+        assert!(routing_errors(&cfg).is_empty());
+        cfg.ai.active_questions.push("deleted-question".into());
+        assert_eq!(routing_errors(&cfg), ["ai.routing.deleted-question.model"]);
+        let empty = CrawlConfig::default().to_osconfig_string().unwrap();
+        assert!(!empty.contains("ai.routing"));
     }
 
     // spec: AI-037 [M4]

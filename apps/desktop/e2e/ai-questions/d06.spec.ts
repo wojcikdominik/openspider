@@ -77,6 +77,7 @@ test("Bibliotheksdialog: Aktivieren, Bearbeiten als Kopie, Segment-Hinweis; axe 
   await library.locator('tr[data-question-id="soft-404"]').getByRole("button", { name: "Edit" }).click();
   const editor = page.getByRole("dialog", { name: /^Edit question: / });
   await expect(editor).toBeVisible();
+  await editor.getByRole("tab", { name: "JSON" }).click();
   await expect(editor.getByRole("textbox", { name: "Question file (JSON)" })).toHaveValue(/"soft-404-custom"/);
   await expect(editor.getByText(/^Valid\. Version after saving: /)).toBeVisible();
   await axe(page, "[data-ai-question-editor]");
@@ -125,8 +126,8 @@ test("Bibliotheksdialog: Aktivieren, Bearbeiten als Kopie, Segment-Hinweis; axe 
 // spec: AI-030 [M4]
 // spec: AI-031 [M4]
 // Kriterien (1), (2), (6): Editor zeigt Fehler mit Feldangabe und speichert nichts; Export → Import identisch, Import mit anderer
-// Definition fragt „Ersetzen / Als Kopie speichern“; Import einer Bildfrage → Fehler mit Feldangabe `subject`, nichts gespeichert.
-test("Fragen-Editor und Import: Feldfehler, Konflikt mit Kopie, Bildfrage abgelehnt", async ({ alpha }) => {
+// Definition fragt „Ersetzen / Als Kopie speichern“; Import einer Bildfrage → übernommen und wählbar, ungültig → Feldfehler.
+test("Fragen-Editor und Import: Feldfehler, Konflikt mit Kopie, Bildfrage importiert", async ({ alpha }) => {
   test.setTimeout(120_000);
   const { page } = alpha;
   await alpha.open();
@@ -140,6 +141,7 @@ test("Fragen-Editor und Import: Feldfehler, Konflikt mit Kopie, Bildfrage abgele
   // (1) Ungültige Frage: Großbuchstabe in `id`.
   await library.getByRole("button", { name: "New question …" }).click();
   const editor = page.getByRole("dialog", { name: "New question" });
+  await editor.getByRole("tab", { name: "JSON" }).click();
   await editor.getByRole("textbox", { name: "Question file (JSON)" }).fill(fixture("invalid-uppercase-id.question.json"));
   await expect(editor.locator('[data-field="/id"]')).toBeVisible();
   await editor.getByRole("button", { name: "Save" }).click();
@@ -172,15 +174,21 @@ test("Fragen-Editor und Import: Feldfehler, Konflikt mit Kopie, Bildfrage abgele
   await dialog.getByRole("button", { name: "Import", exact: true }).click();
   await expect(library.getByText("The question product-page already exists with an identical definition.")).toBeVisible();
 
-  // (6) Bildfrage → Fehler mit Feldangabe `subject`, Bibliothek unverändert.
+  // (6) Bildfrage: ungültig (ohne Feld `image`) → Fehler mit Feldangabe, nichts gespeichert; gültig → importiert und wählbar.
+  // Umgeschrieben auf 1.2 (08 AI-030, Nachtrag 22.12.2026): Ja des Nutzers vom 22.12.2026 (K2-63).
   const stored = await profileAi(alpha);
   await library.getByRole("button", { name: "Import …" }).click();
   dialog = page.getByRole("dialog", { name: "Import question" });
-  await dialog.getByRole("textbox", { name: "Content of the question file (JSON)" }).fill(fixture("image-alt.question.json"));
+  const content = dialog.getByRole("textbox", { name: "Content of the question file (JSON)" });
+  await content.fill(JSON.stringify({ ...(JSON.parse(fixture("image-alt.question.json")) as object), inputs: ["alt"] }));
   await dialog.getByRole("button", { name: "Import", exact: true }).click();
-  await expect(dialog.locator('[data-field="/subject"]')).toHaveText("Field /subject: Image questions are not supported in this version");
+  await expect(dialog.locator('[data-field^="/inputs"]').first()).toBeVisible();
   await axe(page, "[data-ai-import]");
   expect(await profileAi(alpha)).toEqual(stored);
-  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await content.fill(fixture("image-alt.question.json"));
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  const imageRow = library.locator('tr[data-question-id="image-alt"]');
+  await expect(imageRow).toHaveAttribute("data-state", "ok");
+  await expect(imageRow.getByRole("checkbox", { name: "Alt Text Matches active" })).toBeEnabled();
   await expect(library).toBeVisible();
 });

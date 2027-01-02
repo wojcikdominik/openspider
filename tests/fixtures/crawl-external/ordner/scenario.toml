@@ -1,0 +1,79 @@
+# Szenario crawl-external/ordner (CRAWL-009, CRAWL-010, CRAWL-156, Klärungen 1 und 2 zu S4/S5): Start /blog/ im
+# Unterordner-Modus. /shop/1 … /shop/8 und /shop/weiter → /shop/ziel liegen auf dem eigenen Host außerhalb des Ordners:
+# Sie werden einmal geprüft, ihre Links (/shop/tief-…) nie abgerufen. Das Bild /bilder/logo.png ist eine gewöhnliche
+# interne Ressource. /shop/1 bis /shop/8 stehen in der Quelle vor den Seiten im Ordner.
+
+[[route]]
+path = "/blog/"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Blog</title></head><body><h1>Blog</h1><a href=\"/shop/1\">/shop/1</a><a href=\"/shop/2\">/shop/2</a><a href=\"/shop/3\">/shop/3</a><a href=\"/shop/4\">/shop/4</a><a href=\"/shop/5\">/shop/5</a><a href=\"/shop/6\">/shop/6</a><a href=\"/shop/7\">/shop/7</a><a href=\"/shop/8\">/shop/8</a><a href=\"/shop/weiter\">/shop/weiter</a><a href=\"/blog/a\">/blog/a</a><a href=\"/blog/b\">/blog/b</a><img src=\"/bilder/logo.png\" alt=\"Bild\"></body></html>"
+
+[[route]]
+path = "/blog/a"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>A</title></head><body><h1>A</h1><a href=\"/blog/\">/blog/</a><a href=\"/blog/c\">/blog/c</a><a href=\"/shop/1\">/shop/1</a></body></html>"
+
+[[route]]
+path = "/blog/b"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>B</title></head><body><h1>B</h1><a href=\"/blog/a\">/blog/a</a></body></html>"
+
+[[route]]
+path = "/blog/c"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>C</title></head><body><h1>C</h1><a href=\"/shop/2\">/shop/2</a></body></html>"
+
+[[route]]
+path = "/shop/1"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Artikel 1</title></head><body><h1>Artikel 1</h1><a href=\"/shop/tief-1\">/shop/tief-1</a><img src=\"/shop/tief-1.png\" alt=\"Bild\"></body></html>"
+
+[[route]]
+path = "/shop/2"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Artikel 2</title></head><body><h1>Artikel 2</h1><a href=\"/shop/tief-2\">/shop/tief-2</a><img src=\"/shop/tief-2.png\" alt=\"Bild\"></body></html>"
+
+[[route]]
+path = "/shop/3"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Artikel 3</title></head><body><h1>Artikel 3</h1><a href=\"/shop/tief-3\">/shop/tief-3</a><img src=\"/shop/tief-3.png\" alt=\"Bild\"></body></html>"
+
+[[route]]
+path = "/shop/4"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Artikel 4</title></head><body><h1>Artikel 4</h1><a href=\"/shop/tief-4\">/shop/tief-4</a><img src=\"/shop/tief-4.png\" alt=\"Bild\"></body></html>"
+
+[[route]]
+path = "/shop/5"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Artikel 5</title></head><body><h1>Artikel 5</h1><a href=\"/shop/tief-5\">/shop/tief-5</a><img src=\"/shop/tief-5.png\" alt=\"Bild\"></body></html>"
+
+[[route]]
+path = "/shop/6"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Artikel 6</title></head><body><h1>Artikel 6</h1><a href=\"/shop/tief-6\">/shop/tief-6</a><img src=\"/shop/tief-6.png\" alt=\"Bild\"></body></html>"
+
+[[route]]
+path = "/shop/7"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Artikel 7</title></head><body><h1>Artikel 7</h1><a href=\"/shop/tief-7\">/shop/tief-7</a><img src=\"/shop/tief-7.png\" alt=\"Bild\"></body></html>"
+
+[[route]]
+path = "/shop/8"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Artikel 8</title></head><body><h1>Artikel 8</h1><a href=\"/shop/tief-8\">/shop/tief-8</a><img src=\"/shop/tief-8.png\" alt=\"Bild\"></body></html>"
+
+[[route]]
+path = "/shop/weiter"
+status = 301
+location = "/shop/ziel"
+
+[[route]]
+path = "/shop/ziel"
+content_type = "text/html; charset=utf-8"
+body = "<!doctype html><html><head><meta charset=\"utf-8\"><title>Ziel</title></head><body><h1>Ziel</h1><a href=\"/shop/tief-ziel\">/shop/tief-ziel</a></body></html>"
+
+[[route]]
+path = "/bilder/logo.png"
+content_type = "image/png"
+body = "PNG"

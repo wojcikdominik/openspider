@@ -25,17 +25,45 @@ async function resolve(ref,file,fragment=true){
     if(fragment&&url.hash){const ids=tags(texts.get(target)??'').map(t=>t.a.id);if(!ids.includes(decodeURIComponent(url.hash.slice(1))))fail(file,`missing fragment ${ref}`);}
     return target;
 }
+const contact=(await readFile(new URL('./teile/kontakt.txt',import.meta.url),'utf8')).trim(),contactPages=new Set(['/teams/','/enterprise/','/en/teams/','/en/enterprise/']);
 function checkExternal(ref,file,isLink=false){
     if(ref.startsWith('data:')){if(!ref.startsWith('data:image/'))fail(file,'unexpected inline resource');return;}
     let url;try{url=new URL(ref,origin);}catch{fail(file,`invalid resource ${ref}`);return;}
     if(url.origin===origin)return;
     if(isLink&&url.protocol==='https:'&&url.hostname==='github.com')return;
+    // Teams and Enterprise have no form: exactly the address from the legal notice, on exactly these pages.
+    if(isLink&&url.protocol==='mailto:'&&url.pathname===contact&&contactPages.has(new URL(pageURL(file)).pathname))return;
     fail(file,`external resource or disallowed link ${ref}`);
 }
 // Dynamic endpoints served by the web server (website/api), not by static files; forms must POST to them.
 const formEndpoints=new Set(['/api/feedback']);
 // Same-origin progressive enhancement only; every page must work without these scripts.
-const allowedScripts=new Set(['/assets/beta-feedback.js']);
+const allowedScripts=new Set(['/assets/beta-feedback.js','/assets/netz.js','/assets/faden.js','/assets/inhalt.js','/assets/zeitachse.js']);
+// The current stable version has one source: website/changelog/releases.json. build-changelog.py writes it into every
+// element with data-release; any other text that calls a version "current" must not contradict it.
+const {releases}=JSON.parse(await readFile(new URL('./changelog/releases.json',import.meta.url),'utf8'));
+const stable=releases.filter(r=>/^\d+\.\d+\.\d+$/.test(r.version));
+const key=r=>r.version.split('.').map(Number);
+const latest=stable.reduce((a,b)=>{const x=key(a),y=key(b);const i=x.findIndex((n,j)=>n!==y[j]);return i<0||x[i]>y[i]?a:b;});
+const changelogPages=new Set(['/neuigkeiten/','/en/changelog/']);
+const currentCue=/aktuell\w*(?: stabile\w*)? version|neueste\w*(?: \w+)? version|ist da\b|gilt für|current(?: stable)? version|latest(?: \w+)? version|\bis out\b|\bcovers\b|(?:^|\s)version \d+(?:\.\d+)+\s*$/i;
+const decode=s=>s.replace(/&nbsp;/g,' ').replace(/&amp;/g,'&');
+function checkCurrentVersion(file,text,metas){
+    for(const m of text.matchAll(/<(\w+)\b[^>]*\bdata-release="([^"]*)"[^>]*>([^<]*)<\/\1>/g)){
+        if(m[2]==='version'){if(m[3]!==latest.version)fail(file,`data-release version ${m[3]} is not the latest stable ${latest.version} (run build-changelog.py)`);}
+        else if(m[2]==='date'){if(attrs(m[0].slice(0,m[0].indexOf('>'))).datetime!==latest.date)fail(file,`data-release date is not ${latest.date} (run build-changelog.py)`);}
+        else fail(file,`unknown data-release ${m[2]}`);
+    }
+    // Inline tags stay part of the sentence, block tags end it; "20. November" does not.
+    const body=text.replace(/<!--[\s\S]*?-->|<(script|style|pre)\b[\s\S]*?<\/\1>/g,'\n').replace(/<\/?(?:a|b|strong|em|code|span|time)\b[^>]*>/g,'').replace(/<[^>]+>/g,'\n');
+    const parts=[...body.split('\n'),...metas.map(a=>a.content??'')].flatMap(s=>decode(s).split(/(?<!\d)[.!?]\s+/));
+    for(const s of parts){
+        // "OpenSpider 1.0.3 or later" names a requirement, not the current version.
+        const named=[...s.matchAll(/\bOpenSpider (\d+\.\d+(?:\.\d+)?(?:-\w+\.\d+)?)(?!\.?\d| oder neuer| or later)/g)].map(m=>m[1]);
+        if(currentCue.test(s))named.push(...[...s.matchAll(/\b(?:version(?: ist| is)?|v) ?(\d+\.\d+(?:\.\d+)?(?:-\w+\.\d+)?)/gi)].map(m=>m[1]));
+        for(const v of new Set(named))if(v!==latest.version)fail(file,`"${s.trim().slice(0,90)}" names ${v} as current, latest stable is ${latest.version}`);
+    }
+}
 const titles=new Set(),descriptions=new Set(),pages=new Map();
 for(const [file,text] of texts){
     const ts=tags(text);
@@ -49,7 +77,8 @@ for(const [file,text] of texts){
         if(t.a.srcset)for(const candidate of t.a.srcset.split(',')){const ref=candidate.trim().split(/\s+/)[0];checkExternal(ref,file);await resolve(ref,file);}
         if(t.a.style&&/url\s*\(|@import/i.test(t.a.style))fail(file,'put resource styles in checked CSS');
         if(t.name==='img'&&!Object.hasOwn(t.a,'alt'))fail(file,'img missing alt');
-        if(t.name==='script'&&t.a.type!=='application/ld+json'&&!allowedScripts.has(t.a.src))fail(file,'unexpected executable script');
+        if(t.name==='img'&&/^\d+ ?[×x] ?\d+$/.test(t.a.alt??''))fail(file,'img alt is only a size');
+        if(t.name==='script'&&t.a.type!=='application/ld+json'&&!allowedScripts.has(t.a.src?.replace(/\?v=\d+$/,'')))fail(file,'unexpected executable script');
         if(t.name==='form'&&!t.a.action)fail(file,'form without action');
     }
     if(file.endsWith('.css')){
@@ -63,6 +92,10 @@ for(const [file,text] of texts){
     if(title.length!==1||!title[0][1].trim())fail(file,'expected one nonempty title');
     else if(titles.has(title[0][1]))fail(file,'duplicate title');else titles.add(title[0][1]);
     if(ds.length!==1)fail(file,'expected one description');else if(descriptions.has(ds[0].content))fail(file,'duplicate description');else descriptions.add(ds[0].content);
+    // OpenSpider reports descriptions over 155 characters; our own pages must pass.
+    if(ds[0]){const n=[...ds[0].content.replace(/&quot;/g,'"').replace(/&(?:amp|lt|gt|#39);/g,'x')].length;if(n>155)fail(file,`description has ${n} characters, limit is 155`);}
+    // A strict Content-Security-Policy (no 'unsafe-inline') must be enough.
+    if(ts.some(t=>t.name==='style'||t.a.style!==undefined||Object.keys(t.a).some(k=>/^on[a-z]+$/.test(k))))fail(file,'inline style or event handler');
     const canon=ts.filter(t=>t.name==='link'&&t.a.rel==='canonical');
     if(canon.length!==1||canon[0].a.href!==pageURL(file))fail(file,'canonical must match page URL');
     if(ts.filter(t=>t.name==='h1').length!==1)fail(file,'expected exactly one h1');
@@ -90,6 +123,9 @@ for(const [file,text] of texts){
     for(const m of metas.filter(m=>['og:image','twitter:image'].includes(m.property??m.name))){checkExternal(m.content,file);await resolve(m.content,file);}
     for(const m of text.matchAll(/<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g))try{const s=JSON.parse(m[1]);if(s['@type']!=='SoftwareApplication'||s.name!=='OpenSpider'||s['@context']!=='https://schema.org')fail(file,'unexpected structured data');}catch{fail(file,'invalid JSON-LD');}
     if(['/','/en/','/download/','/en/download/','/funktionen/','/en/features/'].includes(new URL(pageURL(file)).pathname)&&!text.includes('application/ld+json'))fail(file,'missing SoftwareApplication');
+    const pathname=new URL(pageURL(file)).pathname;
+    if(!changelogPages.has(pathname))checkCurrentVersion(file,text,metas);
+    if(['/','/en/','/download/','/en/download/'].includes(pathname)&&!text.includes('data-release="version"'))fail(file,'must name the current version through data-release');
     const noindex=metas.some(a=>a.name==='robots'&&/\bnoindex\b/i.test(a.content??''));
     pages.set(pageURL(file),{file,alternates,lang,noindex});
 }

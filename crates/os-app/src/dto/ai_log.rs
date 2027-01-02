@@ -21,6 +21,10 @@ pub struct CostLogArgs {
 pub struct CostLogTotals {
     pub task: String,
     pub model: String,
+    /// Anbieterkennung; gleiche Modellnamen verschiedener Anbieter haben eigene Summenzeilen (INTEG-161).
+    pub provider: String,
+    /// Zeilen ohne bekannten Preis; ab 1 trägt der Betrag „+ unbekannt“ (AI-013, Nachtrag 22.12.2026).
+    pub price_unknown: u64,
     pub requests: u64,
     pub input_tokens: u64,
     pub cached_input_tokens: u64,

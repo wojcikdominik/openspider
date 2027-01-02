@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/wojcikdominik/openspider/main/docs/spec/schemas/osconfig.schema.json",
+  "schema_version": 2,
+  "generator": "openspider 0.1.0",
+  "api": {
+    "psi": {
+      "enabled": true,
+      "local": true,
+      "lighthouse_path": "/opt/lighthouse/node_modules/lighthouse/cli/index.js"
+    }
+  }
+}

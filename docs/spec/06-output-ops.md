@@ -636,6 +636,7 @@ Menü „Bulk Export“. Alle Bulk-Exporte beziehen sich auf den gesamten Crawl 
   - [ ] Zwei Seiten mit identischem Inhaltsbereich → je Seite eine Zeile (Paar symmetrisch in beide Richtungen).
   - [ ] Bei Schwelle 90 % erscheinen Paare mit 89,9 % nicht, mit 90,0 % schon.
   - [ ] Exporte erfordern abgeschlossene Crawl-Analyse; sonst Hinweis „Crawl-Analyse ausführen“ und leerer Export.
+    - **Klarstellung 23.12.2026 (OS-Festlegung):** Maßgeblich sind nur die Schritte der Crawl-Analyse, aus denen der jeweilige Export seine Werte bezieht; ein offener fremder Schritt (z. B. Canonicals) sperrt ihn nicht. Fehlen bei `Semantically Similar` oder `Low Relevance Content` die Vektoren, nennt der Hinweis die fehlenden Embeddings und fordert nicht zur Crawl-Analyse auf (INTEG-180).
   - [ ] Seite mit 2 Rechtschreib- und 1 Grammatikfehler → `Spelling Errors` 2 Zeilen, `Grammar Errors` 1 Zeile, `Spelling & Grammar Errors` 3 Zeilen; Zeilenzahl kombiniert = Summe der beiden Einzelexporte (Invariante, Registry-Test).
   - [ ] `--bulk-export "Content:Spelling Errors,Content:Grammar Errors"` erzeugt `content_spelling_errors.csv` und `content_grammar_errors.csv`.
   - [ ] Fehler im Title werden mit `Page Section`=`Page Title` ausgegeben, Fehler im Fließtext mit `Page Section`=`Body`.
@@ -1600,6 +1601,7 @@ Menü „Datei → Zeitplanung“. Eine geplante Aufgabe ist eine Beschreibung v
 
 ### OUT-160 Aufgabenverwaltung
 - **Priorität:** P1
+- **Verweis (Nachtrag 22.12.2026):** CLOUD-015 ergänzt im Unterreiter „Lokale Dateien“ den Abschnitt „An die Cloud senden“; Reiter und Unterreiter bleiben gleich. Gilt erst mit der Umsetzung des ersten Schnitts von `12-evnxt.md` (Entwurf, dort Abschnitt G); bis dahin ändert sich an diesem Eintrag nichts.
 - **Beschreibung:** Liste aller Aufgaben mit Spalten `Name`, `Project`, `Next Run`, `Interval`, `Mode`, `Start URL / Source`, `Status` (Valid/Invalid), `Last Run Result`. Aktionen: Hinzufügen, Bearbeiten, Duplizieren, Löschen, Jetzt ausführen, Historie, Export/Import (OUT-170), Abbrechen eines laufenden Laufs (OUT-171); ab 1.x zusätzlich Pausieren/Fortsetzen eines laufenden Laufs (OUT-286, Nachtrag 09.11.2026).
 - **Eingaben/Konfiguration:** Der Aufgabendialog folgt der Reiterstruktur der Referenz, damit Umsteiger Felder an gewohnter Stelle finden (übernommen aus CRAWL-136): **Allgemein** (OUT-161), **Spider** (Modus, Start-URL/Listenquelle, Konfiguration, Auth-Profil, „Mit vorherigem Crawl vergleichen“ – OUT-162/163, OUT-152), **APIs** (OUT-164), **Exporte** mit den Unterreitern in dieser Reihenfolge: Ausgabe-Einstellungen, Tabellen, Lokale Dateien, Looker Studio (OUT-165/210), Vorlagen/Presets (OUT-075), Benachrichtigungen (OUT-281). Ein Schalter „Headless“ existiert nicht (OUT-163).
 - **Ausgabe:** Aufgabendateien + Registrierung beim Betriebssystem (OUT-166).
@@ -1903,6 +1905,7 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
 - **Akzeptanzkriterien:**
   - [ ] `gsheet` ohne Konto → Exit-Code 2 vor dem Crawl.
   - [ ] Unbekanntes Format → Exit-Code 2 mit Liste gültiger Werte.
+- **Klarstellung 28.12.2026 (OS-Festlegung, gemischte Aufrufe):** `md`, `html`, `pdf` und `docx` gelten nur für den Report `AI:Action Plan` (OUT-194), `csv`, `xls`, `xlsx` und `gsheet` nur für alle anderen Exporte. Nennt der Aufruf ein Format der einen Art, bleibt die andere bei ihrem Standard (`md` bzw. `csv`); die Ausgabe weist darauf hin, wenn andere Exporte deshalb als CSV entstehen. Eines der vier Dokumentformate ohne den Report `AI:Action Plan` → Exit-Code 2 vor dem Crawl. Ein PDF braucht Chromium: Soll der Aufruf den Plan erst erstellen (AI-022) und fehlt Chromium, endet er vor dem ersten Abruf mit Exit-Code 2 und dem Hinweis auf `--install-browser`; bei einem vorhandenen Plan ist es ein Exportfehler (Exit-Code 4).
 - **Testfixture:** CLI-Test.
 
 ### OUT-196 Zusätzliche Export-Optionen
@@ -1997,6 +2000,7 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
 
 ### OUT-204 Exit-Codes
 - **Priorität:** P0
+- **Verweis (Nachtrag 22.12.2026):** CLOUD-015 legt die Exit-Codes für das Senden an evnxt fest (`2` für Vorprüfungen, `4` für gescheitertes Senden eines gespeicherten Crawls). Gilt erst mit der Umsetzung des ersten Schnitts von `12-evnxt.md` (Entwurf, dort Abschnitt G); bis dahin ändert sich an diesem Eintrag nichts.
 - **Beschreibung:** Eindeutige Rückgabewerte für Automatisierung **(OS-Festlegung)**.
 - **Ausgabe:** `0` Erfolg (auch mit Warnungen, außer `--strict`); `1` unerwarteter interner Fehler; `2` Aufruf-/Konfigurationsfehler (vor dem Crawl erkannt); `3` Crawl konnte nicht durchgeführt werden (z. B. Crawl-Datei nicht schreibbar, Datenträger voll; mit `--fail-on-start-error` auch Start-URL nicht erreichbar); `4` Crawl erfolgreich, aber mindestens ein Export fehlgeschlagen (bzw. Warnungen bei `--strict`); `130` durch Benutzer (SIGINT/Strg+C) abgebrochen.
 - **Akzeptanzkriterien:**
@@ -2006,6 +2010,7 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
 
 ### OUT-205 Fortschritt und maschinenlesbare Ausgabe
 - **Priorität:** P1
+- **Verweis (Nachtrag 22.12.2026):** CLOUD-015 ergänzt die Phase `send` zwischen `export` und `notify`, nur wenn gesendet wird. Gilt erst mit der Umsetzung des ersten Schnitts von `12-evnxt.md` (Entwurf, dort Abschnitt G); bis dahin ändert sich an diesem Eintrag nichts.
 - **Beschreibung:** stdout bleibt für Nutzdaten (z. B. `--list-crawls`, `--help`) reserviert; Fortschritt und Logs gehen nach stderr. Mit `--progress json` (Alias `--json-progress`, übernommen aus CRAWL-135) wird je Sekunde (max.) eine JSON-Zeile mit `{"phase","crawled","queued","errors","elapsed_s","eta_s"}` auf stderr ausgegeben **(OS-Festlegung;** Felder des Crawl-Fortschritts siehe CRAWL-130).
 - **Akzeptanzkriterien:**
   - [ ] Ohne TTY keine Fortschrittsbalken/ANSI-Sequenzen.
@@ -2210,6 +2215,7 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
 
 ### OUT-228 Crawl-Verwaltung
 - **Priorität:** P1
+- **Verweis (Nachtrag 22.12.2026):** CLOUD-010 und CLOUD-013 ergänzen bei verbundenem evnxt-Konto die Aktion „An die Cloud senden…“ und die Spalte `Cloud`. Gilt erst mit der Umsetzung des ersten Schnitts von `12-evnxt.md` (Entwurf, dort Abschnitt G); bis dahin ändert sich an diesem Eintrag nichts.
 - **Beschreibung:** Jeder Crawl wird automatisch fortlaufend gespeichert (auch bei Absturz/Stromausfall bis zum letzten Commit) und erscheint in der Crawl-Verwaltung (Datei → Crawls). Führend für Datei- und Projektverwaltung (CRAWL-128, CRAWL-143 und UI-124 verweisen hierher); führend für die Pause-/Fortsetzungs-Semantik und die Status-Zuordnung bei Abbruch sind CRAWL-128/CRAWL-143 (bzw. CRAWL-125/126).
 - **Eingaben/Konfiguration:** Aktionen (Kontextmenü und Schaltflächen, per Tastatur erreichbar): Öffnen, Umbenennen, in Projekt verschieben, Projekt anlegen/umbenennen/sperren, Duplizieren, Exportieren (`.ospider`), Importieren, Löschen, ID kopieren, Sperren/Entsperren, Zum Vergleich wählen, Im Dateimanager zeigen (OS-Erweiterung), **[P2]** Projekt exportieren (alle Crawls eines Projekts als ZIP, OS-Erweiterung); Mehrfachauswahl für Löschen, Sperren, Verschieben, Exportieren (übernommen aus CRAWL-128/143); Filter „Anzeigen: Crawls / Vergleiche / alle“; Suche (Strg/Cmd+F).
 - **Ausgabe:** Tabelle `Project`, `Name`, `Mode`, `Start URL`, `Started`, `Duration`, `URLs`, `Size on Disk`, `Status` (Running/Paused/Completed/Incomplete/Failed), `Locked`, `ID`.
@@ -2568,6 +2574,9 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
   - [ ] Hilfe → „Neuigkeiten“ zeigt die Notes der aktuellen Version, auch ohne Update.
   - [ ] Bedienung nur per Tastatur möglich, Esc schließt, Fokus kehrt zurück; axe ohne kritische oder schwerwiegende Verstöße (UI-126).
   - [ ] Kein Netzwerkzugriff beim Anzeigen (Netzwerkmitschnitt bzw. Test mit blockiertem Netz).
+- **Nachtrag 22.12.2026:** Nach einem Rückfall auf eine ältere Version ist diese die zuletzt gestartete; das nächste Update kündigt seine Neuigkeiten erneut an. Ist die gespeicherte Version nicht lesbar, gilt sie als unbekannt: Die App zeigt nichts und speichert die laufende Version. Der Übergang oben gilt nur, wenn die gespeicherte Version fehlt.
+  - [ ] Gestartet 1.0.0-beta.4, danach 1.0.0-beta.3, danach wieder 1.0.0-beta.4 → beim letzten Start Dialog mit den Notes von beta.4.
+  - [ ] Unlesbare gespeicherte Version (z. B. „vier“) → kein Dialog; gespeicherte Version danach = aktuelle.
 - **Testfixture:** Profilverzeichnisse mit gespeicherter Version beta.2/beta.3/beta.4, leeres Profil, Profil mit Einstellungen ohne gespeicherte Version; eingebettete Test-Notes für mehrere Versionen.
 
 ---
@@ -2879,6 +2888,36 @@ Ein eigenes Konsolen-Binary `openspider` (Crate `os-cli`) bietet alle Funktionen
   2. **Beschreibungen in `q_columns`** (vorläufig, Entscheidung steht aus): Die Texte zu `q_urls.crawled` („1 = die URL wurde abgerufen …“) und zu `q_columns.type` („INTEGER, REAL oder TEXT“) sind unverändert, weil die Goldens der bisherigen Sichten alle bisherigen Zeilen unverändert enthalten müssen. Maßgeblich sind die Klarstellung zu `crawled` oben und die Erweiterung der Typregel um `BLOB`. Offen ist, ob die beiden Beschreibungen angepasst werden und die Goldens dafür diese Zeilen ändern dürfen.
   3. **„Anmeldedaten“ in der Suche nach Geheimnissen** (vorläufig, Entscheidung steht aus): Gesucht wird nach Kennwort und daraus gebildetem Basic-Token, nicht nach dem Benutzernamen. Der Benutzername ist Teil der Konfiguration und kann in `q_config.osconfig` stehen. Offen ist, ob der Benutzername als Anmeldedatum gilt und aus `q_config` herausgehalten werden soll.
 
+### OUT-277 Lesesichten für robots.txt und Sitemap-Dateien
+- **Priorität:** P1
+- **Meilenstein:** 1.2 (Beta-Kanal, OUT-254), Paket S2b (`docs/plan/serverbetrieb.md`). Festlegung des Orchestrators vom 22.12.2026 nach dem Vergleichslauf der Cloud-Seite (bisheriger Crawler gegen Crawl-Datei): Ohne diese Angaben kann ein fremder Leser keine Befunde zu robots.txt rechnen und meldet fälschlich defekte Sitemaps.
+- **Beschreibung:** **(OS-Festlegung)** Additive Erweiterung der Leseschnittstelle nach OUT-234; `read_api_version` bleibt `1`.
+  - **`q_robots_files`** – eine Zeile je Origin, dessen robots.txt der Crawl geprüft hat: `origin`, `robots_url`, `fetch_status` (`ok`, `not_found`, `unreachable`, `ignored`, `custom` für eine vom Nutzer hinterlegte robots.txt), `status_code` (`NULL` ohne HTTP-Antwort), `attempts`, `body` (Text, höchstens 500 KiB wie gespeichert; `NULL`, wenn keiner vorliegt), `fetched_at`.
+  - **`q_sitemaps`** – eine Zeile je verarbeiteter Sitemap-Datei: `sitemap_id`, `sitemap_url` (angefragte Adresse), `final_url` (Adresse nach Weiterleitungen; gleich `sitemap_url`, wenn es keine gab; `NULL` in Dateien, die das nicht kennen), `kind`, `parent_sitemap_id`, `depth`, `found_via`, `status_code`, `error`, `entries`, `invalid_entries`, `size_bytes`.
+  - **`q_sitemap_urls`** bekommt am Ende die Spalten `sitemap_id`, `loc_raw` (Wert aus `<loc>`, wie er in der Datei steht), `changefreq` und `priority`. Die bisherigen Spalten bleiben unverändert.
+  - Die Werte stammen aus dem, was der Crawl ohnehin speichert; neu gespeichert wird nur `final_url`. Der Rohinhalt der Sitemap-Dateien wird weiterhin nicht gespeichert.
+  - `q_robots_files.body` ist Inhalt fremder Websites; `q_robots_files` steht deshalb wie `q_page_html` nicht auf der Positivliste der KI-Abfrage. Das MCP-Werkzeug `sql_query` (AGENT-014) bleibt unverändert.
+- **Akzeptanzkriterien:**
+  - [ ] Alle neuen Spalten stehen in `q_columns` mit Typ und Beschreibung; der Lückentest aus OUT-234 gilt auch für sie.
+  - [ ] robots.txt mit 200, 404 und 503 sowie ein nicht erreichbarer Host → je eine Zeile mit dem passenden `fetch_status` und `status_code`; `body` ist bei 200 gleich dem ausgelieferten Text.
+  - [ ] Sitemap-Index mit zwei Kindern, davon eines mit 404 → drei Zeilen in `q_sitemaps`; die Kinder nennen den Index in `parent_sitemap_id`, das fehlende trägt `status_code = 404`.
+  - [ ] `/sitemap.xml` leitet per 301 auf `/sitemap-1.xml` weiter → eine Zeile mit `sitemap_url` = `/sitemap.xml` und `final_url` = `/sitemap-1.xml`.
+  - [ ] `q_sitemap_urls` nennt `loc_raw`, `changefreq` und `priority` in der Form aus dem Nachtrag vom 22.12.2026; `sitemap_id` verweist auf `q_sitemaps`.
+  - [ ] Eine aus älterem Schema migrierte Datei liefert dieselben Zeilen wie eine neue, bis auf `final_url` = `NULL`.
+  - [ ] Der Beispielleser `scripts/ci/read_api_smoke.py` liest beide Sichten; das Golden aus OUT-234 ist ergänzt, bestehende Zeilen sind unverändert.
+- **Testfixture:** `out-basic-site`; Sitemap-Fixture mit Index, Weiterleitung und fehlendem Kind; Hosts mit den vier robots.txt-Fällen.
+- **Offen:** Wird eine Kind-Sitemap von zwei Indexdateien genannt, steht sie nur unter der ersten. Ob ein Leser beide Verweise braucht, klärt die Cloud-Seite.
+- **Nachtrag 22.12.2026 (Festlegungen des Orchestrators, Lücken aus der Abnahme):** Die Sichten geben wieder, was der Crawl gespeichert hat; sie ändern am Einlesen nichts.
+  - **`changefreq`:** Text in Kleinschreibung, ohne Leerraum am Rand (`Weekly` → `weekly`), auch bei unbekannten Werten; fehlt die Angabe, `NULL`.
+  - **`priority`:** `REAL`; nicht lesbare Angaben (`hoch`, `0,5`, `NaN`) sind `NULL`. Der Wertebereich wird nicht geprüft.
+  - **`loc_raw`:** der Text des Elements nach dem XML-Lesen, also mit aufgelösten Zeichenverweisen (`&amp;` → `&`) und ohne Leerraum am Rand, sonst unverändert.
+  - **`q_robots_files`:** Im Modus „robots.txt ignorieren“ wird keine robots.txt abgerufen, es gibt keine Zeile; `ignored` bleibt als Wert für künftige Fälle reserviert.
+  - **`q_sitemaps.status_code`:** ohne HTTP-Antwort `NULL`, wie bei `q_robots_files`. **`entries`** zählt alle Einträge der Datei, auch ungültige; `invalid_entries` nennt deren Zahl.
+  - **`found_via`:** `start`, `list`, `config`, `robots`. Kinder eines Index tragen den Wert des Index.
+  - **Mehr als fünf Weiterleitungen:** Abbruch; `final_url` ist die letzte angefragte Adresse, `status_code` deren 3xx-Status, `entries` ist 0.
+  - **Doppelte Adresse in einer Datei:** eine Zeile je URL und Sitemap-Datei, nicht je Eintrag; das präzisiert OUT-234.
+  - **`kind`:** `urlset`, `index`, `invalid` (nicht lesbar oder keine 2xx-Antwort). „sitemapindex“ in TECH-210 meint das XML-Element, nicht den gespeicherten Wert.
+
 ---
 
 ## 14 Benachrichtigungen & Automatisierungs-Schnittstellen
@@ -3052,6 +3091,12 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - **Weiterhin nicht steuerbar** aus der App: Stoppen (für geplante Läufe bleibt „Abbrechen“), Threads, Konfiguration.
   - Das erste SIGINT eines CLI-Laufs pausiert und beendet weiterhin den Prozess (CRAWL-126, OUT-206); der Steuerkanal ändert daran nichts.
 - **Ausgabe:** Schaltflächen „Pausieren“/„Fortsetzen“ für fremde Crawls in der Crawl-Verwaltung (OUT-228), in der Kopfleiste eines geöffneten fremden Crawls (UI-003) und in der Aufgabenliste; Tooltip bei nicht erreichbarem Besitzer „Besitzerprozess nicht erreichbar – Steuerung nicht möglich“. CLI-Lauf: Zeile auf stderr bei Pause und Fortsetzen; `--progress json` (OUT-205) meldet die Phase `paused`.
+- **Klarstellung 29.12.2026 (Festlegung des Orchestrators):**
+  - Zeit in der Pause zählt nicht zur „Max. Laufzeit (h)“ einer Aufgabe (OUT-171); dafür gibt es die eigene Pause-Höchstdauer.
+  - Die Pause-Höchstdauer gilt je Pause, nicht für alle Pausen zusammen. Kaputte und zu große Steuerdateien löscht der Besitzer wie abgelaufene, ohne sie auszuführen. Ein wartender Crawl ist in der App geschützt wie ein laufender.
+  - Ein MCP-Server über STDIO hat keine Pause-Höchstdauer: Er endet mit seinem Client, der Crawl bleibt dann ein gewöhnlicher pausierter Crawl.
+  - Umbenennen eines laufenden oder wartenden Crawls ist auf der Kommandozeile erlaubt (OUT-287), in der App bleibt es wie bisher gesperrt.
+  - Wartet ein Crawl nur wegen pausierter Hosts (CRAWL-149, Zustand `Paused` ohne angehaltene Engine), hebt „Fortsetzen“ aus einem anderen Prozess alle Host-Pausen auf.
 - **Akzeptanzkriterien:**
   - [ ] CLI-Crawl von `out-basic-site` (verlangsamt), App „Pausieren“: Innerhalb von 3 s startet keine neue Anfrage (Request-Log), die Verwaltung zeigt `Paused` mit Zusatz, der Prozess läuft weiter, `owner_pid` ist gesetzt.
   - [ ] „Fortsetzen“: Der Prozess crawlt zu Ende, erzeugt die angeforderten Exporte und endet mit Exit-Code 0; URL-Menge, Statuscodes und Tiefen sind identisch mit einem ununterbrochenen Lauf.
@@ -3087,6 +3132,10 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - Die App-Verwaltung erhält dieselbe Aktion „Projekt löschen“ (bisher nicht vorhanden) mit denselben Regeln.
 - **Ausgabe:** Ohne `--json` eine Zeile je Objekt auf stdout (`deleted <id> <name> (<größe>)`, `refused <id>: <grund>` …). Mit `--json` ein Objekt `{"action", "ok", "results": [{"id"|"project", "result": "done"|"refused"|"failed", "reason", "freed_bytes"?, "comparisons"?}]}`; Gründe als stabile Schlüssel: `not_found`, `locked`, `project_locked`, `running`, `owner_waiting`, `name_exists`, `project_not_found`, `project_not_empty`, `confirmation_required`, `io_error`.
 - **Exit-Codes (nach OUT-204):** `0` alles ausgeführt; `2` Aufruf- oder Prüffehler, nichts geändert (unbekannte ID, gesperrt, laufend, Name vergeben, fehlende Bestätigung); `3` Dateisystemfehler während der Ausführung (Teilausführung möglich, siehe Ausgabe); `1` interner Fehler.
+- **Klarstellung 29.12.2026 (Festlegung des Orchestrators):**
+  - Doppelte IDs in einer Liste zählen einmal. Gesperrte Crawls dürfen verschoben, aber nicht gelöscht oder umbenannt werden. Die Meldung unterscheidet `locked` (Crawl selbst) und `project_locked` (Projekt).
+  - Ein Projekt darf so umbenannt werden, dass sich nur Groß- und Kleinschreibung ändern.
+  - Felder von `--list-projects --json`: `name`, `crawls`, `size_bytes`, `locked`.
 - **Akzeptanzkriterien:**
   - [ ] `--delete-crawl <id> --yes --json` löscht die Datei, gibt `freed_bytes` = Dateigröße aus und Exit-Code 0; `--list-crawls` enthält die ID danach nicht mehr.
   - [ ] `--delete-crawl <gesperrt> --yes` → Exit-Code 2, `reason = locked`, Datei unverändert (übernimmt das Kriterium aus OUT-228).
@@ -3100,6 +3149,7 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - [ ] Schreibgeschützter Crawl-Ordner: `--delete-crawl` → Exit-Code 3, `reason = io_error`.
   - [ ] Bei geöffneter App erscheint die Änderung innerhalb von 2 s in der Crawl-Verwaltung (E2E-Test).
 - **Testfixture:** Crawl-Verwaltung mit 3 Projekten (eines gesperrt, eines leer) und 6 Crawls (einer gesperrt, einer laufend mit simuliertem Heartbeat, einer in einem gespeicherten Vergleich); schreibgeschützter Ordner.
+- **Klarstellung 29.12.2026 (Festlegung des Orchestrators):** In der App läuft „Projekt löschen“ wie das Löschen von Crawls als Hintergrundauftrag mit Fortschritt.
 
 ### OUT-288 Konfigurationsprofile auch als JSON
 - **Priorität:** P1
@@ -3120,6 +3170,12 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - [ ] `--convert-config a.osconfig b.osconfig.json` schreibt JSON, meldet verlorene Kommentare auf stderr und endet mit Exit-Code 0; ungültige Eingabe → Exit-Code 2 mit Zeile/Spalte.
   - [ ] Keine Geheimnisse in JSON-Dateien (OUT-225, Volltextsuche nach Testgeheimnissen).
 - **Testfixture:** `tests/fixtures/config/` um JSON-Gegenstücke ergänzt; Datei mit Kommentaren; Datei mit `null`-Werten und `$schema`.
+- **Klarstellung 28.12.2026 (Festlegung des Orchestrators):**
+  - `--convert-config` ersetzt eine vorhandene Ausgabedatei nur mit `--overwrite`; ohne die Angabe bleibt sie unverändert und der Aufruf endet mit Exit-Code 2. Lässt sich die Ausgabe nicht schreiben, endet er mit Exit-Code 3.
+  - Fehlt in einem Abschnitt ein Feld, gilt der Standardwert dieses Abschnitts, auch wenn der übrige Abschnitt angegeben ist (TOML und JSON).
+  - Meldungen zu falschen Typen nennen Feldpfad, gefundenen und erwarteten Typ, nie den Wert (OUT-225). Ausnahme: Bei Auswahlfeldern außerhalb von `auth` und `http.headers` darf ein Wert aus höchstens 24 ASCII-Buchstaben und Unterstrichen genannt werden (Tippfehler wie `turbo`).
+  - Ein doppelter Schlüssel im selben Objekt ist ein Fehler mit Zeile und Spalte, die Datei wird nicht geladen. Datumswerte aus TOML stehen in JSON als Text.
+  - `null` als Feldwert gilt als fehlendes Feld (Standardwert); `null` als Element einer Liste ist ein Fehler, die Datei wird nicht geladen.
 
 ### OUT-289 Seiten als Markdown: Ansicht, Bulk-Export und MCP
 - **Priorität:** P1
@@ -3145,6 +3201,16 @@ Die folgenden Einträge sind **OpenSpider-Festlegungen (OS-Festlegung, Nutzerent
   - **Ansicht (UI-041):** Der Umschalter „HTML | Sichtbarer Text“ erhält „Markdown“; Diff zwischen Original und gerendert zeilenbasiert; Schaltflächen „Kopieren“ und „Als .md speichern“.
   - **Bulk-Export „Web: All Page Markdown“** (Menü Bulk-Export → Web, CLI `--bulk-export "Web:All Page Markdown"`): Ordner `page_markdown/` mit einer `.md`-Datei je interner HTML-URL mit Status 200 und gespeichertem HTML, Dateinamen nach den Regeln von OUT-045, dazu `index.csv` (`Address`, `File`, `Source Type`). Seiten ohne gespeichertes HTML fehlen und werden in `index.csv` nicht aufgeführt; ist für keine Seite HTML gespeichert, ist der Export deaktiviert (CLI: Exit-Code 2 vor dem Crawl nach OUT-203, wenn „HTML speichern“ im Profil aus ist).
   - **MCP:** `url_content(crawl_id, url, format = "markdown")` (AGENT-017) liefert dieselbe Umwandlung (Quelle wie dort: gerendert, falls gespeichert, sonst Original; Umfang Inhaltsbereich; ohne Kopfdaten) im Untrusted-Datenblock (AGENT-004) mit Kürzung nach `max_chars`.
+- **Klarstellung 29.12.2026 (Festlegung des Orchestrators):**
+  - Ein Link, der nur Bilder enthält, wird zum Bild im Link (`[![Alt](Bild)](Ziel)`); der Bild-Alt allein steht nur dann als Linktext, wenn das Bild selbst entfällt (`data:`).
+  - Der Bulk-Export nimmt je Seite das gerenderte HTML, falls gespeichert, sonst das Original (wie MCP); eine eigene Auswahl gibt es nicht. Die Quelle steht in den Kopfdaten und in `index.csv`.
+  - Tabellenzeilen vor der ersten Zeile mit `th` stehen als Absätze vor der Tabelle; Überschriften in Zellen werden Text; leere Listenpunkte entfallen; Links und Bilder in Codeblöcken entfallen, ihr Text bleibt.
+  - Maskiert werden zusätzlich `<`, `&`, `~` und `!`, wo Markdown oder HTML sie sonst deuten würde: Text der Seite wird nie zu wirksamem HTML.
+  - Hervorhebungen müssen nach CommonMark auch als solche lesbar sein, auch wenn direkt an der Grenze ein Satzzeichen steht (`<b>Preis:</b>10`). Lässt sich das mit Sternchen nicht ausdrücken, entfällt die Hervorhebung; sichtbare Sternchen im Fließtext sind ein Fehler.
+  - Leerzeilen in Codeblöcken bleiben, wie sie im Original stehen; „höchstens eine Leerzeile“ gilt außerhalb davon. `data:`-Links werden wie `javascript:`-Links zu reinem Text.
+  - Die Kommandozeile lehnt den Export vor dem Crawl nur ab, wenn das Profil weder Original- noch gerendertes HTML speichert (gerendertes zählt nur mit JavaScript-Rendering). Enthält ein geladener Crawl kein HTML, gilt das Verhalten der übrigen HTML-Exporte (OUT-045): Hinweis, keine Dateien.
+  - Als Text eines Bildes im Codeblock zählt sein Alt-Text. Geschützte Leerzeichen (`&nbsp;`) sind kein Leerraum im Sinn der HTML-Regeln und bleiben erhalten. Maskiert wird der zusammengesetzte Text, auch über Elementgrenzen hinweg (`&amp;<span>lt;</span>`).
+  - Obergrenzen: 64 Verschachtelungsebenen, rund 64 MiB Ausgabe je Seite. Bricht die Ausgabe an der Obergrenze ab, endet sie mit dem eigenen Absatz `[Ausgabe gekürzt]`, ohne Maskierung der Klammern.
 - **Akzeptanzkriterien:**
   - [ ] Golden-Test: Fixture-Seiten mit Überschriften, verschachtelten Listen, Links (relativ, absolut, `javascript:`, leer mit Bild-Alt), Bildern (mit/ohne Alt, `data:`), Tabellen (mit `th`, `colspan`, einspaltig, verschachtelt), Codeblock mit Sprache, Zitat, Definitionsliste und Sonderzeichen ergeben byte-gleich die erwarteten `.md`-Dateien (macOS, Windows, Linux).
   - [ ] Ein CommonMark/GFM-Parser liest jede erzeugte Datei ohne Fehler; Anzahl und Reihenfolge der Überschriften, Links und Bilder entsprechen dem HTML (Rundreise-Prüfung).

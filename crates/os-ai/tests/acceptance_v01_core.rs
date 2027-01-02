@@ -1253,8 +1253,8 @@ impl SuggestStore for TapStore<'_> {
 // spec: AI-015 [M4]
 // acceptance: independent
 // „Verarbeitung einer Antwort ist atomar“: Scheitert die Übernahme einer Antwort, gibt es für den Eintrag weder Ergebnis
-// noch Cache-Eintrag noch Protokollzeile noch verbuchte Kosten; der Eintrag bleibt `Pending`, die Reservierung ist frei.
-// Ohne Injektion sind alle vier vorhanden.
+// noch Cache-Eintrag noch Protokollzeile; der Eintrag bleibt `Pending`, nichts bleibt reserviert. Die bezahlte Antwort
+// zählt zum Budget (AI-013, Klarstellung 23.12.2026; Ja des Nutzers vom 25.12.2026).
 #[test]
 fn failed_commit_leaves_no_partial_trace() {
     let mut kit = Kit::new("atomic", five_pages());
@@ -1280,9 +1280,9 @@ fn failed_commit_leaves_no_partial_trace() {
     let snap = kit.ledger.snapshot().unwrap();
     assert_eq!(snap.reserved.0, 0, "Reservierung freigegeben");
     let spent = kit.count("SELECT COALESCE(sum(cost_microusd), 0) FROM ai_requests");
-    assert_eq!(
-        snap.spent.0 as i64, spent,
-        "keine verbuchten Kosten für /p3/"
+    assert!(
+        snap.spent.0 as i64 > spent,
+        "bezahlte Antwort für /p3/ zählt zum Budget"
     );
 }
 

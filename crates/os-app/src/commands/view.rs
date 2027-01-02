@@ -29,6 +29,13 @@ use std::{
 
 /// Builds that take longer return `Building` with a cancellable operation (UI-141: indicator after 300 ms).
 pub const SYNC_BUILD: Duration = Duration::from_millis(300);
+/// Operation of a slow build. It only reads and ends with its crawl, so it blocks neither replacing, clearing or
+/// resuming the crawl nor quitting (see [`ends_with_its_crawl`]).
+pub(crate) const OP_LABEL: &str = "view-build";
+/// Whether the running operation is a table build, which is cancelled when its crawl is closed.
+pub(crate) fn ends_with_its_crawl(op: &OpStatus) -> bool {
+    op.label_key == OP_LABEL
+}
 /// Matches the bounded first block requested by the grid data source.
 const INITIAL_LINK_ROWS: u32 = 200;
 
@@ -61,6 +68,19 @@ struct Views {
     initialized: AtomicBool,
     entries: Mutex<HashMap<String, OpenView>>,
     dormant: Mutex<HashMap<String, (Duration, OpenView)>>,
+    /// Running operations of slow builds: operation ID and crawl.
+    builds: Mutex<Vec<(String, String)>>,
+}
+/// Cancels the slow builds of a closed crawl; they would keep reading its file for nothing.
+fn cancel_builds(app: &App, crawl: &str) {
+    let ended: Vec<_> = {
+        let views = app.ext::<Views>();
+        let mut builds = views.builds.lock().unwrap_or_else(|p| p.into_inner());
+        builds.extract_if(.., |(_, key)| key == crawl).collect()
+    };
+    for (op, _) in ended {
+        app.ops().cancel(&op);
+    }
 }
 /// Closed handles stop serving requests immediately; their tab sessions remain
 /// reusable for the UI-142 idle window and share the core's memory budget.
@@ -100,6 +120,7 @@ fn registry(app: &App) -> std::sync::Arc<Views> {
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
                     .retain(|_, (_, v)| &v.session.key != key);
+                cancel_builds(app, &key.0);
             }
         }));
     }
@@ -359,7 +380,8 @@ pub(crate) fn detail_spec(
         } => Some((
             DetailKind::ImageInstances,
             url_ids.iter().copied().map(UrlId).collect(),
-            serde_json::json!({"search":search}),
+            // `Title Attribute` (ONPAGE-182) bietet die App als ausgeblendete Spalte an.
+            serde_json::json!({"search":search,"title":true}),
             sorts(sort),
         )),
         ViewSpec::Inlinks {
@@ -469,7 +491,10 @@ pub(crate) fn link_selection(
             "Images" => selection.link_type = Some("Image".into()),
             "Internal" => selection.internal = Some(true),
             "External" => selection.internal = Some(false),
+            "EmptyAnchor" => selection.empty_anchor = true,
             "Uncrawlable" => selection.uncrawlable_only = true,
+            // INTEG-085: „Durch Positionsregel nicht verfolgt“
+            "PositionRule" => selection.position_rule = true,
             "Without Self Links" => selection.exclude_self = true,
             "Without Nofollow" => selection.exclude_nofollow = true,
             _ => return Err(CmdError::invalid_input("err-unknown-filter", "filter")),
@@ -730,6 +755,7 @@ async fn page_query(
                             empty,
                         });
                     }
+                    let mut rule_column = false;
                     let (names, kinds, rows, keys, total, mut empty) =
                         if let Some((kind, ids, params, sort)) = detail_spec(&spec) {
                             let gate = if ids.is_empty() {
@@ -809,6 +835,15 @@ async fn page_query(
                                 for (row, values) in p.rows.iter_mut().zip(extras) {
                                     row.extend(values);
                                 }
+                            } else {
+                                // INTEG-085: `Position Rule`, auch auf ausdrückliche Anfrage ohne Regeln (dann leer).
+                                let names = os_store::position_rules::names(file.conn(), &p.keys)
+                                    .map_err(|e| crate::runtime::error::store_error(&e))?;
+                                for (row, name) in p.rows.iter_mut().zip(names) {
+                                    row.push(name.into());
+                                }
+                                rule_column = os_store::position_rules::relevant(file)
+                                    .map_err(|e| crate::runtime::error::store_error(&e))?;
                             }
                             let names = [
                                 "Type",
@@ -838,6 +873,10 @@ async fn page_query(
                                     .then(|| RESOURCE_EXTRA.map(String::from))
                                     .into_iter()
                                     .flatten(),
+                            )
+                            .chain(
+                                (!resource_list)
+                                    .then(|| os_store::position_rules::COLUMN.to_string()),
                             )
                             .collect::<Vec<_>>();
                             let kinds = (0..names.len())
@@ -873,7 +912,8 @@ async fn page_query(
                                     && matches!(spec, ViewSpec::Inlinks { .. }))
                             {
                                 c.extension = true;
-                                c.default_visible = false;
+                                c.default_visible =
+                                    rule_column && n == os_store::position_rules::COLUMN;
                             }
                             // M2-D19 (ONPAGE-157): `Page Section` und `Rule ID` erst nach Einblenden.
                             if matches!(
@@ -889,7 +929,10 @@ async fn page_query(
                                 c.default_visible = false;
                             }
                             if matches!(spec, ViewSpec::Images { .. }) {
-                                if matches!(n.as_str(), "Alt Text Length" | "Source") {
+                                if matches!(
+                                    n.as_str(),
+                                    "Alt Text Length" | "Source" | "Title Attribute"
+                                ) {
                                     c.extension = true;
                                     c.default_visible = false;
                                 }
@@ -1101,12 +1144,23 @@ async fn link_ids(app: &App, v: &OpenView, links: &LinkView) -> Result<Arc<Vec<i
     let (selection, page) = link_selection(&v.spec, &v.session.config, 0, 1)?;
     links.ids(app, selection, page).await
 }
+/// Whether the window of the view still shows its crawl. Ask while holding the lock of the map the view goes into:
+/// closing a crawl first takes the session away and then clears both maps, so a view that is still allowed in here is
+/// found there.
+fn shown(app: &App, view: &OpenView) -> bool {
+    app.sessions()
+        .current(&view.owner)
+        .is_some_and(|s| s.key == view.session.key)
+}
+/// Registers an opened view. A crawl closed or cleared while the view was being built keeps nothing of it (UI-003,
+/// OUT-228): its data holds a connection to the crawl file, which on Windows could then not be deleted. The caller sees
+/// the same as for a crawl closed right after opening the view: the handle is unknown.
 fn insert(app: &App, id: String, view: OpenView) {
-    registry(app)
-        .entries
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .insert(id, view);
+    let views = registry(app);
+    let mut entries = views.entries.lock().unwrap_or_else(|p| p.into_inner());
+    if shown(app, &view) {
+        entries.insert(id, view);
+    }
 }
 type Building = tokio::task::JoinHandle<Result<Built, CmdError>>;
 /// Starts a private build; the published view stays readable until it succeeds (double buffer).
@@ -1140,7 +1194,7 @@ async fn settle(
         }
         Err(_) => {
             let (view_id, spec, owner) = (id.to_string(), spec.clone(), crawl.clone());
-            let op = app.ops().spawn("view-build", true, move |cancel, _| {
+            let op = app.ops().spawn(OP_LABEL, true, move |cancel, _| {
                 Box::pin(async move {
                     let forward = token.clone();
                     let _bridge = cancel.on_cancel(move || forward.cancel());
@@ -1153,6 +1207,21 @@ async fn settle(
                     to_json(&with_crawl(tab_handle(view_id, &spec, built), &owner))
                 })
             });
+            {
+                let views = registry(app);
+                let mut builds = views.builds.lock().unwrap_or_else(|p| p.into_inner());
+                builds.retain(|(id, _)| {
+                    app.ops()
+                        .status(id)
+                        .is_some_and(|s| s.state == OpState::Running)
+                });
+                builds.push((op.op_id.clone(), crawl.clone()));
+            }
+            // Closing takes the session away first and then cancels the registered builds: a crawl closed before this
+            // build was registered is found here.
+            if !app.sessions().all().iter().any(|s| s.key.0 == crawl) {
+                cancel_builds(app, &crawl);
+            }
             Ok(ViewHandle {
                 initial_rows: None,
                 view_id: id.to_string(),
@@ -1579,6 +1648,9 @@ fn close<'a>(app: &'a App, ctx: CallCtx, args: serde_json::Value) -> BoxFuture<'
             .is_some_and(|p| p.spec == v.spec)
         {
             let mut dormant = views.dormant.lock().unwrap_or_else(|p| p.into_inner());
+            if !shown(app, &v) {
+                return to_json(&());
+            }
             // Bound handle metadata too; materialized data obeys the shared LRU.
             if dormant.len() >= 32 {
                 if let Some(oldest) = dormant

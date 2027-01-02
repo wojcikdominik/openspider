@@ -96,31 +96,49 @@ pub fn collect_notices(app: &App, parts: &mut crate::events::TickParts) {
 /// CRAWL-146 (Nachtrag 11.12.2026): Beginn und Ende der Drosselung je Host als `crawl-throttled` bzw.
 /// `crawl-throttle-cleared` mit dem Argument `host`; die Oberfläche zeigt sie in der Statusleiste, nicht als Dialog.
 fn network_notice(notice: os_engine::host_pace::NetworkNotice) -> crate::dto::Notice {
+    use crate::dto::NoticeLevel::{Info, Warning};
     use os_engine::host_pace::NetworkNotice;
-    let (level, code, key, value) = match notice {
+    use os_engine::host_pause::HostEventKind;
+    let host_arg = |host: String| vec![("host", host.into())];
+    let (level, code, args): (_, _, Vec<(&str, serde_json::Value)>) = match notice {
         NetworkNotice::CrawlDelayCapped { host } => (
-            crate::dto::NoticeLevel::Warning,
+            Warning,
             "crawl-delay-capped",
-            "message",
-            format!("Crawl-delay auf 60 s begrenzt: {host}"),
+            vec![(
+                "message",
+                format!("Crawl-delay auf 60 s begrenzt: {host}").into(),
+            )],
         ),
-        NetworkNotice::Throttled { host } => (
-            crate::dto::NoticeLevel::Warning,
-            "crawl-throttled",
-            "host",
-            host,
+        NetworkNotice::Throttled { host } => (Warning, "crawl-throttled", host_arg(host)),
+        NetworkNotice::ThrottleCleared { host } => (Info, "crawl-throttle-cleared", host_arg(host)),
+        // CRAWL-149: Die Oberfläche zeigt den Stand aus `CrawlStatus::paused_hosts`; die Meldung ist nur für das Protokoll.
+        NetworkNotice::HostPause(event) => (
+            Info,
+            match event.kind {
+                HostEventKind::Paused => "crawl-host-paused",
+                HostEventKind::Resumed => "crawl-host-resumed",
+                HostEventKind::Abandoned | HostEventKind::Dead => "crawl-host-abandoned",
+            },
+            vec![
+                ("host", event.host.into()),
+                ("seconds", event.duration.as_secs().into()),
+                ("urls", event.urls.into()),
+            ],
         ),
-        NetworkNotice::ThrottleCleared { host } => (
-            crate::dto::NoticeLevel::Info,
-            "crawl-throttle-cleared",
-            "host",
-            host,
+        // CRAWL-148: verworfener Eintrag aus „Diese Sitemaps crawlen“
+        NetworkNotice::SitemapEntryRejected(rejected) => (
+            Warning,
+            "crawl-sitemap-rejected",
+            vec![
+                ("entry", rejected.entry.into()),
+                ("relative", rejected.relative.into()),
+            ],
         ),
     };
     crate::dto::Notice {
         level,
         code: code.into(),
-        args: std::collections::BTreeMap::from([(key.into(), value.into())]),
+        args: args.into_iter().map(|(k, v)| (k.into(), v)).collect(),
     }
 }
 

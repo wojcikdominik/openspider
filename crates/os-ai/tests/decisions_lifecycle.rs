@@ -497,6 +497,58 @@ async fn failed_commit_leaves_nothing_behind() {
     assert_eq!(spent, rows[0].record.cost);
 }
 
+// spec: AI-013
+// Klarstellung 23.12.2026: Eine nicht gespeicherte Antwort ist bezahlt. Das Budget reicht für genau eine Reservierung; nach der ersten
+// Antwort geht deshalb nichts mehr hinaus. Nach dem erneuten Öffnen zählen nur die Protokollzeilen.
+#[tokio::test]
+async fn an_unsaved_answer_counts_towards_the_budget() {
+    let env = Env::new(&["openai"]).await;
+    let q = pt();
+    let qs = [q.clone()];
+    let items = vec![text_item(1, "Seite eins"), text_item(2, "Seite zwei")];
+    let reserved = Cell::new(MicroUsd(0));
+    for limited in [false, true] {
+        let dir = TempDir::new("unsaved");
+        let (file, run) = crawl_file(&dir.0, &items);
+        let limit = if limited { reserved.get().0 } else { 5_000_000 };
+        let ledger = support::ledger(file.conn(), limit);
+        let hook = || -> Result<(), StoreError> {
+            reserved.set(ledger.snapshot().unwrap().reserved);
+            Err(StoreError::InvalidInput("injected".into()))
+        };
+        let count = if limited { 2 } else { 1 };
+        let before = env.mock.log().len();
+        let mut r = env.run(
+            file.conn(),
+            run,
+            &qs,
+            &items[..count],
+            &ledger,
+            RunControl::new(),
+            RunOptions::default(),
+        );
+        r.before_commit = Some(&hook);
+        let report = r.run().await.unwrap();
+        assert_eq!(report.commit_errors.len(), 1);
+        assert_eq!(env.mock.log().len() - before, 1);
+        let s = ledger.snapshot().unwrap();
+        assert!(s.spent > MicroUsd(0));
+        assert_eq!(s.reserved, MicroUsd(0));
+        assert_eq!(log_sum(file.conn()), MicroUsd(0));
+        assert_eq!(snapshot_ok(file.conn()).0, MicroUsd(0));
+        let status = |id| {
+            os_store::ai::answers::get(file.conn(), id, &q.def.id, "1.0.0", "")
+                .unwrap()
+                .unwrap()
+                .status
+        };
+        assert_eq!(status(1), "Pending");
+        if limited {
+            assert_eq!(status(2), "Budget exceeded");
+        }
+    }
+}
+
 /// Attrappe der Besitzerkapsel (die echte Umsetzung liefert M4-K11).
 struct Lease(Arc<Mutex<Vec<&'static str>>>);
 impl OwnerLease for Lease {

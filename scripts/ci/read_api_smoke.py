@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Beispielleser der stabilen Leseschnittstelle einer OpenSpider-Crawl-Datei (OUT-233, OUT-234, OUT-276).
+"""Beispielleser der stabilen Leseschnittstelle einer OpenSpider-Crawl-Datei (OUT-233, OUT-234, OUT-276, OUT-277) und der Belege
+von Musterdeckel und Fallenwächter (CRAWL-153).
 
 Der Leser benutzt die Python-Standardbibliothek (sqlite3, hashlib) und keinen OpenSpider-Code: Er öffnet die Datei
 mit `mode=ro` (bei schreibgeschütztem Verzeichnis mit `immutable=1`), prüft `format` und `read_api_version` im Manifest,
@@ -12,6 +13,11 @@ Rest. Für jeden `body` prüft er ohne zstd-Bibliothek den Frame-Kopf (Kennzahl,
 gleich `body_bytes`). Dekomprimiert wird mit `compression.zstd` (Python ab 3.14) oder dem Paket `zstandard`, je Zeile
 einzeln, ohne Wörterbuch, im Strom mit Obergrenze (`--max-body-bytes`); ohne zstd-Bibliothek entfällt nur dieser
 Schritt (mit `OPENSPIDER_REQUIRE_ZSTD` ist das ein Fehler).
+
+Lesesichten für robots.txt und Sitemap-Dateien (OUT-277): `q_robots_files` und `q_sitemaps` haben keinen eigenen
+Manifest-Schlüssel; der Leser erkennt sie an ihren Zeilen in `q_columns`. Fehlen sie (ältere, nicht migrierte Datei),
+meldet er das und liest den Rest. Ebenso `q_trap_evidence` (CRAWL-153): `detail` ist ein JSON-Objekt, `examples` eine
+JSON-Liste mit höchstens fünf Adressen, und `trap_patterns` im Manifest passt zur Sicht.
 
 Aufruf:  read_api_smoke.py <datei.ospider> [--immutable] [--repeat N] [--json] [--expect-body ADRESSE=DATEI ...]
 
@@ -34,6 +40,13 @@ SUPPORTED_READ_API_VERSION = "1"
 VIEWS = ["q_manifest", "q_config", "q_urls", "q_links", "q_sitemap_urls", "q_columns"]
 # OUT-276: vorhanden, wenn das Manifest den Schlüssel `html_stored` nennt.
 RAW_VIEWS = ["q_page_html", "q_response_headers"]
+# OUT-277: vorhanden, wenn `q_columns` sie beschreibt.
+SITE_FILE_VIEWS = ["q_robots_files", "q_sitemaps"]
+# CRAWL-153: vorhanden, wenn `q_columns` sie beschreibt.
+TRAP_VIEW = "q_trap_evidence"
+TRAP_SIGNALS = ["cap", "repeat", "depth", "params", "content", "level"]
+SITEMAP_URL_COLUMNS = ["sitemap_id", "loc_raw", "changefreq", "priority"]
+MAX_ROBOTS_BYTES = 500 * 1024
 # Typregel: INTEGER, REAL, TEXT; BLOB genau für diese eine Spalte.
 BLOB_COLUMN = ("q_page_html", "body")
 ZSTD_MAGIC = 0xFD2FB528
@@ -129,13 +142,13 @@ def check_config_hash(conn: sqlite3.Connection, manifest: dict) -> None:
         raise CheckFailed(f"config_sha256 stimmt nicht: Datei {manifest['config_sha256']}, berechnet {own}")
 
 
-def check_no_secrets(conn: sqlite3.Connection) -> None:
+def check_no_secrets(conn: sqlite3.Connection, views: list) -> None:
     """Keine Zugangsdaten in den Sichtausgaben (Volltextsuche wie OUT-230).
 
-    Nur über die Sichten mit OpenSpider-eigenen Werten: Quelltext und Header-Werte fremder Websites (OUT-276) dürfen
-    beliebigen Text enthalten."""
+    Nur über die Sichten mit OpenSpider-eigenen Werten: Quelltext und Header-Werte (OUT-276) und die robots.txt (OUT-277)
+    fremder Websites dürfen beliebigen Text enthalten."""
     needles = ["refresh_token", "access_token", "client_secret", "bearer ", "password =", "api_key =", "-----begin"]
-    for view in VIEWS:
+    for view in views:
         for row in conn.execute(f"SELECT * FROM {view}"):
             text = " ".join(str(v) for v in tuple(row) if isinstance(v, (str, int, float))).lower()
             for n in needles:
@@ -234,16 +247,78 @@ def check_response_headers(conn: sqlite3.Connection) -> None:
             raise CheckFailed(f"{row['address']}: Header-Name {row['name']!r}")
 
 
+def has_site_file_views(conn: sqlite3.Connection) -> bool:
+    """Ob die Datei `q_robots_files` und `q_sitemaps` hat (OUT-277), erkannt an der Selbstbeschreibung."""
+    described = {r["view"] for r in conn.execute('SELECT DISTINCT "view" FROM q_columns')}
+    return all(v in described for v in SITE_FILE_VIEWS)
+
+
+def check_site_files(conn: sqlite3.Connection) -> dict:
+    """Prüft `q_robots_files`, `q_sitemaps` und die neuen Spalten von `q_sitemap_urls`; zählt je Ergebnis bzw. Art."""
+    missing = [c for c in SITEMAP_URL_COLUMNS if c not in columns_of(conn, "q_sitemap_urls")]
+    if missing:
+        raise CheckFailed(f"q_sitemap_urls ohne Spalten: {missing}")
+    robots, kinds, redirected = {}, {}, 0
+    for row in conn.execute("SELECT origin, fetch_status, status_code, body FROM q_robots_files ORDER BY origin"):
+        status, body = row["fetch_status"], row["body"]
+        if row["status_code"] == 0:
+            raise CheckFailed(f"{row['origin']}: status_code 0 statt NULL")
+        if status == "ok" and body is None:
+            raise CheckFailed(f"{row['origin']}: robots.txt ok, aber ohne body")
+        # Ungültige Bytes sind durch U+FFFD (3 Byte) ersetzt, deshalb zählt die Grenze hier Zeichen.
+        if body is not None and len(body) > MAX_ROBOTS_BYTES:
+            raise CheckFailed(f"{row['origin']}: body größer als 500 KiB")
+        robots[status] = robots.get(status, 0) + 1
+    for row in conn.execute("SELECT sitemap_url, final_url, kind FROM q_sitemaps ORDER BY sitemap_id"):
+        kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
+        redirected += row["final_url"] is not None and row["final_url"] != row["sitemap_url"]
+    orphans = conn.execute("SELECT COUNT(*) FROM q_sitemap_urls WHERE sitemap_id NOT IN "
+                           "(SELECT sitemap_id FROM q_sitemaps)").fetchone()[0]
+    if orphans:
+        raise CheckFailed(f"q_sitemap_urls: {orphans} Einträge ohne Sitemap in q_sitemaps")
+    return {"robots": robots, "sitemaps": kinds, "redirected": redirected}
+
+
+def has_trap_evidence(conn: sqlite3.Connection) -> bool:
+    """Ob die Datei `q_trap_evidence` hat (CRAWL-153), erkannt an der Selbstbeschreibung."""
+    return conn.execute('SELECT COUNT(*) FROM q_columns WHERE "view" = ?', (TRAP_VIEW,)).fetchone()[0] > 0
+
+
+def check_trap_evidence(conn: sqlite3.Connection, manifest: dict) -> dict:
+    """Prüft `q_trap_evidence` und zählt die Belege je Signal."""
+    signals, braked = {}, set()
+    for row in conn.execute(f"SELECT * FROM {TRAP_VIEW} ORDER BY signal, pattern"):
+        name = f"{row['signal']} {row['pattern']}"
+        if row["signal"] not in TRAP_SIGNALS or row["braked"] != int(row["signal"] != "level"):
+            raise CheckFailed(f"{name}: signal oder braked unbekannt")
+        examples = json.loads(row["examples"])
+        if not isinstance(json.loads(row["detail"]), dict) or not isinstance(examples, list) or len(examples) > 5:
+            raise CheckFailed(f"{name}: detail oder examples nicht in der beschriebenen Form")
+        signals[row["signal"]] = signals.get(row["signal"], 0) + 1
+        if row["braked"]:
+            braked.add(row["pattern"])
+    if manifest.get("trap_patterns") not in (None, str(len(braked))):
+        raise CheckFailed(f"trap_patterns = {manifest['trap_patterns']}, in der Sicht {len(braked)}")
+    return signals
+
+
 def read_once(path: Path, immutable: bool, max_body_bytes: int = DEFAULT_MAX_BODY_BYTES,
               expect: dict = None) -> dict:
     conn = open_readonly(path, immutable)
     try:
         manifest = read_manifest(conn)
         raw_views = "html_stored" in manifest
-        counts = check_views(conn, VIEWS + (RAW_VIEWS if raw_views else []))
+        site_files = has_site_file_views(conn)
+        trap = has_trap_evidence(conn)
+        counts = check_views(conn, VIEWS + (RAW_VIEWS if raw_views else []) + (SITE_FILE_VIEWS if site_files else [])
+                             + ([TRAP_VIEW] if trap else []))
         check_config_hash(conn, manifest)
-        check_no_secrets(conn)
-        result = {"manifest": manifest, "rows": counts, "raw_views": raw_views}
+        check_no_secrets(conn, VIEWS + (["q_sitemaps"] if site_files else []))
+        result = {"manifest": manifest, "rows": counts, "raw_views": raw_views, "site_file_views": site_files}
+        if site_files:
+            result["site_files"] = check_site_files(conn)
+        if trap:
+            result["trap_evidence"] = check_trap_evidence(conn, manifest)
         if raw_views:
             result["page_html"] = check_page_html(conn, max_body_bytes, expect or {})
             check_response_headers(conn)
@@ -303,6 +378,11 @@ def main(argv: list) -> int:
         else:
             p = result["page_html"]
             print(f"page_html: {p['frames']} Frames geprüft, {p['decoded']} dekomprimiert (zstd: {p['zstd'] or 'keine'})")
+        if not result["site_file_views"]:
+            print("hinweis: q_robots_files und q_sitemaps fehlen (nicht in q_columns, ältere Datei)")
+        else:
+            s = result["site_files"]
+            print(f"site_files: robots.txt {s['robots']}, Sitemaps {s['sitemaps']}, {s['redirected']} weitergeleitet")
     return 0
 
 

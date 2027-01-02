@@ -77,6 +77,7 @@ pub fn providers(mock: &Mock, keys: &[&str]) -> ProviderSetup {
             ("ollama".to_string(), mock.url("/ollama")),
         ]),
         ollama: false,
+        custom: Default::default(),
     }
 }
 
@@ -87,6 +88,7 @@ pub fn env(mock: &Mock, keys: &[&str], threshold: MicroUsd) -> RunEnv {
         provider_states: d01::providers(keys, Vec::new()),
         defaults: d01::defaults(),
         task_settings: BTreeMap::new(),
+        language_check: Some(0.95),
         policy: Default::default(),
         limits: limits(),
         prices: Arc::new(d01::TestPrices),

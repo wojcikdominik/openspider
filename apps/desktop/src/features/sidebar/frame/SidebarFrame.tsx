@@ -14,17 +14,25 @@ import { QueryFeedback } from "./QueryFeedback";
 import { CountProgress } from "./CountProgress";
 import { PanelActions } from "./PanelActions";
 import { OverviewAge } from "../overview-age/OverviewAge";
+import { useSemanticStatus } from "../../ai/semantic/state";
+import { aiPreviewOn } from "../../ai/preview";
+import { usePrefs } from "../../../state/prefs";
 import { RegionBoundary } from "../../../app/ErrorBoundary";
 import "../../shell/tabbar.css";
 import "./sidebar.css";
 
 /** Future sidebar packages contribute panels without editing this frame. API panels ignore the scope store. */
-export interface SidebarPanel { id: string; titleKey: string; Component: ComponentType; embeddingsOnly?: boolean }
+export interface SidebarPanel { id: string; titleKey: string; Component: ComponentType; embeddingsOnly?: boolean; aiOnly?: boolean }
 const modules = import.meta.glob<{ panel?: SidebarPanel }>("../*/index.tsx", { eager: true });
 const MANDATORY = "overview";
 const BASE = ["overview", "issues", "siteStructure", "segments", "responseTimes", "api", "spellingGrammar"];
 
-export function SidebarFrame({ panels = Object.values(modules).flatMap(m => m.panel ? [m.panel] : []), embeddingsEnabled = false }: { panels?: readonly SidebarPanel[]; embeddingsEnabled?: boolean }) {
+export function SidebarFrame({ panels = Object.values(modules).flatMap(m => m.panel ? [m.panel] : []), embeddingsEnabled: forced }: { panels?: readonly SidebarPanel[]; embeddingsEnabled?: boolean }) {
+  // UI-072: Ohne eingeschaltete Embeddings erscheint der Tab der semantischen Suche nicht.
+  const semantic = useSemanticStatus();
+  const embeddingsEnabled = forced ?? semantic.status?.enabled === true;
+  // UI-004 [M4]: KI-Tabs nur mit eingeschaltetem Schalter „KI“.
+  const aiOn = usePrefs(s => aiPreviewOn(s.dto));
   const activeComparison = useComparison(s => !!s.session);
   const t = useT();
   const { layout, setLayout, loaded, error } = useSidebarLayout();
@@ -41,7 +49,7 @@ export function SidebarFrame({ panels = Object.values(modules).flatMap(m => m.pa
   useRenderedAnswer(overview, overviewData);
   const analysis = useAnalysis();
   const controls = useStartAnalysis();
-  const ids = useMemo(() => [...new Set([...BASE, ...panels.filter(p => !p.embeddingsOnly || embeddingsEnabled).map(p => p.id)])], [panels, embeddingsEnabled]);
+  const ids = useMemo(() => [...new Set([...BASE, ...panels.filter(p => (!p.embeddingsOnly || embeddingsEnabled) && (!p.aiOnly || aiOn)).map(p => p.id)])], [panels, embeddingsEnabled, aiOn]);
   const ordered = [...new Set([...layout.order.filter(id => ids.includes(id)), ...ids])];
   const hiddenTabs = layout.hidden.filter(id => id !== MANDATORY && ordered.includes(id));
   const shown = ordered.filter(id => !hiddenTabs.includes(id));

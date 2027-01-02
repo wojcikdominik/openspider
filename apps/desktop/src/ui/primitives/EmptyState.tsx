@@ -18,6 +18,9 @@ const ICONS: Record<EmptyStateDto["code"], typeof Info> = {
   NOT_APPLICABLE: Info,
 };
 
+/** Einstellungsschlüssel mit eigenem Text; Fluent-Varianten erlauben keinen Punkt. */
+const TEXT_ARG: Record<string, string> = { "extraction.social": "social", "extraction.social_images": "social_images" };
+
 export function actionLabelKey(a: EmptyAction): string {
   return "empty-action-" + a.kind.replace(/([A-Z])/g, "-$1").toLowerCase();
 }
@@ -29,7 +32,7 @@ export function actionLabelKey(a: EmptyAction): string {
 export function EmptyState({ state, onAction, children }: { state: EmptyStateDto; onAction?: (a: EmptyAction) => void; children?: ReactNode }) {
   const t = useT();
   const Icon = ICONS[state.code];
-  const arg = state.arg ?? "";
+  const arg = TEXT_ARG[state.arg ?? ""] ?? state.arg ?? "";
   return (
     <div className="os-empty" role="status" data-empty-state={emptyStateAttr(state)}>
       <Icon size={20} aria-hidden className="os-empty-icon" />

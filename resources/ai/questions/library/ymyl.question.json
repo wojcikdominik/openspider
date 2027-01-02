@@ -1,0 +1,14 @@
+{
+  "id": "ymyl",
+  "version": "1.0.0",
+  "name": "AI YMYL",
+  "type": "predicate",
+  "instructions": "Answer true if someone who relies on the content of this page could make a decision that noticeably affects their health, their finances, their safety, their legal situation or public life, for example guidance on symptoms or medication, on loans, taxes or investments, on handling dangers, on rights and contracts, or on elections and public authorities. Answer false if the topic has no such effect, for example ordinary product pages, hobbies or entertainment, or if the page only touches such a topic in passing. This is a property of the topic, not a judgement: do not rate whether the content is correct, trustworthy or well made.",
+  "subject": "page",
+  "inputs": [
+    "url",
+    "title",
+    "h1",
+    { "field": "page_text", "max_chars": 3000 }
+  ]
+}

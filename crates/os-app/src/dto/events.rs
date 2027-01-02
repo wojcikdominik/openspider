@@ -81,6 +81,12 @@ pub struct CrawlOwner {
     pub live: bool,
     /// Die App darf den Crawl steuern (Pause, Stopp, Fortsetzen).
     pub controllable: bool,
+    /// Der fremde Besitzerprozess ist erreichbar und nimmt „Pausieren“ und „Fortsetzen“ an (`crawls.control`, OUT-286).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reachable: Option<bool>,
+    /// Der fremde Besitzerprozess hat angehalten und wartet auf „Fortsetzen“ (OUT-286); nicht, solange er nur auf Hosts wartet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<bool>,
 }
 
 /// Fortschritt des Crawls (CRAWL-130, UI-013).
@@ -140,6 +146,21 @@ pub struct CrawlStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub merging: Option<bool>,
+
+    /// CRAWL-130: all fetches are done, only the end of the crawl is still being written (`phase` stays `running`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub finishing: Option<bool>,
+
+    /// CRAWL-149: hosts that do not answer and are paused; missing when there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub paused_hosts: Option<Vec<super::PausedHostDto>>,
+
+    /// CRAWL-149: the whole crawl waits for unresponsive hosts („Pausiert – keine Antwort“); `phase` stays `running`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub waiting_for_hosts: Option<bool>,
 
     /// Start-URL des Crawls (Spider-Modus) aus den Metadaten der Crawl-Datei; die Kopfleiste zeigt sie nach dem
     /// Öffnen eines gespeicherten Crawls (UI-003, B3-UI). Im Listen- und SERP-Modus nicht gesetzt.
@@ -279,6 +300,10 @@ pub struct Tick {
     pub mcp: Option<McpStatus>,
     /// Meldungen.
     pub notices: Vec<Notice>,
+    /// evnxt: Vorgänge und Version des Verlaufs (CLOUD-012, CLOUD-013).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub evnxt: Option<super::evnxt::EvnxtTick>,
 }
 
 /// Ereignis an ein Fenster.

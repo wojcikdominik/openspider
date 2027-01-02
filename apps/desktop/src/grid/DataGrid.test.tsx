@@ -254,7 +254,7 @@ it("binds an all-range to the settled view even when a newer version overtakes i
 // Kerns, `ColumnMeta.statusHints`, mit dem Text aus den Katalogen der kanonischen Namen); Zellen ohne Hinweis zeigen den
 // Tooltip wie bisher.
 it("zeigt den Hinweis einer Statuszelle statt des Zellinhalts", async () => {
-  const { props } = setup();
+  const { props, source } = setup();
   const { gridHeaderHeight } = await import("./theme");
   const { i18n } = await import("../i18n");
   const hints: Record<string, string> = { "https://fixture.invalid/page/0000001": "status-hint-output-limit-reached" };
@@ -271,4 +271,5 @@ it("zeigt den Hinweis einer Statuszelle statt des Zellinhalts", async () => {
   // Zelle ohne Hinweis (Size (bytes)): Tooltip wie bisher aus `cellTooltip`.
   fireEvent.pointerMove(canvas, { clientX: 450, clientY: y });
   expect(mounted.getByRole("tooltip")).toHaveTextContent("KB");
+  mounted.unmount(); await source.dispose();
 });

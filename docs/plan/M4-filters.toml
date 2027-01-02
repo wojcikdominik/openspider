@@ -117,3 +117,154 @@ kind = "live"
 [[tab.filters]]
 id = "Structured Data Only Via JavaScript"
 kind = "live"
+
+# Paket social: ONPAGE-182, TECH-090, TECH-091, TECH-147.
+[[tab]]
+id = "Images"
+module = "images"
+package = "social"
+[[tab.filters]]
+id = "Missing Title Attribute"
+kind = "live"
+issue = true
+
+[[tab]]
+id = "Hreflang"
+module = "hreflang"
+package = "social"
+[[tab.filters]]
+id = "Self Reference Only"
+kind = "live"
+issue = true
+[[tab.filters]]
+id = "Hreflang Language Differs From HTML Lang"
+kind = "live"
+issue = true
+
+[[tab]]
+id = "Links"
+module = "links"
+package = "social"
+[[tab.filters]]
+id = "Pages With Empty Anchor Tags"
+kind = "live"
+issue = true
+
+# TECH-320 bis TECH-323; gehört in die Gruppe „Inhalte“ direkt nach „Structured Data“ (UI-004).
+[[tab]]
+id = "Social"
+module = "social"
+package = "social"
+new = true
+[[tab.filters]]
+id = "All"
+kind = "live"
+requires = ["extraction.social"]
+[[tab.filters]]
+id = "Open Graph Missing"
+kind = "live"
+requires = ["extraction.social"]
+issue = true
+[[tab.filters]]
+id = "Open Graph Incomplete"
+kind = "live"
+requires = ["extraction.social"]
+issue = true
+[[tab.filters]]
+id = "Open Graph Relative URL"
+kind = "live"
+requires = ["extraction.social"]
+issue = true
+[[tab.filters]]
+id = "Twitter Card Missing"
+kind = "live"
+requires = ["extraction.social"]
+issue = true
+[[tab.filters]]
+id = "Twitter Card Invalid Type"
+kind = "live"
+requires = ["extraction.social"]
+issue = true
+[[tab.filters]]
+id = "Twitter Card Incomplete"
+kind = "live"
+requires = ["extraction.social"]
+issue = true
+[[tab.filters]]
+id = "Social Image Not 200"
+kind = "live"
+requires = ["extraction.social", "extraction.social_images"]
+issue = true
+[[tab.filters]]
+id = "Social Image Unsupported Format"
+kind = "live"
+requires = ["extraction.social", "extraction.social_images"]
+issue = true
+[[tab.filters]]
+id = "Social Image Below Minimum Size"
+kind = "live"
+requires = ["extraction.social", "extraction.social_images"]
+issue = true
+[[tab.filters]]
+id = "Social Image Below Recommended Size"
+kind = "live"
+requires = ["extraction.social", "extraction.social_images"]
+issue = true
+[[tab.filters]]
+id = "Social Image Over {social.image_max_bytes} MB"
+kind = "live"
+requires = ["extraction.social", "extraction.social_images"]
+issue = true
+
+# Vorbereitete Einträge (M4-R0a, docs/plan/M4.md 4.7.1): Kennungen, die registriert, aber auf keinem Ausgabeweg angeboten
+# werden (05 UI-004, K4-106). Eigener Abschnitt `prepared`, weil `tab` die angebotenen bzw. gebauten Register beschreibt.
+# Setzt ein Paket Grundmenge bzw. Prädikat, erscheint der Eintrag; das Paket zieht ihn dann nach `tab` um.
+# `needs_crawl_analysis = true`: Der Filter entsteht in der Crawl-Analyse; den Teilschritt legt das Paket fest.
+
+[[prepared]]
+id = "Images"
+
+[[prepared.filters]]
+id = "Alt Text Not Describing Image (AI)"
+package = "M4-BILD"
+kind = "live"
+issue = true
+
+[[prepared.filters]]
+id = "AI Alt Text Suggestions"
+package = "M4-V02"
+kind = "live"
+
+# M4-D04 (AI-041): Issue-Filter mitgelieferter Fragen; angeboten nur bei aktiver Frage.
+[[prepared]]
+id = "AI Decisions"
+[[prepared.filters]]
+id = "Soft 404 / Placeholder (AI)"
+package = "M4-D04"
+kind = "live"
+issue = true
+[[prepared.filters]]
+id = "Title Not Matching Content (AI)"
+package = "M4-D04"
+kind = "live"
+issue = true
+[[prepared.filters]]
+id = "Meta Description Not Matching Content (AI)"
+package = "M4-D04"
+kind = "live"
+issue = true
+[[prepared.filters]]
+id = "Language Mismatch (AI)"
+package = "M4-D04"
+kind = "live"
+issue = true
+[[prepared.filters]]
+id = "Low Content Quality (AI)"
+package = "M4-D04"
+kind = "live"
+issue = true
+[[prepared.filters]]
+id = "YMYL With Low Content Quality (AI)"
+package = "M4-D04"
+kind = "live"
+issue = true

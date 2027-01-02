@@ -1,0 +1,12 @@
+/* M4-L01: Ansicht „Interne Linkvorschläge“ – nur Anordnung; Farben, Abstände und Schrift aus den Tokens. */
+.os-ai-links { display:flex; flex-direction:column; gap:var(--os-space-8); min-width:0; }
+.os-ai-links fieldset { display:flex; flex-wrap:wrap; gap:var(--os-space-8); align-items:flex-end; border:0; padding:0; margin:0; }
+.os-ai-links legend { font-weight:600; padding:0; margin-bottom:var(--os-space-4); }
+.os-ai-links .os-field:not(.os-select) { max-width:var(--os-size-240); }
+.os-ai-links-row { display:flex; flex-wrap:wrap; gap:var(--os-space-8); align-items:flex-end; }
+.os-ai-links-scroll { max-height:50vh; }
+.os-ai-links-table td, .os-ai-links-table th { white-space:nowrap; }
+.os-ai-links-table th[scope="colgroup"] { text-align:start; }
+.os-ai-links-detail { overflow-wrap:anywhere; }
+.os-ai-links-detail blockquote { margin:0; }
+.os-ai-links-detail mark { font-weight:600; background:var(--os-bg-selection); color:var(--os-text); }

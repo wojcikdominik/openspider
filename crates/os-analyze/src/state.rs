@@ -29,7 +29,7 @@ fn relevant_sections(step: AnalysisStep) -> &'static [&'static str] {
         AnalysisStep::Hreflang => &["hreflang"],
         AnalysisStep::Sitemaps => &["sitemaps", "spider"],
         // NearDuplicates (K2-19, M2-D02): Schwelle und Schalter stehen in `duplicates`, der Inhaltsbereich in `content`
-        AnalysisStep::Embeddings => &["embeddings"],
+        AnalysisStep::Embeddings => &["embeddings", "ai.tasks.embedding"],
         AnalysisStep::AiSearch => &[],
         AnalysisStep::Content => &["content.area", "duplicates.exact_enabled"],
         AnalysisStep::NearDuplicates => &[
@@ -212,6 +212,37 @@ pub(crate) fn filter_states_for_file(
                 crate::tabs::dynamic_api::orphan_state(def, tab, cfg, cfg_json, analysis)
             {
                 *state = required;
+            }
+        }
+        if crate::tabs::content::is_semantic_filter(def, tab)
+            && !matches!(state, FilterState::NeedsConfig(_) | FilterState::Ready)
+        {
+            if let Some(missing) = crate::semantic::missing_prerequisite(file, cfg)? {
+                *state = FilterState::NeedsConfig(missing);
+            }
+        }
+    }
+    let mut captured: BTreeMap<&'static str, bool> = BTreeMap::new();
+    for (def, state) in defs.iter().zip(&mut states) {
+        for req in &def.requires {
+            let Requirement::Captured(probe) = req else {
+                continue;
+            };
+            if !state.yields_rows() {
+                break;
+            }
+            let present = match captured.get(probe) {
+                Some(present) => *present,
+                None => {
+                    let present = file
+                        .conn()
+                        .query_row(&format!("SELECT {probe}"), [], |r| r.get(0))?;
+                    captured.insert(probe, present);
+                    present
+                }
+            };
+            if !present {
+                *state = FilterState::NeedsRecrawl;
             }
         }
     }

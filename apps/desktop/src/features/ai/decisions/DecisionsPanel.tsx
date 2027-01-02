@@ -160,14 +160,16 @@ export function DecisionsPanel() {
     setError(null);
     void saveThresholds(id, patch).then(setDto).catch((e: unknown) => setError(t("ai-decisions-save-failed", { detail: String((e as { messageKey?: string })?.messageKey ?? e) })));
   };
-  if (!questions.length) return <EmptyState state={{ code: "NO_DATA_YET" }}><p>{t("ai-decisions-no-questions")}</p></EmptyState>;
+  // Meldungen ohne Frage (z. B. Zusammenfassung der Bildabrufe, AI-026) stehen ohne Vorsatz; auch wenn nur Bildfragen aktiv sind.
+  const noticeList = notices.length > 0 && <ul className="os-ai-decisions-notices" aria-label={t("ai-decisions-notices")}>
+    {notices.map((n, i) => <li key={`${n.question}-${i}`} data-notice={n.question}>{n.question && <><strong>{n.question}</strong>: </>}{n.text}</li>)}
+  </ul>;
+  if (!questions.length) return <EmptyState state={{ code: "NO_DATA_YET" }}><p>{t("ai-decisions-no-questions")}</p>{noticeList}</EmptyState>;
   return <div className="os-ai-decisions">
     {hints.map((h) => <p key={h.q.id} className="os-ai-decisions-outdated" role="status" data-outdated={h.q.id}>
       {t("ai-decisions-outdated", { name: h.q.name, from: h.from, to: h.to })}
     </p>)}
-    {notices.length > 0 && <ul className="os-ai-decisions-notices" aria-label={t("ai-decisions-notices")}>
-      {notices.map((n, i) => <li key={`${n.question}-${i}`} data-notice={n.question}><strong>{n.question}</strong>: {n.text}</li>)}
-    </ul>}
+    {noticeList}
     <h3>{t("ai-decisions-thresholds")}</h3>
     <p className="os-ai-decisions-help">{t("ai-decisions-thresholds-help")}</p>
     {questions.map((q) => <QuestionThresholds key={q.id} q={q} config={dto?.config} onSave={save} />)}

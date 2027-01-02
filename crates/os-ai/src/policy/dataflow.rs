@@ -7,6 +7,7 @@ use super::{
     fields::FieldSet,
     providers::{ProviderPolicies, ProviderPolicy},
 };
+use crate::adapters::ollama::cloud::OllamaCloud;
 use serde::{Deserialize, Serialize};
 
 /// CSV/table columns in the order of AI-018; `Stored by Provider` after `Training Use (per provider policy)`
@@ -25,6 +26,9 @@ pub const COLUMNS: [&str; 12] = [
     "Stored by Provider",
     "Consent Given At",
 ];
+
+/// Key of Ollama's cloud in the provider policies. It has no entry: training use and storage are `unknown`.
+const CLOUD_POLICY: &str = "ollama-cloud";
 
 /// What a configured task sends where (input of the overview; built by the task configuration, D01/U01).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,7 +52,20 @@ pub struct TaskDataFlow {
 
 impl TaskDataFlow {
     pub fn consent_key(&self) -> ConsentKey {
-        ConsentKey::new(&self.provider, &self.task, self.fields.clone())
+        ConsentKey::new(&self.provider, &self.task, self.fields.clone()).with_origin(self.origin())
+    }
+
+    /// Recipient if the model runs in Ollama's cloud (AI-006, Nachtrag 28.12.2026).
+    fn cloud(&self) -> Option<OllamaCloud> {
+        OllamaCloud::of_flow(&self.provider, &self.model, &self.endpoint)
+    }
+
+    /// Origin the consent is bound to: custom endpoints (AI-018, Nachtrag 22.12.2026) and Ollama's cloud.
+    pub(crate) fn origin(&self) -> Option<String> {
+        if let Some(cloud) = self.cloud() {
+            return Some(cloud.origin());
+        }
+        crate::custom::is_custom(&self.provider).then(|| crate::custom::origin_of(&self.endpoint))
     }
 }
 
@@ -72,23 +89,47 @@ pub struct DataFlowRow {
     #[serde(default)]
     pub stored_by_provider: String,
     pub consent_given_at_ms: Option<i64>,
+    /// What the consent is bound to: scheme, host and port of a custom endpoint, or Ollama's cloud.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// Display name of a custom endpoint or of Ollama's cloud (column `Provider`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_label: Option<String>,
 }
 
 impl DataFlowRow {
     pub fn new(flow: &TaskDataFlow, policies: &ProviderPolicies, redaction: bool) -> Self {
+        let cloud = flow.cloud();
+        let server = host_of(&flow.endpoint);
+        // The entry `ollama` of the policy file describes local models only.
+        let policy_id = match cloud {
+            Some(_) => CLOUD_POLICY,
+            None => flow.provider.as_str(),
+        };
         Self {
             task: flow.task.clone(),
             provider: flow.provider.clone(),
             model: flow.model.clone(),
-            host: host_of(&flow.endpoint),
+            provider_label: match &cloud {
+                Some(cloud) => Some(cloud.label(&server)),
+                None => policies.labels.get(&flow.provider).cloned(),
+            },
+            host: cloud.map_or(server, |c| c.host().to_string()),
             region: flow.region.clone(),
             fields_sent: flow.fields.clone(),
             max_chars: flow.max_chars,
             images: flow.fields.has_images(),
             redaction,
-            training_use: policies.training_use(&flow.provider),
-            stored_by_provider: policies.stored_by_provider(&flow.provider, flow.api.as_deref()),
+            training_use: policies.training_use(policy_id),
+            stored_by_provider: if flow.origin().is_some()
+                && flow.region.as_deref() == Some(crate::custom::REGION_LOCAL)
+            {
+                crate::custom::REGION_LOCAL.into()
+            } else {
+                policies.stored_by_provider(policy_id, flow.api.as_deref())
+            },
             consent_given_at_ms: None,
+            origin: flow.origin(),
         }
     }
 
@@ -108,13 +149,24 @@ impl DataFlowRow {
 
     pub fn consent_key(&self) -> ConsentKey {
         ConsentKey::new(&self.provider, &self.task, self.fields_sent.clone())
+            .with_origin(self.origin.clone())
+    }
+
+    /// Custom endpoint reached over `http` outside this machine: key and page content are readable on the way.
+    pub fn unencrypted(&self) -> bool {
+        self.origin
+            .as_deref()
+            .is_some_and(|o| o.starts_with("http://"))
+            && self.region.as_deref() != Some(crate::custom::REGION_LOCAL)
     }
 
     /// Cells in [`COLUMNS`] order.
     pub fn cells(&self) -> [String; 12] {
         [
             self.task.clone(),
-            self.provider.clone(),
+            self.provider_label
+                .clone()
+                .unwrap_or_else(|| self.provider.clone()),
             self.model.clone(),
             self.host.clone(),
             self.region.clone().unwrap_or_default(),
@@ -122,7 +174,12 @@ impl DataFlowRow {
             self.max_chars.map(|n| n.to_string()).unwrap_or_default(),
             if self.images { "yes" } else { "no" }.into(),
             self.redaction_cell().into(),
-            self.training_use.cell(),
+            if self.origin.is_some() && self.region.as_deref() == Some(crate::custom::REGION_LOCAL)
+            {
+                crate::custom::REGION_LOCAL.into()
+            } else {
+                self.training_use.cell()
+            },
             self.stored_by_provider.clone(),
             self.consent_given_at_ms
                 .map(rfc3339_utc)

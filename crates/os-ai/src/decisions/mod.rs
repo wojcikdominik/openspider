@@ -10,6 +10,7 @@ pub mod format;
 pub mod input;
 pub mod issues;
 pub mod library;
+pub mod params;
 pub mod results;
 pub mod routing;
 pub mod segments;

@@ -494,6 +494,7 @@ fn mock_id(element: Element) -> &'static str {
     match element {
         Element::Title => "v01-a",
         Element::MetaDescription => "v01-m1",
+        _ => unreachable!("nur Title und Meta Description"),
     }
 }
 

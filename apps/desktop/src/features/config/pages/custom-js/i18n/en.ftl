@@ -1,0 +1,22 @@
+## Bundled snippet templates (04 INTEG-069)
+snippet-lib-open = Add from library…
+snippet-lib-title = Snippet templates
+snippet-lib-close = Close
+snippet-lib-add = Add
+snippet-lib-add-named = Add { $name }
+snippet-lib-code = Show code
+snippet-lib-hint = After adding a template, enter your API key in the code. It is kept there in plain text and saved with the configuration. Every page costs money at the provider and does not count towards the AI budget.
+snippet-lib-llm-alt-text-openai = Alt texts (OpenAI)
+snippet-lib-llm-alt-text-openai-hint = Writes alt texts for images without an alt attribute, five per page at most.
+snippet-lib-llm-alt-text-gemini = Alt texts (Gemini)
+snippet-lib-llm-alt-text-gemini-hint = Writes alt texts for images without an alt attribute, five per page at most.
+snippet-lib-llm-sentiment-intent-language-openai = Sentiment, search intent, language (OpenAI)
+snippet-lib-llm-sentiment-intent-language-openai-hint = Classifies the page text and writes three values to three columns.
+snippet-lib-llm-sentiment-intent-language-gemini = Sentiment, search intent, language (Gemini)
+snippet-lib-llm-sentiment-intent-language-gemini-hint = Classifies the page text and writes three values to three columns.
+snippet-lib-page-embedding-openai = Page vector (OpenAI)
+snippet-lib-page-embedding-openai-hint = Computes one vector from the page text.
+snippet-lib-page-embedding-gemini = Page vector (Gemini)
+snippet-lib-page-embedding-gemini-hint = Computes one vector from the page text.
+snippet-lib-passage-embeddings = Passage vectors
+snippet-lib-passage-embeddings-hint = Splits the main content into passages and computes one vector per passage.

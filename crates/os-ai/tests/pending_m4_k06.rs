@@ -4,8 +4,8 @@
 //!
 //! Aufgelöst durch M4-N01 (Teil 2, Auflage D3; Regel M4.md E4, Nachtrag 28.11.2026): Platzhalter, deren Verhalten ein
 //! anderer Test mit derselben Spec-ID prüft, sind gelöscht (Ersatztests im Bericht `docs/plan/M4-reports/n01.md`); die
-//! übrigen sind durch echte Tests ersetzt (Läufe über `DecisionRun` gegen ai-mock, Prüfstand der D01-Abnahme). Ein
-//! Platzhalter wartet auf ein ungebautes Paket; den Rate-Limit-Hinweis (AI-017) prüft M4-D02b in os-app
+//! übrigen sind durch echte Tests ersetzt (Läufe über `DecisionRun` gegen ai-mock, Prüfstand der D01-Abnahme). Den
+//! Platzhalter zu AI-057 ersetzt M4-D03 (zweite Etappe); den Rate-Limit-Hinweis (AI-017) prüft M4-D02b in os-app
 //! `ai_decisions_run_status.rs` und `ApiProgress` (Platzhalter nach E4 gelöscht).
 mod acceptance_d01_support;
 
@@ -51,10 +51,35 @@ async fn cache_second_run_of_page_type_question_sends_no_request() {
 // spec: AI-015
 // Parametrisierte Systemfrage AI-057 (lokale Vorprüfung aus), zwei Seiten mit gleichem Text und `lang="de"` bzw.
 // `lang="en"` → 2 Cache-Einträge; erneuter Lauf → 0 Requests.
-#[test]
-#[ignore = "wartet auf M4-D03"]
-fn cache_parameterised_language_question_keeps_one_entry_per_code() {
-    panic!("AI-057 gehört M4-D03 (Release 1.2); Bibliotheksteil: cache_results.rs");
+#[tokio::test]
+async fn cache_parameterised_language_question_keeps_one_entry_per_code() {
+    let bench = s::Bench::new(&["openai"], 1).await;
+    let page = |id: i64, code: &str| {
+        let mut item = s::page(id, "Same page", "Same text.");
+        item.data.html_lang = Some(code.into());
+        item
+    };
+    let items = [page(1, "de"), page(2, "en")];
+    let def = os_ai::decisions::library::bundled()
+        .expect("eingebettete Systembibliothek")
+        .into_iter()
+        .find(|q| q.id == "language-matches-html-lang")
+        .expect("Systemfrage AI-057");
+    let questions = [s::active(def)];
+    let without_check = || RunOptions {
+        local_language: None,
+        ..s::options()
+    };
+    bench.run(&questions, &items, without_check()).await;
+    assert_eq!(bench.mock.posts(s::DECISIONS).len(), 2, "erster Lauf");
+    assert_eq!(bench.cache_rows(), 2, "ein Cache-Eintrag je Code");
+    let again = RunOptions {
+        selection: Selection::All,
+        ..without_check()
+    };
+    bench.run(&questions, &items, again).await;
+    assert_eq!(bench.mock.posts(s::DECISIONS).len(), 2, "zweiter Lauf: 0");
+    assert_eq!(bench.cache_rows(), 2);
 }
 
 fn limiter_with_timeout(timeout: Duration) -> Limiter {

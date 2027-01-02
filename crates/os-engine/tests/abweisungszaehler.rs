@@ -50,12 +50,11 @@ fn counters_of(file: &CrawlFile) -> BTreeMap<String, Option<i64>> {
         .collect()
 }
 
-/// Erwartung: die genannten Schlüssel mit ihrem Wert, alle übrigen `0`, `hosts_given_up` NULL, `restricted` wie angegeben.
+/// Erwartung: die genannten Schlüssel mit ihrem Wert, alle übrigen `0`, `restricted` wie angegeben.
 fn expected(values: &[(&str, i64)], restricted: bool) -> BTreeMap<String, Option<i64>> {
     KEYS.iter()
         .map(|k| {
             let v = match *k {
-                "hosts_given_up" => None,
                 "restricted" => Some(i64::from(restricted)),
                 _ => Some(values.iter().find(|(n, _)| n == k).map_or(0, |(_, v)| *v)),
             };

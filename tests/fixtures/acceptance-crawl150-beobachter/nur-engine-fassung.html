@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Fassung der Engine</title></head>
+<body><h1>Fassung der Engine</h1>
+<script>
+  // Alle 300 ms ab load eine Änderung, nach 3 s der späte Inhalt.
+  let n = 0;
+  addEventListener("load", () => {
+    const uhr = setInterval(() => {
+      document.body.dataset.n = ++n;
+      if (n === 10) {
+        clearInterval(uhr);
+        document.body.append(Object.assign(document.createElement("p"), { id: "da-" + "spaet" }));
+      }
+    }, 300);
+  });
+</script>
+</body></html>

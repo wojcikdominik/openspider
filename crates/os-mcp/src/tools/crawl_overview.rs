@@ -81,7 +81,8 @@ impl Tool for CrawlOverview {
             .map(|(section, items)| json!({"section": section, "items": items}))
             .collect();
 
-        let top_issues: Vec<Json> = issues::issues_from_counts(&counts)
+        let top_issues: Vec<Json> = issues::Issues::new(&crawl.cfg)
+            .from_counts(&counts)
             .iter()
             .take(TOP_ISSUES)
             .map(|row| issue_json(row, &counts))

@@ -1,7 +1,7 @@
 //! Shared API lifecycle for desktop, scheduled and command-line crawls (INTEG-012 … 017).
 //! EnvironmentSecrets gives configured environment credentials precedence over the keychain (INTEG-002).
 mod runtime;
-pub use runtime::{enabled, preflight, select, ApiRun};
+pub use runtime::{enabled, preflight, select, ApiRun, Collected};
 
 use crate::{ApiCtx, ApiError};
 use os_model::{CrawlConfig, SystemClock};
@@ -17,7 +17,9 @@ pub async fn start_apis_mode(file: &CrawlFile, cfg: &CrawlConfig) -> Result<(), 
         allow_api_override: false,
         quota_ledger: None,
     };
-    start_apis_mode_with(file, ctx, Arc::new(SystemClock)).await
+    start_apis_mode_with(file, ctx, Arc::new(SystemClock))
+        .await
+        .map(|_| ())
 }
 
 /// Explicit context keeps session credentials, network settings and test clocks with the caller.
@@ -25,7 +27,7 @@ pub async fn start_apis_mode_with(
     file: &CrawlFile,
     ctx: ApiCtx,
     clock: Arc<dyn os_model::Clock>,
-) -> Result<(), ApiError> {
+) -> Result<Collected, ApiError> {
     validate_apis(&ctx)?;
     let ledger = ctx.quota_ledger.clone().unwrap_or_else(quota_ledger_path);
     let mut run = ApiRun::new(ctx, clock, ledger);

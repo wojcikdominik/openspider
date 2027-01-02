@@ -82,17 +82,19 @@ export function bridgeAvailable(): boolean {
 /**
  * Startet die Bridge mit leerem Home und (optional) Fixture; `null`, wenn sie nicht startet (z. B. Stub ohne Laufzeit).
  * Testumgebung (05 UI-004, Nachtrag K4-19): Der Schalter „KI“ ist aus, solange `settings.toml` ihn nicht nennt; `aiDefault`
- * startet die Bridge wie eine neue Installation (Standard der Einstellung: an).
+ * startet die Bridge wie eine neue Installation (Standard der Einstellung: an). `home` startet einen zweiten Prozess auf
+ * demselben Datenordner; diesen Ordner räumt nur die erste Bridge auf.
  */
-export async function startBridge(opts: { fixture?: string; timeoutMs?: number; aiDefault?: boolean } = {}): Promise<Bridge | null> {
+export async function startBridge(opts: { fixture?: string; timeoutMs?: number; aiDefault?: boolean; home?: string } = {}): Promise<Bridge | null> {
   if (!bridgeAvailable()) return null;
-  const home = mkdtempSync(join(tmpdir(), "os-bridge-"));
+  const home = opts.home ?? mkdtempSync(join(tmpdir(), "os-bridge-"));
   const args = ["--home", home, ...(opts.fixture ? ["--fixture", opts.fixture] : []), ...(opts.aiDefault ? ["--ai-default"] : [])];
   const child: ChildProcess = spawn(bridgeBinary(), args, { stdio: ["ignore", "pipe", "pipe"] });
   let stderr = "";
   child.stderr?.on("data", (d: Buffer) => { stderr = (stderr + d.toString()).slice(-100_000); process.stderr.write(d); });
   // Windows hält Dateien des beendeten Prozesses kurz gesperrt (EBUSY): erneut versuchen, Aufräumen ist nur Best Effort.
   const cleanup = () => {
+    if (opts.home) return;
     try {
       rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     } catch {

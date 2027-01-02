@@ -12,13 +12,19 @@ import { ELEMENTS, suggestApi, type ElementId } from "./model";
 import { startSuggestRun } from "./run";
 import { closeSuggestStart, profileElements, runArgsOf, scopeOf, segmentsOf, useSuggestStart, type ScopeKind } from "./start";
 
-type Plan = { elements?: { entries?: number; urlIds?: number[] }[] };
+type Plan = { elements?: { element?: string; entries?: number; excluded?: number; urlIds?: number[] }[] };
 
 /** URLs (Vereinigung über die Elemente) und Einträge (Summe je Element) einer Planung. */
 export function planCounts(plan: Plan): { urls: number; entries: number } {
   const els = plan.elements ?? [];
   const urls = new Set(els.flatMap((e) => e.urlIds ?? []));
   return { urls: urls.size, entries: els.reduce((n, e) => n + (e.entries ?? 0), 0) };
+}
+
+/** Alt-Text-Einträge sind Bilder und werden getrennt gezählt (AI-070, Nachtrag 22.12.2026); `excluded` = SVG bzw. zu groß. */
+export function imageCounts(plan: Plan): { images: number; excluded: number } | null {
+  const alt = plan.elements?.find((e) => e.element === "alt");
+  return alt ? { images: alt.entries ?? 0, excluded: alt.excluded ?? 0 } : null;
 }
 
 export function StartDialog() {
@@ -34,16 +40,17 @@ function OpenStartDialog() {
   const [kind, setKind] = useState<ScopeKind>(preset.scope);
   const [segment, setSegment] = useState<number | null>(null);
   const [count, setCount] = useState<{ urls: number; entries: number } | null>(null);
+  const [images, setImages] = useState<{ images: number; excluded: number } | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ text: string; error: boolean } | null>(null);
 
   useEffect(() => {
     void configApi.get().then((dto) => {
-      setElements(profileElements(dto.config));
+      setElements(preset.elements ?? profileElements(dto.config));
       const list = segmentsOf(dto.config);
       setSegments(list);
       setSegment(list[0]?.id ?? null);
-    }, () => setElements(["title"]));
+    }, () => setElements(preset.elements ?? ["title"]));
   }, []);
 
   const scope = useMemo(() => scopeOf(kind, preset.urlIds, segment), [kind, preset.urlIds, segment]);
@@ -56,7 +63,7 @@ function OpenStartDialog() {
     setCount(null);
     setPlanError(null);
     void client.invoke<Plan>("ai.suggestPlan", { tasks: args.tasks, elements: args.elements, scope: args.scope }).then(
-      (plan) => { if (alive) setCount(planCounts(plan)); },
+      (plan) => { if (alive) { setCount(planCounts(plan)); setImages(imageCounts(plan)); } },
       (e: unknown) => { if (alive) { setCount({ urls: 0, entries: 0 }); setPlanError(t(toCmdError(e).messageKey)); } },
     );
     return () => { alive = false; };
@@ -107,8 +114,13 @@ function OpenStartDialog() {
       {kind === "segment" && segments.length > 0 && <Select label={t("ai-suggestions-start-segment")} value={String(segment ?? segments[0]!.id)}
         onChange={(v) => setSegment(Number(v))} options={segments.map((s) => ({ value: String(s.id), label: s.name }))} />}
       <p role="status" data-ai-suggest-urls={count?.urls ?? ""} data-ai-suggest-entries={count?.entries ?? ""}>
-        {count === null ? t("ai-suggestions-start-counting") : t("ai-suggestions-start-count", { urls: count.urls, entries: count.entries })}
+        {count === null ? t("ai-suggestions-start-counting")
+          : elements?.includes("alt") && images
+            ? t(elements.length > 1 ? "ai-suggestions-start-count-mixed" : "ai-suggestions-start-count-images", { pages: count.urls - images.images, images: images.images, entries: count.entries })
+            : t("ai-suggestions-start-count", { urls: count.urls, entries: count.entries })}
       </p>
+      {elements?.includes("alt") && <p className="os-hint">{t("ai-suggestions-start-images-hint")}</p>}
+      {elements?.includes("alt") && images !== null && images.excluded > 0 && <p className="os-hint">{t("ai-suggestions-start-excluded", { count: images.excluded })}</p>}
       {planError && <p role="alert">{planError}</p>}
       <label className="os-ai-sugg-start-focus">
         <span>{t("ai-suggestions-start-focus")}</span>

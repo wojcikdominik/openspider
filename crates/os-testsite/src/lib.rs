@@ -83,8 +83,8 @@
 //! path_and_query, headers, tls, sni, sent_bytes`), dazu [`TestSite::count`], [`TestSite::max_concurrency`] und
 //! [`TestSite::connections`]. Das detaillierte Log ist bei Dateiszenarien immer an, bei
 //! synthetischen Sites nur mit [`SiteOptions::log_requests`] (Last-Tests sollen nicht
-//! mitwachsen). Mit `log_requests` zählt der Server zusätzlich Requests je Pfad
-//! ([`TestSite::request_counts`], als JSON unter [`synthetic::REQUEST_LOG_PATH`]).
+//! mitwachsen). [`TestSite::total_requests`] zählt immer. Requests je Pfad ([`TestSite::request_counts`]) gibt es,
+//! wenn das detaillierte Log läuft; mit `log_requests` auch als JSON unter [`synthetic::REQUEST_LOG_PATH`].
 //!
 //! * `sni` ist der Servername aus dem TLS-ClientHello der Verbindung (`None` bei Klartext und bei
 //!   TLS ohne SNI, etwa per IP-Adresse).
@@ -133,6 +133,11 @@
 //! delay_ms = 250             # zusammen mit slow_share
 //! slow_share = 0.01
 //! ```
+//!
+//! # Crawler-Fallen
+//!
+//! `trap = true` auf oberster Ebene der `scenario.toml` schaltet den Generator [`trap`] ein (Fixture `crawl-trap`,
+//! CRAWL-152/153); eigene Routen des Szenarios gehen ihm vor.
 
 pub mod client;
 pub mod golden;
@@ -143,6 +148,7 @@ mod respond;
 mod server;
 pub mod synthetic;
 pub mod tls;
+pub mod trap;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
@@ -289,6 +295,9 @@ pub struct Scenario {
     /// Höchstzahl gleichzeitig offener TCP-Verbindungen je Client-Adresse (CRAWL-151); weitere Verbindungen
     /// werden sofort nach der Annahme hart geschlossen (RST) und in [`TestSite::rejected_connections`] gezählt.
     pub max_connections_per_client: Option<usize>,
+    /// Generator für Crawler-Fallen einschalten (siehe [`trap`]).
+    #[serde(default)]
+    pub trap: bool,
 }
 
 impl Scenario {
@@ -354,10 +363,11 @@ pub struct SiteOptions {
     pub log_requests: bool,
 }
 
-/// Verbindungsgrenzen aus der `scenario.toml`.
+/// Verbindungsgrenzen und Generator aus der `scenario.toml`.
 #[derive(Debug, Clone, Copy, Default)]
 struct Limits {
     max_connections_per_client: Option<usize>,
+    trap: bool,
 }
 
 pub(crate) struct AppState {
@@ -370,6 +380,8 @@ pub(crate) struct AppState {
     pub(crate) route_hits: Vec<AtomicU64>,
     pub(crate) host_dirs: HashSet<String>,
     pub(crate) synthetic: Option<SyntheticSite>,
+    /// Generator für Crawler-Fallen ([`trap`]).
+    pub(crate) trap: bool,
     pub(crate) counts: Option<Mutex<HashMap<String, u64>>>,
     pub(crate) detailed_log: bool,
     pub(crate) log: log::LogState,
@@ -468,6 +480,7 @@ impl TestSite {
         let host_dirs = list_host_dirs(&dir);
         let limits = Limits {
             max_connections_per_client: scenario.max_connections_per_client,
+            trap: scenario.trap,
         };
         Self::launch(dir, scenario.routes, host_dirs, synthetic, opts, limits).await
     }
@@ -533,6 +546,7 @@ impl TestSite {
             route_hits,
             host_dirs,
             synthetic,
+            trap: limits.trap,
             counts: opts.log_requests.then(|| Mutex::new(HashMap::new())),
             detailed_log,
             log: log::LogState::default(),
@@ -649,24 +663,36 @@ impl TestSite {
         self.state.synthetic.as_ref()
     }
 
-    /// Requests je Pfad (leer, wenn das Logging nicht aktiviert wurde).
+    /// Requests je Pfad (ohne Query, über alle Hosts) seit Start bzw. Zurücksetzen.
+    ///
+    /// # Panics
+    /// Bei einer synthetischen Site ohne [`SiteOptions::log_requests`]: Dort gibt es keine Pfade, und eine leere Liste
+    /// sähe aus wie „nichts abgerufen“.
     pub fn request_counts(&self) -> BTreeMap<String, u64> {
-        self.state
-            .counts
-            .as_ref()
-            .map(|m| lock(m).iter().map(|(k, v)| (k.clone(), *v)).collect())
-            .unwrap_or_default()
+        if let Some(m) = &self.state.counts {
+            return lock(m).iter().map(|(k, v)| (k.clone(), *v)).collect();
+        }
+        assert!(
+            self.state.detailed_log,
+            "Requests je Pfad brauchen bei synthetischen Sites SiteOptions::log_requests"
+        );
+        let mut counts = BTreeMap::new();
+        for r in self.requests() {
+            *counts.entry(r.path().to_string()).or_insert(0) += 1;
+        }
+        counts
     }
 
-    /// Gesamtzahl geloggter Requests.
+    /// Gesamtzahl der Requests seit Start bzw. Zurücksetzen. Zählt auch ohne [`SiteOptions::log_requests`].
     pub fn total_requests(&self) -> u64 {
-        self.state
-            .counts
-            .as_ref()
-            .map_or(0, |m| lock(m).values().sum())
+        self.connection_stats().iter().map(|c| c.requests).sum()
     }
 
-    /// Pfade, die mehr als einmal abgerufen wurden (Duplikat-Abrufe), mit Anzahl.
+    /// Pfade, die mehr als einmal abgerufen wurden (Duplikat-Abrufe), mit Anzahl; gleiche Pfade verschiedener Hosts
+    /// zählen zusammen.
+    ///
+    /// # Panics
+    /// Wie [`TestSite::request_counts`].
     pub fn duplicate_requests(&self) -> Vec<(String, u64)> {
         self.request_counts()
             .into_iter()

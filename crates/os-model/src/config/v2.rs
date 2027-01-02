@@ -288,6 +288,38 @@ pub struct LinkPositionsConfig {
     pub store: bool,
     /// Regeln von oben nach unten; `Content` (leerer Teilstring) steht als Auffangregel zuletzt.
     pub rules: Vec<LinkPositionRule>,
+    /// „Nicht verfolgen“ (INTEG-085): Links, die eine dieser Regeln trifft, werden gespeichert, dienen aber nicht zur
+    /// Entdeckung. Die erste treffende Regel zählt. Ohne Regeln fehlt der Schlüssel in der Datei.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub exclude: Vec<LinkPositionExclude>,
+}
+
+/// Geltungsbereich einer Regel „Nicht verfolgen“ (INTEG-085).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkPositionScope {
+    /// Nur Links auf interne Ziele.
+    #[default]
+    Internal,
+    /// Auch Links auf externe Ziele.
+    All,
+}
+
+/// Eine Regel „Nicht verfolgen“ (INTEG-085). Sie trifft einen Link, wenn seine Position in `positions` steht oder sein
+/// Pfad einen Teilstring aus `path_contains` enthält und das Ziel nicht auf `allow_url` passt.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct LinkPositionExclude {
+    /// Anzeigename, eindeutig; steht in der Spalte `Position Rule`.
+    pub name: String,
+    /// Positionsnamen aus `link_positions.rules`.
+    pub positions: Vec<String>,
+    /// Teilstrings des Link-Pfads (case-sensitiv), z. B. `div[@class='facets']`.
+    pub path_contains: Vec<String>,
+    /// URL-Muster (Dialekt und Abgleich wie Include); passende Ziele werden trotzdem verfolgt. Leer = keine Ausnahme.
+    pub allow_url: String,
+    /// Interne Ziele (Standard) oder alle.
+    pub scope: LinkPositionScope,
 }
 
 impl Default for LinkPositionsConfig {
@@ -306,6 +338,7 @@ impl Default for LinkPositionsConfig {
                 rule("Footer", &["footer"]),
                 rule("Content", &[]),
             ],
+            exclude: Vec::new(),
         }
     }
 }
@@ -717,6 +750,9 @@ pub struct PsiConfig {
     /// Vorhandene Lighthouse-CLI für Quelle Lokal (INTEG-132): ausführbare Datei oder Skript `cli/index.js`.
     /// Leer bedeutet: keine Laufzeit konfiguriert.
     pub lighthouse_path: Option<std::path::PathBuf>,
+    /// Eigene Header an Lighthouse senden (INTEG-132, CRAWL-115), nur bei Quelle Lokal.
+    /// Lighthouse schickt sie an alle Hosts, von denen die Seite etwas lädt, auch an fremde.
+    pub send_headers: bool,
     /// Ausgewählte Metrikgruppen.
     pub metric_groups: Vec<String>,
     /// Konto-Kennung ohne Geheimnis (INTEG-003).

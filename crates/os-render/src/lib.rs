@@ -8,6 +8,8 @@
 pub mod api;
 pub mod axe;
 pub mod login;
+/// Druck eigener HTML-Berichte als PDF (M4-M01, AI-107).
+pub mod print;
 /// Chromium-Bereitstellung nach K3-01 (M3-K01).
 pub mod provision;
 pub mod snippets;

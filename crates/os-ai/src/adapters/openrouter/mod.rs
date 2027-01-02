@@ -24,6 +24,7 @@ pub use crate::adapters::anthropic::shared::{
     AdapterReply, ApiKey, OutputLimitReached, QuotaLatch, QuotaStop, ReportedCost,
 };
 pub use crate::adapters::anthropic::Selectability;
+use crate::adapters::echo::hide_input;
 use crate::cost::rates::{parse_decimal_scaled, usd_to_pico};
 use crate::cost::{PriceSource, Rates};
 use crate::limits::{AttemptFailure, Limiter};
@@ -304,7 +305,12 @@ impl OpenRouterModel {
         Model {
             provider: PROVIDER_ID.into(),
             id: self.id.clone(),
-            endpoint: ENDPOINT.into(),
+            endpoint: if self.embeddings() && !self.text() {
+                crate::embeddings::ENDPOINT
+            } else {
+                ENDPOINT
+            }
+            .into(),
             capabilities: self.capabilities(),
             capability_source: CapabilitySource::OpenRouterModels,
             reasoning_levels: self.reasoning_levels(),
@@ -514,6 +520,13 @@ impl OpenRouterAdapter {
             models: Mutex::new(None),
             reasoning_skipped: AtomicU64::new(0),
         }
+    }
+
+    /// Bereits geladene Modellliste dieses Kontos; der Adapter ruft sie dann nicht selbst ab.
+    pub fn with_models(self, models: &[OpenRouterModel]) -> Self {
+        *self.models.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some(models.iter().map(|m| (m.id.clone(), m.clone())).collect());
+        self
     }
 
     /// Begrenzung, an die der Adapter die Antwort-Header meldet (AI-017).
@@ -763,8 +776,10 @@ impl OpenRouterAdapter {
                 self.reasoning_skipped.fetch_add(1, Ordering::Relaxed);
             }
         }
-        let body = self.request_body(request, repair);
+        let mut body = self.request_body(request, repair);
+        crate::adapters::extra::top_level(&mut body);
         let structured = request.response_schema.is_some();
+        crate::decisions::tester::probe::sent(&body);
         let started = Instant::now();
         let response = self
             .headers(self.client.post(self.config.url("/chat/completions")))
@@ -779,10 +794,11 @@ impl OpenRouterAdapter {
             .bytes()
             .await
             .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+        crate::decisions::tester::probe::reply(&bytes);
         let duration_ms = elapsed_ms(started);
         let parsed: Result<Value, _> = serde_json::from_slice(&bytes);
         if !status.is_success() {
-            let body = parsed.unwrap_or(Value::Null);
+            let body = hide_input(parsed.unwrap_or(Value::Null), &body);
             if status == StatusCode::FORBIDDEN
                 && body.pointer("/error/type").and_then(Value::as_str) == Some("refusal")
             {
@@ -944,7 +960,7 @@ pub fn usage_from_json(usage: Option<&Value>) -> Usage {
 
 /// Erfolgsantwort von `POST /chat/completions` → [`AdapterReply`]. Form a: `message.refusal` (Text) oder
 /// `finish_reason = "content_filter"`; Grund = Refusal-Text, ohne Text `content_filter`; kein Parse-Versuch.
-fn parse_completion(
+pub(crate) fn parse_completion(
     body: &Value,
     headers: &HeaderMap,
     http_status: u16,
@@ -1001,6 +1017,10 @@ fn parse_completion(
 impl AiProvider for OpenRouterAdapter {
     fn provider_id(&self) -> &str {
         PROVIDER_ID
+    }
+
+    fn redact(&self, text: &str) -> String {
+        crate::keys::redact_key(text, self.config.api_key.expose())
     }
 
     fn models(&self) -> ProviderFuture<'_, Vec<Model>> {

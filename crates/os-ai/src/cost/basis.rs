@@ -7,10 +7,15 @@
 //!   `pricing.overrides` statt Faktoren, für Voranschlag und Reservierung der vorsichtige Ausgabepreis
 //!   max(`completion`, `internal_reasoning`).
 use super::formula::{assemble, token_cost_raw, FeeCounts, Rounding, TokenCounts};
-use super::rates::Rates;
+use super::rates::{PriceSource, Rates};
 use super::reserve::{reservation_rates, reserved_input_tokens};
 use crate::adapters::openrouter::OpenRouterModel;
 use os_model::budget::MicroUsd;
+
+/// Reservierung eines Requests ohne Preis (AI-013, Nachtrag 22.12.2026): der kleinste Betrag über 0. So greifen Budget 0,
+/// ein erreichtes Budget und die Sperre auch hier (die Ausnahme K4-60 für kostenlose Einträge gilt nicht); abgerechnet
+/// wird 0. Die Menge begrenzt der Adapter des Endpunkts.
+pub const UNPRICED_RESERVATION: MicroUsd = MicroUsd(1);
 
 /// Preisgrundlage eines Modells auf einem Endpunkt.
 #[derive(Debug, Clone, Copy)]
@@ -22,6 +27,11 @@ pub enum PriceBasis<'a> {
 }
 
 impl<'a> PriceBasis<'a> {
+    /// „Ohne Preis ausführen“ (AI-010 (c))?
+    pub fn is_unpriced(&self) -> bool {
+        matches!(self, Self::Rates(r) if r.source == PriceSource::Unpriced)
+    }
+
     /// Sätze für Voranschlag und Reservierung eines Requests mit `input_tokens` Eingabe-Tokens. OpenRouter: der
     /// zutreffende `overrides`-Eintrag, Ausgabepreis max(`completion`, `internal_reasoning`). `None` = Preis unbekannt.
     pub fn estimate_rates(&self, input_tokens: u64) -> Option<Rates> {
@@ -63,6 +73,9 @@ pub fn reservation_for(
 ) -> Option<MicroUsd> {
     let reserved_input = reserved_input_tokens(estimated_input_tokens);
     let rates = reservation_rates(&basis.estimate_rates(reserved_input)?);
+    if rates.source == PriceSource::Unpriced {
+        return Some(UNPRICED_RESERVATION);
+    }
     let tokens = TokenCounts::plain(reserved_input, max_tokens);
     Some(
         assemble(

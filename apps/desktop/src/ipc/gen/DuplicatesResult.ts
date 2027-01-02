@@ -18,6 +18,18 @@ nextOffset?: number | null,
  */
 partners: Array<DupPartner>, 
 /**
- * Text des Inhaltsbereichs der Fokus-URL.
+ * Text des Inhaltsbereichs der Fokus-URL; bei `semantic` der an das Modell gesendete Text.
  */
-text?: string | null, };
+text?: string | null, 
+/**
+ * `semantic`: Zahl aller Partner ab der Schwelle; mehr als `total`, wenn die Datei nur die ähnlichsten hält.
+ */
+similarTotal?: number | null, 
+/**
+ * `semantic`: Zeichen, auf die der Text für das Modell gekürzt wurde; fehlt, wenn er vollständig ist.
+ */
+truncatedChars?: number | null, 
+/**
+ * `semantic`: Der Text gehört nicht mehr zum gespeicherten Vektor und wird deshalb nicht gezeigt.
+ */
+textOutdated?: boolean | null, };

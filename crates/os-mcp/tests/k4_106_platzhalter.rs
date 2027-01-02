@@ -2,9 +2,7 @@
 //! „KI“ an.
 use serde_json::json;
 
-const HIDDEN_TABS: [&str; 1] = ["AI"];
-const HIDDEN_NAMES: [&str; 6] = [
-    "AI:Embeddings",
+const HIDDEN_NAMES: [&str; 5] = [
     "AI:All Generated Images",
     "AI:All Generated Audio",
     "AI:Action Plan",
@@ -25,9 +23,9 @@ const HIDDEN_AI_SEARCH_FILTERS: [&str; 9] = [
 
 // spec: UI-004 [M4]
 // spec: AGENT-030
-// Nachtrag K4-106, erstes Kriterium (MCP): `list_catalog` nennt mit Schalter an weder den Tab „AI“ noch die neun
-// Platzhalter-Filter von „AI Search“ noch die sechs Platzhalter-Exporte und -Berichte; die drei KI-Tabs, die llms.txt-
-// Filter und „AI Decisions:All Answers“ bleiben.
+// Nachtrag K4-106, erstes Kriterium (MCP): `list_catalog` nennt mit Schalter an weder die neun Platzhalter-Filter
+// von „AI Search“ noch die fünf Platzhalter-Exporte und -Berichte; die vier KI-Tabs, die llms.txt-Filter, die
+// Element-Filter der Vorschläge, „AI Decisions:All Answers“ und „AI:Embeddings“ stehen darin.
 #[test]
 fn list_catalog_names_no_ai_placeholder_with_the_switch_on() {
     let tool = os_mcp::tools::offered_live()
@@ -47,10 +45,7 @@ fn list_catalog_names_no_ai_placeholder_with_the_switch_on() {
     };
     let tabs = items("tabs");
     let names: Vec<&str> = tabs.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    for tab in HIDDEN_TABS {
-        assert!(!names.contains(&tab), "{tab} in {names:?}");
-    }
-    for tab in ["AI Decisions", "AI Suggestions", "AI Search"] {
+    for tab in ["AI", "AI Decisions", "AI Suggestions", "AI Search"] {
         assert!(names.contains(&tab), "{tab} fehlt");
     }
     let search = tabs.iter().find(|t| t["name"] == "AI Search").unwrap();
@@ -81,8 +76,9 @@ fn list_catalog_names_no_ai_placeholder_with_the_switch_on() {
     for name in HIDDEN_NAMES {
         assert!(!exports.iter().any(|e| e == name), "{name}");
     }
-    assert!(exports.iter().any(|e| e == "AI Decisions:All Answers"));
-    // K4-106-N2: Element-Filter „H1“ und „Alt Text“ von „AI Suggestions“ ohne Funktion in 1.1.
+    for name in ["AI Decisions:All Answers", "AI:Embeddings"] {
+        assert!(exports.iter().any(|e| e == name), "{name} fehlt");
+    }
     let suggestions = tabs.iter().find(|t| t["name"] == "AI Suggestions").unwrap();
     let filters: Vec<&str> = suggestions["filters"]
         .as_array()
@@ -90,8 +86,7 @@ fn list_catalog_names_no_ai_placeholder_with_the_switch_on() {
         .iter()
         .map(|f| f.as_str().unwrap())
         .collect();
-    for f in ["H1", "Alt Text"] {
-        assert!(!filters.contains(&f), "{f} in {filters:?}");
+    for f in ["Titles", "Meta Descriptions", "H1", "Alt Text"] {
+        assert!(filters.contains(&f), "{f} fehlt in {filters:?}");
     }
-    assert!(filters.contains(&"Titles") && filters.contains(&"Meta Descriptions"));
 }

@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
+use os_ai::adapters::ollama::cloud::OllamaCloud;
 use os_ai::adapters::ollama::{ConnectionError, DEFAULT_BASE_URL as OLLAMA_DEFAULT_URL};
 use os_ai::adapters::openrouter::{format_micro_usd, KeyBalance, OpenRouterModel, Remaining};
 use os_ai::catalog::{
@@ -48,9 +49,9 @@ use crate::{App, CallCtx};
 /// Bezeichnung der Operation von `ai.accountsTest`.
 pub const OP_LABEL: &str = "op-ai-accounts";
 /// Frist des Test-Requests (INTEG-001).
-pub const TEST_TIMEOUT: Duration = Duration::from_secs(30);
-/// Anbieter des Bereichs „KI“ in 1.1 in Anzeigereihenfolge (AI-009, Nachtrag 28.11.2026: ohne Gemini).
-pub const PROVIDERS: [&str; 4] = ["anthropic", "openai", "openrouter", "ollama"];
+pub const TEST_TIMEOUT: Duration = os_ai::run::LIST_TIMEOUT;
+/// Anbieter des Bereichs „KI“ in Anzeigereihenfolge (AI-009, Nachtrag 28.11.2026: Gemini ab 1.2).
+pub const PROVIDERS: [&str; 5] = ["anthropic", "openai", "openrouter", "ollama", "gemini"];
 /// Datei der Preisüberschreibungen im Einstellungsordner der App.
 pub const OVERRIDES_FILE: &str = "ai-price-overrides.json";
 
@@ -97,6 +98,8 @@ struct Entry {
     error: Option<AccountError>,
     models: Option<Vec<LiveModel>>,
     balance: Option<BalanceView>,
+    /// Eigene Endpunkte: Namen der zuletzt geladenen Modellliste.
+    discovered: Option<Vec<String>>,
 }
 
 /// Zustand der Konten dieser App (eine Instanz je App).
@@ -138,6 +141,16 @@ fn preview_required(app: &App) -> Result<(), CmdError> {
 fn provider_arg(p: Option<&str>) -> Result<&'static str, CmdError> {
     p.and_then(|p| PROVIDERS.into_iter().find(|x| *x == p))
         .ok_or_else(|| CmdError::invalid_input("err-ai-account-provider", "provider"))
+}
+
+/// Wie [`provider_arg`], dazu eingerichtete eigene Endpunkte.
+fn account_arg(app: &App, p: Option<&str>) -> Result<String, CmdError> {
+    match p {
+        Some(p) if os_ai::custom::find(&app.settings_snapshot().ai_app, p).is_some() => {
+            Ok(p.to_string())
+        }
+        other => provider_arg(other).map(str::to_string),
+    }
 }
 
 fn key_provider(p: &str) -> Result<AiKeyProvider, CmdError> {
@@ -332,6 +345,12 @@ pub fn price_catalog(app: &App) -> Result<PriceCatalog, CmdError> {
     let table = PriceTable::load(&|k| std::env::var(k).ok())
         .map_err(|e| internal("ai pricing", e.to_string()))?;
     let mut catalog = PriceCatalog::new(table);
+    for (model, rates) in super::ai_settings::live_models(app).openrouter_rates() {
+        catalog.set_api_rates(
+            PriceKey::new("openrouter", &model, Endpoint::ChatCompletions),
+            rates,
+        );
+    }
     let live = accounts(app)
         .entries()
         .get("openrouter")
@@ -358,17 +377,33 @@ pub fn price_catalog(app: &App) -> Result<PriceCatalog, CmdError> {
 pub fn price_lookup(
     app: &App,
 ) -> Result<Arc<dyn os_ai::decisions::exec::PriceLookup + Send + Sync>, CmdError> {
-    let catalog = price_catalog(app)?;
-    Ok(Arc::new(
-        move |provider: &str, model: &str, endpoint: &str| {
-            let endpoint = Endpoint::parse(endpoint)?;
-            catalog
-                .resolve(&PriceKey::new(provider, model, endpoint), None)
-                .ok()
-                .flatten()
-                .map(|p| p.rates)
-        },
-    ))
+    Ok(Arc::new(CatalogPrices(price_catalog(app)?)))
+}
+
+/// [`price_lookup`]: aufgelöste Preise und der belegte Bild-Token-Schätzwert des Katalogs (AI-010).
+struct CatalogPrices(PriceCatalog);
+
+impl os_ai::decisions::exec::PriceLookup for CatalogPrices {
+    fn rates(&self, provider: &str, model: &str, endpoint: &str) -> Option<os_ai::cost::Rates> {
+        let endpoint = Endpoint::parse(endpoint)?;
+        self.0
+            .resolve(&PriceKey::new(provider, model, endpoint), None)
+            .ok()
+            .flatten()
+            .map(|p| p.rates)
+    }
+
+    fn image_tokens(
+        &self,
+        provider: &str,
+        model: &str,
+        endpoint: &str,
+    ) -> Option<os_ai::catalog::ImageTokens> {
+        let endpoint = Endpoint::parse(endpoint)?;
+        self.0
+            .image_tokens(&PriceKey::new(provider, model, endpoint))
+            .cloned()
+    }
 }
 
 /// Prädikat (Aufgabe, Modell) → Hinweis „Preis möglicherweise veraltet“.
@@ -383,7 +418,12 @@ pub fn stale_price_used(app: &App, cfg: &os_model::CrawlConfig) -> StalePredicat
     let (Some(today), Ok(catalog), Ok(env)) = (
         today(app),
         price_catalog(app),
-        super::ai_run::run_env(app, cfg),
+        super::ai_models::estimate_env(app, cfg, |env| {
+            os_ai::catalog::TaskType::ALL
+                .into_iter()
+                .map(|t| os_ai::run::lists::task_need(env, t))
+                .collect()
+        }),
     ) else {
         return never;
     };
@@ -486,7 +526,7 @@ fn account_view(app: &App, provider: &str, entry: &Entry) -> AccountView {
         error: entry.error.clone(),
         key: key_view(&key_store(app), provider),
         model_count: (entry.state == AccountState::Connected)
-            .then(|| entry.models.as_ref().map(|m| m.len() as u64))
+            .then(|| entry.models.as_deref().map(model_count))
             .flatten(),
         balance: (entry.state == AccountState::Connected)
             .then(|| entry.balance.clone())
@@ -502,6 +542,7 @@ fn account_view(app: &App, provider: &str, entry: &Entry) -> AccountView {
             .flatten(),
         default_server_url: ollama.then(|| OLLAMA_DEFAULT_URL.to_string()),
         live: entry.models.is_some(),
+        custom: None,
     }
 }
 
@@ -516,6 +557,7 @@ struct Known {
     caps_known: bool,
     cap_source: &'static str,
     long_context_from: Option<u64>,
+    cloud: bool,
 }
 
 /// Die vollständige Sicht `ai.accountsList`.
@@ -539,6 +581,7 @@ pub fn accounts_view(app: &App) -> Result<AccountsView, CmdError> {
                 caps_known: caps.is_some(),
                 cap_source: "catalog",
                 long_context_from: None,
+                cloud: false,
             },
         );
     }
@@ -561,6 +604,7 @@ pub fn accounts_view(app: &App) -> Result<AccountsView, CmdError> {
                     name: m.name.clone(),
                     context: m.context,
                     live: true,
+                    cloud: OllamaCloud::of(&m.model).is_some(),
                     caps: m.model.capabilities,
                     caps_known: m.capabilities_known,
                     cap_source,
@@ -584,6 +628,7 @@ pub fn accounts_view(app: &App) -> Result<AccountsView, CmdError> {
             caps_known: false,
             cap_source: "catalog",
             long_context_from: None,
+            cloud: OllamaCloud::named(&key.provider, &key.model).is_some(),
         });
     }
     let models = known
@@ -605,14 +650,34 @@ pub fn accounts_view(app: &App) -> Result<AccountsView, CmdError> {
                 capabilities_known: k.caps_known,
                 capability_source: k.cap_source.to_string(),
                 price,
+                structured_mode: None,
+                cloud: k.cloud,
             })
         })
         .collect::<Result<Vec<_>, CmdError>>()?;
     let default = Entry::default();
+    let settings = app.settings_snapshot().ai_app;
+    let custom = os_ai::custom::usable(&settings).0;
+    let models = models
+        .into_iter()
+        .chain(custom.iter().flat_map(|e| super::ai_custom::model_views(e)))
+        .collect();
     Ok(AccountsView {
         accounts: PROVIDERS
             .iter()
             .map(|p| account_view(app, p, entries.get(*p).unwrap_or(&default)))
+            .chain(custom.iter().map(|e| {
+                let id = e.provider_id();
+                let entry = entries.get(&id).unwrap_or(&default);
+                AccountView {
+                    key: super::ai_custom::key_view(&key_store(app), e),
+                    model_count: (entry.state == AccountState::Connected)
+                        .then(|| entry.discovered.as_ref().map(|d| d.len() as u64))
+                        .flatten(),
+                    custom: Some(super::ai_custom::endpoint_view(e, entry.discovered.clone())),
+                    ..account_view(app, &id, entry)
+                }
+            }))
             .collect(),
         models,
         live: PROVIDERS
@@ -623,6 +688,8 @@ pub fn accounts_view(app: &App) -> Result<AccountsView, CmdError> {
                     entries.get(*p).is_some_and(|e| e.models.is_some()),
                 )
             })
+            // Die Modelle eigener Endpunkte stehen in den Einstellungen und sind immer bekannt.
+            .chain(custom.iter().map(|e| (e.provider_id(), true)))
             .collect(),
     })
 }
@@ -664,9 +731,11 @@ fn failure_error(f: &AttemptFailure) -> AccountError {
 }
 
 /// Ergebnis eines Test-Requests.
+#[derive(Default)]
 struct Tested {
     models: Vec<LiveModel>,
     balance: Option<BalanceView>,
+    discovered: Option<Vec<String>>,
 }
 
 async fn within<T>(
@@ -684,6 +753,19 @@ async fn within<T>(
 async fn run_test(app: &App, provider: &str, limit: Duration) -> Result<Tested, AccountError> {
     let settings = app.settings_snapshot().ai_app;
     let store = key_store(app);
+    if let Some(e) = os_ai::custom::find(&settings, provider) {
+        let adapter = super::ai_custom::adapter(&store, e);
+        let discovered = within(limit, async {
+            os_ai::custom::probe::connect(&adapter)
+                .await
+                .map_err(|e| super::ai_custom::connect_error(e, failure_error))
+        })
+        .await?;
+        return Ok(Tested {
+            discovered,
+            ..Tested::default()
+        });
+    }
     let mut setup = ProviderSetup::from_store(&store, &settings);
     setup.ollama = true;
     if provider != "ollama" && !setup.keys.contains_key(provider) {
@@ -709,7 +791,7 @@ async fn run_test(app: &App, provider: &str, limit: Duration) -> Result<Tested, 
                         openrouter: None,
                     })
                     .collect(),
-                balance: None,
+                ..Tested::default()
             })
         }
         "openai" => {
@@ -742,7 +824,7 @@ async fn run_test(app: &App, provider: &str, limit: Duration) -> Result<Tested, 
                         }
                     })
                     .collect(),
-                balance: None,
+                ..Tested::default()
             })
         }
         "openrouter" => {
@@ -784,6 +866,44 @@ async fn run_test(app: &App, provider: &str, limit: Duration) -> Result<Tested, 
                     })
                     .collect(),
                 balance: Some(balance),
+                ..Tested::default()
+            })
+        }
+        "gemini" => {
+            let table =
+                PriceTable::load(&|k| std::env::var(k).ok()).map_err(|e| AccountError::Failed {
+                    message: e.to_string(),
+                })?;
+            let a = set
+                .gemini
+                .ok_or(AccountError::MissingKey)?
+                .with_capabilities(table.capability_lookup("gemini", Endpoint::ChatCompletions))
+                .with_reasoning_levels(table.reasoning_lookup("gemini", Endpoint::ChatCompletions));
+            let list = within(limit, async {
+                a.list_models().await.map_err(|f| failure_error(&f))
+            })
+            .await?;
+            Ok(Tested {
+                models: list
+                    .into_iter()
+                    .map(|m| {
+                        let model = a.to_model(&m);
+                        // Embeddings meldet die Liste selbst; Bild und strukturierte Ausgabe nur der Katalog.
+                        let known = !m.generates()
+                            || table
+                                .get(&PriceKey::new("gemini", &m.id, Endpoint::ChatCompletions))
+                                .is_some_and(|e| e.capabilities.is_some());
+                        LiveModel {
+                            model,
+                            name: m.display_name,
+                            context: m.input_token_limit,
+                            max_output_tokens: m.output_token_limit,
+                            capabilities_known: known,
+                            openrouter: None,
+                        }
+                    })
+                    .collect(),
+                ..Tested::default()
             })
         }
         "ollama" => {
@@ -804,9 +924,10 @@ async fn run_test(app: &App, provider: &str, limit: Duration) -> Result<Tested, 
             .await?;
             Ok(Tested {
                 models: list
-                    .into_iter()
-                    .map(|m| LiveModel {
-                        model: a.to_model(&m.name),
+                    .iter()
+                    .flat_map(|m| a.choices(m))
+                    .map(|model| LiveModel {
+                        model,
                         name: None,
                         context: None,
                         max_output_tokens: None,
@@ -814,7 +935,7 @@ async fn run_test(app: &App, provider: &str, limit: Duration) -> Result<Tested, 
                         openrouter: None,
                     })
                     .collect(),
-                balance: None,
+                ..Tested::default()
             })
         }
         other => Err(AccountError::Failed {
@@ -831,6 +952,10 @@ fn error_text(e: &AccountError) -> String {
         AccountError::Timeout { seconds } => format!("Timeout after {seconds} s"),
         AccountError::Unreachable { url } => format!("Server not reachable ({url})"),
         AccountError::MissingKey => "Missing API key".into(),
+        AccountError::OriginChanged => "Address changed".into(),
+        AccountError::NotCompatible => "Response is not OpenAI-compatible".into(),
+        AccountError::ModelsNotFound { message } => format!("404 {message}"),
+        AccountError::NoModel => "No model".into(),
         AccountError::Failed { message } => message.clone(),
     }
 }
@@ -849,11 +974,21 @@ fn apply(app: &App, provider: &str, event: ConnEvent, update: impl FnOnce(&mut E
     }
 }
 
+/// Zahl der Modelle; ein Ollama-Modell steht je Endpunkt einmal in der Liste.
+fn model_count(models: &[LiveModel]) -> u64 {
+    let ids: std::collections::BTreeSet<_> = models.iter().map(|m| &m.model.id).collect();
+    ids.len() as u64
+}
+
 fn set_live(app: &App, provider: &str, models: Option<&[LiveModel]>) {
-    super::ai_settings::live_models(app).set(
+    let live = super::ai_settings::live_models(app);
+    let Some(models) = models else {
+        live.remove(provider);
+        return;
+    };
+    live.set(
         provider,
         models
-            .unwrap_or_default()
             .iter()
             .map(|m| AvailableModel {
                 model: m.model.clone(),
@@ -883,9 +1018,14 @@ pub async fn finish_connect(app: &App, provider: &str, limit: Duration) {
             if let Some(b) = t.balance.as_mut() {
                 b.error = b.error.take().map(|m| scrub.text(&m));
             }
-            set_live(app, provider, Some(&t.models));
+            // Modelle eigener Endpunkte stehen in den Einstellungen, nicht in der Live-Liste.
+            let custom = os_ai::custom::is_custom(provider);
+            if !custom {
+                set_live(app, provider, Some(&t.models));
+            }
             apply(app, provider, ConnEvent::Succeeded, |e| {
-                e.models = Some(t.models);
+                e.models = (!custom).then_some(t.models);
+                e.discovered = t.discovered;
                 e.balance = t.balance;
             });
         }
@@ -934,10 +1074,17 @@ impl KeyScrubber {
     /// Alle Schlüssel, die die App gerade kennt (Umgebung, Sitzung, Schlüsselbund; je Anbieter).
     pub fn for_app(app: &App) -> Self {
         let store = key_store(app);
+        let settings = app.settings_snapshot().ai_app;
+        let custom = os_ai::custom::usable(&settings)
+            .0
+            .into_iter()
+            .flat_map(|e| store.resolve_custom(e).values())
+            .filter_map(|v| ApiKeySecret::new(&v));
         Self::new(
             AiKeyProvider::ALL
                 .into_iter()
                 .filter_map(|p| store.resolve(p).ok().flatten().map(|k| k.secret))
+                .chain(custom)
                 .collect(),
         )
     }
@@ -963,17 +1110,26 @@ impl KeyScrubber {
             AccountError::Failed { message } => AccountError::Failed {
                 message: self.text(&message),
             },
+            AccountError::ModelsNotFound { message } => AccountError::ModelsNotFound {
+                message: self.text(&message),
+            },
             other => other,
         }
     }
 }
 
+/// Vergisst den Verbindungszustand eines gelöschten Endpunkts.
+pub(super) fn accounts_changed(app: &App, provider: &str) {
+    accounts(app).entries().remove(provider);
+}
+
 /// „Trennen“: `Verbunden`/`Fehler` → `Nicht verbunden`; die Live-Liste des Anbieters entfällt.
-fn disconnect(app: &App, provider: &str) -> bool {
+pub(super) fn disconnect(app: &App, provider: &str) -> bool {
     let done = apply(app, provider, ConnEvent::Disconnect, |e| {
         e.error = None;
         e.models = None;
         e.balance = None;
+        e.discovered = None;
     });
     if done {
         set_live(app, provider, None);
@@ -1023,8 +1179,8 @@ fn price_key(args: &AccountsTestArgs) -> Result<PriceKey, CmdError> {
 fn immediate(app: &App, args: &AccountsTestArgs, action: &str) -> Result<(), CmdError> {
     match action {
         "disconnect" => {
-            let p = provider_arg(args.provider.as_deref())?;
-            if !disconnect(app, p) {
+            let p = account_arg(app, args.provider.as_deref())?;
+            if !disconnect(app, &p) {
                 return Err(CmdError::invalid_input("err-ai-account-state", "action"));
             }
             Ok(())
@@ -1079,7 +1235,7 @@ fn immediate(app: &App, args: &AccountsTestArgs, action: &str) -> Result<(), Cmd
     }
 }
 
-fn accounts_test<'a>(app: &'a App, _: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
+fn accounts_test<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         preview_required(app)?;
         let args: AccountsTestArgs = if args.is_null() {
@@ -1090,20 +1246,38 @@ fn accounts_test<'a>(app: &'a App, _: CallCtx, args: Value) -> BoxFuture<'a, Cmd
         let action = args.action.clone().unwrap_or_else(|| "connect".into());
         let owned = app.clone();
         if action == "connect" {
-            let provider = provider_arg(args.provider.as_deref())?;
-            if !begin_connect(app, provider) {
+            let provider = account_arg(app, args.provider.as_deref())?;
+            if !begin_connect(app, &provider) {
                 return Err(CmdError::invalid_input("err-ai-account-state", "action"));
             }
             let handle = app.ops().spawn(OP_LABEL, false, move |_, _| {
                 Box::pin(async move {
-                    finish_connect(&owned, provider, TEST_TIMEOUT).await;
+                    finish_connect(&owned, &provider, TEST_TIMEOUT).await;
                     to_json(&accounts_view(&owned)?)
                 })
             });
             return to_json(&handle);
         }
         // Sofort wirkende Aktionen: Fehler (Eingabe, Zustand, Schlüsselbund) direkt am Aufruf, Ergebnis über die Operation.
-        immediate(app, &args, &action)?;
+        if action == "checkCapabilities" {
+            let provider = account_arg(app, args.provider.as_deref())?;
+            let model = args.model.clone().unwrap_or_default();
+            super::ai_custom::require_model(app, &provider, &model)?;
+            let handle = app.ops().spawn(OP_LABEL, false, move |_, _| {
+                Box::pin(async move {
+                    super::ai_custom::check(&owned, ctx, &provider, &model).await?;
+                    to_json(&accounts_view(&owned)?)
+                })
+            });
+            return to_json(&handle);
+        }
+        match action.as_str() {
+            "saveEndpoint" => super::ai_custom::save(app, &ctx, &args).await?,
+            "removeEndpoint" => {
+                super::ai_custom::remove(app, &ctx, args.provider.as_deref()).await?
+            }
+            _ => immediate(app, &args, &action)?,
+        }
         let handle = app.ops().spawn(OP_LABEL, false, move |_, _| {
             Box::pin(async move { to_json(&accounts_view(&owned)?) })
         });

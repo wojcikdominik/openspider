@@ -1,0 +1,123 @@
+{
+  "notes": {
+    "preliminary": {
+      "en": "The crawl is still running. All numbers are preliminary.",
+      "de": "Der Crawl läuft noch. Alle Zahlen sind vorläufig."
+    },
+    "no_findings": {
+      "en": "None of the checked causes reached its threshold.",
+      "de": "Keine der geprüften Ursachen hat ihre Schwelle erreicht."
+    },
+    "no_data": {
+      "en": "The crawl file holds no responses for this selection yet, so no cause can be proven.",
+      "de": "Die Crawl-Datei enthält für diese Auswahl noch keine Antworten. Ursachen lassen sich damit nicht belegen."
+    }
+  },
+  "codes": {
+    "start_url_failed": {
+      "en": {"title": "Start URL could not be fetched", "explanation": "Without a usable answer from the start URL the crawl finds no further pages."},
+      "de": {"title": "Start-URL nicht abrufbar", "explanation": "Ohne brauchbare Antwort der Start-URL findet der Crawl keine weiteren Seiten."},
+      "suggestions": [
+        {"en": "Open the start URL in a browser and correct the address if needed.", "de": "Start-URL im Browser öffnen und die Adresse bei Bedarf berichtigen."},
+        {"en": "If the server only answers slowly, wait longer for a response.", "de": "Antwortet der Server nur langsam, länger auf die Antwort warten.", "setting": "advanced.response_timeout_s"}
+      ]
+    },
+    "robots_blocked": {
+      "en": {"title": "robots.txt blocks content", "explanation": "The robots.txt rules of the website forbid these URLs. OpenSpider did not fetch them."},
+      "de": {"title": "robots.txt sperrt Inhalte", "explanation": "Die Regeln der robots.txt verbieten diese URLs. OpenSpider hat sie nicht abgerufen."},
+      "suggestions": [
+        {"en": "If the block is not intended, the website operator should correct the rule in robots.txt.", "de": "Ist die Sperre nicht gewollt, sollte der Betreiber der Website die Regel in der robots.txt berichtigen."},
+        {"en": "Use a different robots.txt mode only on your own website or with the operator's permission.", "de": "Einen anderen robots.txt-Modus nur auf der eigenen Website oder mit Erlaubnis des Betreibers verwenden.", "setting": "robots.mode"}
+      ]
+    },
+    "robots_unreachable": {
+      "en": {"title": "robots.txt could not be fetched", "explanation": "The robots.txt of the host was not reachable. Its rules are unknown, so the host was not crawled."},
+      "de": {"title": "robots.txt nicht abrufbar", "explanation": "Die robots.txt des Hosts war nicht erreichbar. Ihre Regeln sind unbekannt, deshalb wurde der Host nicht gecrawlt."},
+      "suggestions": [
+        {"en": "Check why the server answers /robots.txt with an error, then crawl again.", "de": "Prüfen, warum der Server /robots.txt mit einem Fehler beantwortet, dann neu crawlen."},
+        {"en": "For short outages, allow more retries.", "de": "Bei kurzen Ausfällen mehr Wiederholungen zulassen.", "setting": "robots.retries"}
+      ]
+    },
+    "connection_errors": {
+      "en": {"title": "Connection errors", "explanation": "No connection could be made: the server refused or dropped it, or the host name could not be resolved."},
+      "de": {"title": "Verbindungsfehler", "explanation": "Es kam keine Verbindung zustande: Der Server hat sie abgelehnt oder abgebrochen, oder der Hostname ließ sich nicht auflösen."},
+      "suggestions": [
+        {"en": "Check the host name, DNS and your own network connection.", "de": "Hostnamen, DNS und die eigene Netzverbindung prüfen."},
+        {"en": "Crawl with fewer threads if the server is overloaded.", "de": "Mit weniger Threads crawlen, falls der Server überlastet ist.", "setting": "speed.threads"}
+      ]
+    },
+    "timeouts": {
+      "en": {"title": "Timeouts", "explanation": "The server did not answer these URLs within the time limit."},
+      "de": {"title": "Zeitüberschreitungen", "explanation": "Der Server hat diese URLs nicht innerhalb der Wartezeit beantwortet."},
+      "suggestions": [
+        {"en": "Lower the number of threads to take load off the server.", "de": "Zahl der Threads senken, um den Server zu entlasten.", "setting": "speed.threads"},
+        {"en": "Wait longer for a response.", "de": "Länger auf eine Antwort warten.", "setting": "advanced.response_timeout_s"}
+      ]
+    },
+    "host_error_rate": {
+      "en": {"title": "High error rate of a host", "explanation": "At least one host answered 10% or more of its requests with 4xx, 5xx or not at all."},
+      "de": {"title": "Hohe Fehlerquote eines Hosts", "explanation": "Mindestens ein Host hat 10 % oder mehr der Abrufe mit 4xx, 5xx oder gar nicht beantwortet."},
+      "suggestions": [
+        {"en": "Check the server logs of the host for the time of the crawl.", "de": "Serverprotokolle des Hosts für den Zeitraum des Crawls prüfen."},
+        {"en": "Limit the request rate and crawl again to see whether load causes the errors.", "de": "Abrufrate begrenzen und neu crawlen, um zu sehen, ob Last die Fehler auslöst.", "setting": "speed.max_urls_per_sec"}
+      ]
+    },
+    "throttled": {
+      "en": {"title": "Throttled by the server", "explanation": "The server asked for fewer requests (429 or 503) or stopped answering for a while. The crawl file does not store the total duration of the throttling."},
+      "de": {"title": "Drosselung durch den Server", "explanation": "Der Server hat weniger Anfragen verlangt (429 oder 503) oder zeitweise nicht geantwortet. Die gedrosselte Gesamtdauer steht nicht in der Crawl-Datei."},
+      "suggestions": [
+        {"en": "Limit the requests per second.", "de": "Abrufe pro Sekunde begrenzen.", "setting": "speed.max_urls_per_sec"},
+        {"en": "Lower the number of threads.", "de": "Zahl der Threads senken.", "setting": "speed.threads"}
+      ]
+    },
+    "auth_required": {
+      "en": {"title": "Access denied", "explanation": "The server answered these URLs with 401 or 403. They need a login, or the operator does not allow access."},
+      "de": {"title": "Zugriff verweigert", "explanation": "Der Server hat diese URLs mit 401 oder 403 beantwortet. Sie brauchen eine Anmeldung, oder der Betreiber erlaubt den Zugriff nicht."},
+      "suggestions": [
+        {"en": "If you have access, store the login in the authentication settings.", "de": "Mit eigenem Zugang die Anmeldung in den Einstellungen zur Authentifizierung hinterlegen.", "setting": "auth.basic"},
+        {"en": "On other websites, ask the operator for access.", "de": "Bei fremden Websites den Betreiber um Zugang bitten."}
+      ]
+    },
+    "redirect_chains": {
+      "en": {"title": "Redirect chains and loops", "explanation": "These URLs redirect more than once or never reach a final page."},
+      "de": {"title": "Weiterleitungsketten und -schleifen", "explanation": "Diese URLs leiten mehrfach weiter oder erreichen nie eine Zielseite."},
+      "suggestions": [
+        {"en": "Point every redirect directly to the final URL and remove loops on the server.", "de": "Jede Weiterleitung direkt auf die Ziel-URL zeigen lassen und Schleifen auf dem Server entfernen."},
+        {"en": "Update internal links to the final URL.", "de": "Interne Links auf die Ziel-URL umstellen."}
+      ]
+    },
+    "render_failures": {
+      "en": {"title": "Rendering errors", "explanation": "The browser could not finish rendering these pages, or they were still loading at the wait limit. Their data may be incomplete or come from the original HTML only."},
+      "de": {"title": "Rendering-Fehler", "explanation": "Der Browser konnte diese Seiten nicht fertig rendern, oder sie luden an der Wartegrenze noch. Ihre Daten sind womöglich unvollständig oder stammen nur aus dem ursprünglichen HTML."},
+      "suggestions": [
+        {"en": "Raise the time limit per page.", "de": "Zeitlimit je Seite erhöhen.", "setting": "rendering.page_timeout_s"},
+        {"en": "If pages reach the wait limit, wait longer for them to become quiet.", "de": "Erreichen Seiten die Wartegrenze, länger auf Ruhe warten.", "setting": "rendering.idle_max_s"},
+        {"en": "Render fewer pages at the same time.", "de": "Weniger Seiten gleichzeitig rendern.", "setting": "rendering.tabs"}
+      ]
+    },
+    "blocked_resources": {
+      "en": {"title": "Resources blocked while rendering", "explanation": "robots.txt blocks scripts, styles or other files that these pages load. The rendered content may be incomplete."},
+      "de": {"title": "Gesperrte Ressourcen beim Rendern", "explanation": "Die robots.txt sperrt Skripte, Styles oder andere Dateien, die diese Seiten laden. Der gerenderte Inhalt kann unvollständig sein."},
+      "suggestions": [
+        {"en": "The website operator should allow the needed files in robots.txt.", "de": "Der Betreiber der Website sollte die nötigen Dateien in der robots.txt freigeben."}
+      ]
+    },
+    "limit_reached": {
+      "en": {"title": "Crawl ended by a limit", "explanation": "A limit of the configuration stopped the crawl before all found URLs were fetched."},
+      "de": {"title": "Crawl durch Limit beendet", "explanation": "Ein Limit der Konfiguration hat den Crawl beendet, bevor alle gefundenen URLs abgerufen waren."},
+      "suggestions": [
+        {"en": "Raise the URL limit and resume the crawl.", "de": "URL-Limit erhöhen und den Crawl fortsetzen.", "setting": "limits.max_urls"},
+        {"en": "Raise or remove the depth limit if deep pages are missing.", "de": "Tiefenlimit erhöhen oder entfernen, wenn tiefe Seiten fehlen.", "setting": "limits.max_depth"}
+      ]
+    },
+    "scope_excluded": {
+      "en": {"title": "Many targets excluded", "explanation": "Include or exclude rules, link position rules or the crawl scope skipped a large part of the found URLs."},
+      "de": {"title": "Viele ausgeschlossene Ziele", "explanation": "Include- oder Exclude-Regeln, Positionsregeln für Links oder der Crawl-Bereich haben einen großen Teil der gefundenen URLs übersprungen."},
+      "suggestions": [
+        {"en": "Check whether the exclude rules match more than intended.", "de": "Prüfen, ob die Exclude-Regeln mehr treffen als gewollt.", "setting": "scope.exclude"},
+        {"en": "Check whether the include rules are too narrow.", "de": "Prüfen, ob die Include-Regeln zu eng sind.", "setting": "scope.include"},
+        {"en": "Check whether the position rules leave out links that should be followed.", "de": "Prüfen, ob die Positionsregeln Links auslassen, denen der Crawl folgen soll.", "setting": "link_positions.exclude"}
+      ]
+    }
+  }
+}

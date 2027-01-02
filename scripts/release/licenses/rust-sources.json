@@ -11,18 +11,6 @@
       "sha256": "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae"
     }
   ],
-  "barnes-hut-tree@0.1.3": [
-    {
-      "url": "https://raw.githubusercontent.com/frjnn/bhtsne/19352eae29b0fc62ae4dc9c8f8b76a36e330bf2a/LICENSE",
-      "sha256": "1c56ccaa5105241188827a267a8ef404f6ca6b3180a437b15727221d3c6c52f2"
-    }
-  ],
-  "bhtsne@0.7.14": [
-    {
-      "url": "https://raw.githubusercontent.com/frjnn/bhtsne/19352eae29b0fc62ae4dc9c8f8b76a36e330bf2a/LICENSE",
-      "sha256": "1c56ccaa5105241188827a267a8ef404f6ca6b3180a437b15727221d3c6c52f2"
-    }
-  ],
   "block2@0.6.2": [
     {
       "url": "https://raw.githubusercontent.com/madsmtm/objc2/b4167b582b2f75f9a1be75495c41b765344fd03c/LICENSE.md",
@@ -45,26 +33,6 @@
     {
       "url": "https://raw.githubusercontent.com/Stranger6667/jsonschema-rs/81b9da31a29ca960753fe9f4e68486c7351bc420/LICENSE",
       "sha256": "0f614c290631feb320f6c0d54c72fc0f85b17ca6d6dc0b5a3383ea7de3e9dc69"
-    }
-  ],
-  "linfa-clustering@0.8.1": [
-    {
-      "url": "https://raw.githubusercontent.com/rust-ml/linfa/4484a55c8eb3105fcab5f6d5ed0c4cc0d2c2bbb0/LICENSE-APACHE2",
-      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
-    },
-    {
-      "url": "https://raw.githubusercontent.com/rust-ml/linfa/4484a55c8eb3105fcab5f6d5ed0c4cc0d2c2bbb0/LICENSE-MIT",
-      "sha256": "65187b4941f66988eb7af85ee98625351b7cbc38f41830534281829f54991e9c"
-    }
-  ],
-  "linfa-nn@0.8.1": [
-    {
-      "url": "https://raw.githubusercontent.com/rust-ml/linfa/4484a55c8eb3105fcab5f6d5ed0c4cc0d2c2bbb0/LICENSE-APACHE2",
-      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
-    },
-    {
-      "url": "https://raw.githubusercontent.com/rust-ml/linfa/4484a55c8eb3105fcab5f6d5ed0c4cc0d2c2bbb0/LICENSE-MIT",
-      "sha256": "65187b4941f66988eb7af85ee98625351b7cbc38f41830534281829f54991e9c"
     }
   ],
   "mac-notification-sys@0.6.15": [

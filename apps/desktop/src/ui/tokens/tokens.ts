@@ -63,6 +63,8 @@ export const TOKEN_NAMES = [
   "chart.8",
   "chart.other",
   "chart.rest",
+  // UI-149: background of a search match in a name (text in `text`, additionally bold).
+  "search.match",
 ] as const;
 export type TokenName = (typeof TOKEN_NAMES)[number];
 export type TokenMap = Record<TokenName, string>;
@@ -118,6 +120,7 @@ const LIGHT: TokenMap = {
   "chart.8": "#B23A3A",
   "chart.other": "#6B7480",
   "chart.rest": "#7A828C",
+  "search.match": "#FFE28A",
 };
 
 const DARK: TokenMap = {
@@ -171,6 +174,7 @@ const DARK: TokenMap = {
   "chart.8": "#F07A7A",
   "chart.other": "#9AA2AC",
   "chart.rest": "#78818B",
+  "search.match": "#5C4A00",
 };
 
 export const THEME_TOKENS: Record<ThemeName, Readonly<TokenMap>> = { light: LIGHT, dark: DARK };

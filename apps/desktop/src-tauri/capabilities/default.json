@@ -55,6 +55,7 @@
     "chromium:default",
     "crash:default",
     "ai:default",
+    "evnxt:default",
     "updater:default",
     "process:allow-restart"
   ]

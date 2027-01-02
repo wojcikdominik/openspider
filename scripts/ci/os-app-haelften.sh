@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# os-app-Tests unter macOS in zwei Hälften (Entscheidung des Nutzers vom 21.12.2026, .github/workflows/ci.yml): os-app hat
-# rund 250 Integrationstest-Ziele zu je rund 285–300 MiB; alle zusammen bringen den Runner macos-15 an die Grenze von rund
-# 88 GiB zusätzlich belegtem Platz. Die CI baut und führt erst Hälfte A aus, löscht die Testprogramme, dann Hälfte B.
+# os-app-Tests unter macOS in zwei Hälften (Entscheidung des Nutzers vom 21.12.2026, .github/workflows/ci.yml): Mit rund 250
+# Integrationstest-Zielen zu je rund 285–300 MiB lag der Runner macos-15 an der Grenze von rund 88 GiB zusätzlich belegtem
+# Platz. Die CI baut und führt erst Hälfte A aus, löscht die Testprogramme, dann Hälfte B. Seit dem 22.12.2026 laufen die
+# meisten Dateien in Sammelprogrammen (scripts/ci/testbuendel.py): Aufgeteilt werden nur Ziele, die `cargo test` selbst baut;
+# Dateien mit `test = false` stecken in einem Bündel und zählen nicht als eigenes Ziel.
 #
 # Aufruf:  scripts/ci/os-app-haelften.sh --check            prüft die Teilung (Fehler: Exit 1) und gibt die Zahlen aus
 #          scripts/ci/os-app-haelften.sh --list A|B         Integrationstest-Ziele der Hälfte, eines je Zeile
@@ -46,7 +48,9 @@ if len(pkgs) != 1:
     sys.exit("::error::os-app-haelften.sh: Paket os-app nicht eindeutig in cargo metadata")
 targets = pkgs[0]["targets"]
 
-tests = sorted((t["name"] for t in targets if t["kind"] == ["test"]), key=lambda n: n.encode())
+# `test = false`: Die Datei läuft in einem Sammelprogramm; welches, prüft scripts/ci/testbuendel.py --check.
+bundled = [t["name"] for t in targets if t["kind"] == ["test"] and not t.get("test", True)]
+tests = sorted((t["name"] for t in targets if t["kind"] == ["test"] and t.get("test", True)), key=lambda n: n.encode())
 halves = {"A": tests[0::2], "B": tests[1::2]}
 
 if mode == "--list":
@@ -66,6 +70,8 @@ else:
         problems.append("A und B zusammen sind nicht alle Ziele: %s" % sorted(set(tests) - (a | b)))
     if a & b:
         problems.append("A und B überschneiden sich: %s" % sorted(a & b))
+    if bundled and not any("_buendel_" in n for n in tests):
+        problems.append("%d Dateien mit test = false, aber kein Sammelprogramm" % len(bundled))
     if not a or not b:
         problems.append("eine Hälfte ist leer (A %d, B %d)" % (len(a), len(b)))
     counts = {}
@@ -89,8 +95,8 @@ else:
             problems.append("Zielart %s (%s) ist in den Hälften nicht berücksichtigt" % (kind, t["name"]))
     if counts.get("lib", 0) != 1:
         problems.append("os-app hat nicht genau ein lib-Ziel")
-    print("os-app: %d Integrationstest-Ziele, Hälfte A %d (+ lib, bins), Hälfte B %d (+ Doctests); Zielarten: %s"
-          % (len(tests), len(a), len(b), ", ".join("%s %d" % kv for kv in sorted(counts.items()))))
+    print("os-app: %d Integrationstest-Ziele (dazu %d Dateien in Sammelprogrammen), Hälfte A %d (+ lib, bins), Hälfte B %d (+ Doctests); Zielarten: %s"
+          % (len(tests), len(bundled), len(a), len(b), ", ".join("%s %d" % kv for kv in sorted(counts.items()))))
     if problems:
         for p in problems:
             print("::error::os-app-haelften.sh: " + p, file=sys.stderr)

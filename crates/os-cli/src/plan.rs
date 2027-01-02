@@ -4,6 +4,7 @@
 //! Format, Listen- und Crawl-Dateien sowie der Ausgabeordner werden geprüft. Jeder Fehler ist ein
 //! Aufruffehler (Exit-Code 2); die Meldungen nennen den Namen und – wo möglich – einen Vorschlag.
 
+use os_sched::tasks::model::DEFAULT_MAX_PAUSE_H;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -14,6 +15,7 @@ use os_model::{CrawlConfig, CrawlId, LoadedConfig, SetError, SystemClock};
 use os_store::paths::AppPaths;
 use os_store::{registry, CrawlFile, OpenMode};
 
+use crate::ai::action_plan::PlanFormat;
 use crate::args::RunArgs;
 use crate::exit::CliError;
 use crate::registry::{self as names, Kind, Resolved};
@@ -101,6 +103,8 @@ pub struct Plan {
     pub no_store: bool,
     /// `--resume`.
     pub resume: bool,
+    /// `--max-pause-h` (OUT-286); `None` = unbegrenzt.
+    pub max_pause: Option<std::time::Duration>,
     /// `--fail-on-start-error`.
     pub fail_on_start_error: bool,
     /// `--strict`.
@@ -113,6 +117,15 @@ pub struct Plan {
     pub paths: AppPaths,
     /// Zielschutz des Aufrufs (OUT-275): aus Schalter und Umgebung, nie aus der Konfiguration.
     pub protection: crate::targets::Protection,
+    /// Sendeauftrag an evnxt (CLOUD-015).
+    pub evnxt: Option<crate::evnxt::SendRequest>,
+    /// KI-Auftrag des Aufrufs (AI-022); `None` ohne KI-Optionen.
+    pub ai: Option<crate::ai::AiPlan>,
+    /// Maßnahmenplan der KI-Zusammenfassung in diesem Format schreiben (`--save-report "AI:Action Plan"`); steht nicht
+    /// in `exports`.
+    pub action_plan: Option<PlanFormat>,
+    /// Gespeicherte Abfrage für `--export-query`.
+    pub export_query: Option<crate::ai::query::ExportQuery>,
     /// Testschnittstelle des Zielschutzes (OUT-275 „Testfixture“). [`build`] und alle anderen Bauwege setzen
     /// `None`; kein Argument, keine Umgebungsvariable und keine Konfigurationsdatei erreicht das Feld. Nur
     /// Rust-Tests hängen hier ein Testnetz an (Quelltextprüfung in `tests/zielschutz_cli.rs`).
@@ -130,18 +143,26 @@ fn set_error(e: &SetError) -> CliError {
     CliError::usage(msg)
 }
 
-fn parse_format(args: &RunArgs) -> Result<Format, CliError> {
+/// Werte von `--export-format` für Tabellen (OUT-195).
+const TABLE_FORMATS: &str = "csv, xls, xlsx, gsheet";
+
+/// Format der Tabellen, dazu das des Maßnahmenplans, wenn `--export-format` eines nennt (OUT-194). Die beiden Listen
+/// überschneiden sich nicht: Was für die eine Art nicht gilt, lässt sie bei ihrem Standard.
+fn parse_format(args: &RunArgs) -> Result<(Format, Option<PlanFormat>), CliError> {
     let Some(raw) = args.export_format.as_deref() else {
-        return Ok(Format::Csv);
+        return Ok((Format::Csv, None));
     };
     match raw.trim().to_ascii_lowercase().as_str() {
-        "csv" => Ok(Format::Csv),
-        "xlsx" => Ok(Format::Xlsx),
-        "xls" | "gsheet" => Ok(Format::Csv),
-        other => Err(CliError::usage(format!(
-            "unbekanntes Exportformat '{other}' – gültig: csv, xls, xlsx, gsheet \
-            "
-        ))),
+        "csv" | "xls" | "gsheet" => Ok((Format::Csv, None)),
+        "xlsx" => Ok((Format::Xlsx, None)),
+        other => match PlanFormat::parse(other) {
+            Some(format) => Ok((Format::Csv, Some(format))),
+            None => Err(CliError::usage(format!(
+                "unbekanntes Exportformat '{other}' – gültig: {TABLE_FORMATS}; nur für den Report '{}': {}",
+                names::ACTION_PLAN,
+                PlanFormat::NAMES
+            ))),
+        },
     }
 }
 
@@ -181,6 +202,11 @@ fn build_config(
             rep.warn(format!("Konfiguration: {issue}"));
         }
     }
+    // UI-151: unbekannte Issue-Kennungen werden übergangen, das Laden geht weiter.
+    for mut issue in os_analyze::issues::override_warnings(&loaded.config) {
+        (issue.line, issue.column) = loaded.location(&issue.path).unzip();
+        rep.warn(format!("Konfiguration: {issue}"));
+    }
     // OUT-201 / INTEG-017: apply selections before validating and before creating a crawl.
     apply_api_options(&mut loaded.config, args)?;
     let report = loaded.validate();
@@ -208,6 +234,11 @@ fn default_profile(paths: &AppPaths) -> Result<LoadedConfig, CliError> {
         .map_err(|e| CliError::usage(format!("Standardprofil: {e}")))
 }
 
+/// Hinweis zu einer Start-URL mit Zugangsdaten (CRAWL-001, Klarstellung 29.12.2026).
+const CREDENTIALS_REMOVED: &str =
+    "Zugangsdaten aus der Start-URL entfernt; Anmeldungen gehören in die Konfiguration \
+     (Authentifizierung) oder in ein Profil für --auth-config";
+
 fn host_of(url: &str) -> String {
     os_url::parse_start_url(url)
         .ok()
@@ -228,26 +259,37 @@ fn file_label(path: &Path) -> String {
 
 /// Liest `--crawl-list`/`--crawl-sitemap`: Dateien als Zeilen bzw. Zellen, URLs unverändert (Sitemaps ruft
 /// die Engine ab).
-fn read_list_sources(sources: &[String]) -> Result<(Vec<String>, String), CliError> {
+/// Eine Sitemap-Adresse als Quelle verliert ihre Zugangsdaten wie eine Start-URL (CRAWL-001); Einträge in Dateien bleiben.
+fn read_list_sources(
+    sources: &[String],
+    rep: &Reporter,
+) -> Result<(Vec<String>, String), CliError> {
     let mut items = Vec::new();
     let mut label: Option<String> = None;
+    let mut credentials_removed = false;
     for source in sources {
         let source = source.trim();
         if is_http_url(source) {
             label.get_or_insert_with(|| host_of(source));
-            items.push(source.to_string());
+            let clean = os_url::start_text_without_credentials(source);
+            credentials_removed |= clean.is_some();
+            items.push(clean.unwrap_or_else(|| source.to_string()));
             continue;
         }
         let path = Path::new(source);
         if !path.is_file() {
             return Err(CliError::usage(format!(
-                "Listenquelle '{source}' nicht gefunden (Datei oder http(s)-URL einer Sitemap erwartet)"
+                "Listenquelle '{}' nicht gefunden (Datei oder http(s)-URL einer Sitemap erwartet)",
+                os_fetch::redact::url(source)
             )));
         }
         label.get_or_insert_with(|| file_label(path));
         let read = list_input::read_items(path)
             .map_err(|e| CliError::usage(format!("Listenquelle '{source}' nicht lesbar: {e}")))?;
         items.extend(read);
+    }
+    if credentials_removed {
+        rep.warn(CREDENTIALS_REMOVED);
     }
     Ok((items, label.unwrap_or_else(|| "Liste".to_string())))
 }
@@ -266,23 +308,28 @@ fn list_counter_line(c: &ListCounts) -> String {
     )
 }
 
-/// Öffnet den Crawl zu `--load-crawl` (Pfad oder ID) und liefert Pfad und gespeicherte Konfiguration.
-fn open_loaded(arg: &str, paths: &AppPaths) -> Result<(PathBuf, CrawlConfig), CliError> {
+/// Pfad des Crawls zu `--load-crawl` (Pfad oder ID).
+fn locate(arg: &str, paths: &AppPaths) -> Result<PathBuf, CliError> {
     let candidate = Path::new(arg);
-    let path = if candidate.is_file() {
-        candidate.to_path_buf()
+    if candidate.is_file() {
+        Ok(candidate.to_path_buf())
     } else if let Ok(id) = CrawlId::from_str(arg.trim()) {
         registry::find(&paths.crawls, &id).ok_or_else(|| {
             CliError::usage(format!(
                 "Crawl mit der ID {id} nicht gefunden – `openspider --list-crawls` zeigt die vorhandenen Crawls"
             ))
-        })?
+        })
     } else {
-        return Err(CliError::usage(format!(
+        Err(CliError::usage(format!(
             "'{arg}' ist weder eine Crawl-Datei noch eine Crawl-ID – \
              `openspider --list-crawls` zeigt die vorhandenen Crawls"
-        )));
-    };
+        )))
+    }
+}
+
+/// Öffnet den Crawl zu `--load-crawl` (Pfad oder ID) und liefert Pfad und gespeicherte Konfiguration.
+fn open_loaded(arg: &str, paths: &AppPaths) -> Result<(PathBuf, CrawlConfig), CliError> {
+    let path = locate(arg, paths)?;
     let file = CrawlFile::open(&path, OpenMode::ReadWrite)
         .map_err(|e| CliError::usage(format!("Crawl-Datei nicht ladbar: {e}")))?;
     let config = file
@@ -304,6 +351,26 @@ fn output_mode(args: &RunArgs, rep: &Reporter) -> OutputMode {
         (false, true) => OutputMode::Overwrite,
         (false, false) => OutputMode::RequireEmpty,
     }
+}
+
+/// Konfiguration, gegen die Exportnamen aufgelöst werden: Enthält der geladene Crawl Alt-Text-Vorschläge, gilt der Filter
+/// `Images:AI Alt Text Suggestions` als vorhanden, auch wenn sein Profil sie nicht einschaltet (08 AI-073).
+fn config_for_names(
+    args: &RunArgs,
+    paths: &AppPaths,
+    config: &CrawlConfig,
+) -> Result<CrawlConfig, CliError> {
+    let mut named = config.clone();
+    if let Some(arg) = &args.load_crawl {
+        let (path, _) = open_loaded(arg, paths)?;
+        let file = CrawlFile::open(&path, OpenMode::ReadOnly)
+            .map_err(|e| CliError::usage(e.to_string()))?;
+        if os_analyze::tabs::ai_suggestions::alt_active(config, Some(&file)) {
+            named.ai.enabled = true;
+            named.ai.suggestions.alt = true;
+        }
+    }
+    Ok(named)
 }
 
 fn resolve_exports(
@@ -366,6 +433,23 @@ pub fn build_with_env(
 fn checked(plan: Result<Plan, CliError>) -> Result<Plan, CliError> {
     let plan = plan?;
     let comparison = plan.compare_with_previous || plan.explicit_previous.is_some();
+    // Ohne gespeichertes HTML entstünde kein einziges Dokument (OUT-289). Ein geladener Crawl kann HTML enthalten, auch wenn
+    // sein Profil es heute nicht mehr speichert; darüber entscheidet der Export an der Datei.
+    // Gerendertes HTML entsteht nur mit JavaScript-Rendering.
+    let extraction = &plan.config.extraction;
+    let rendered = extraction.store_rendered_html
+        && plan.config.rendering.mode == os_model::RenderingMode::JavaScript;
+    if !matches!(plan.source, Source::Load { .. })
+        && !(extraction.store_html || rendered)
+        && plan.exports.iter().any(
+            |e| matches!(e, Resolved::Bulk(name) if name == os_export::catalog::bulk_web::MARKDOWN),
+        )
+    {
+        return Err(CliError::usage(format!(
+            "'{}' braucht gespeichertes HTML: „HTML speichern“ im Profil einschalten oder --set extraction.store_html=true angeben; „Gerendertes HTML speichern“ genügt nur mit JavaScript-Rendering (OUT-289)",
+            os_export::catalog::bulk_web::MARKDOWN
+        )));
+    }
     for item in &plan.exports {
         if let Resolved::CompareTab { tab, filter, class } = item {
             let name = format!("{tab}:{filter}:{}", class.as_str());
@@ -467,7 +551,19 @@ fn build_impl(
             unsupported.join(", ")
         )));
     }
+    let ai = crate::ai::Request::parse(args, preview)?;
+    if args.export_query.is_some() && !preview.is_on() {
+        return Err(CliError::usage(
+            "--export-query: Die KI-Funktionen sind in den Einstellungen ausgeschaltet (Schalter „KI“)",
+        ));
+    }
+    if let (Some(arg), false) = (&args.load_crawl, args.resume) {
+        if ai.as_ref().is_some_and(|ai| ai.may_send()) {
+            crate::ai::refuse_interrupted(&locate(arg, &paths)?)?;
+        }
+    }
 
+    let evnxt = crate::evnxt::request(args)?;
     let compare_with_previous = match args.project_crawl_comparison.as_ref() {
         None => args.compare_with_previous,
         Some(None) => true,
@@ -533,7 +629,7 @@ fn build_impl(
     }
     // OUT-275: Zielschutz nur aus Schalter und Umgebung dieses Aufrufs (ungültige Werte → Exit-Code 2).
     let protection = crate::targets::from_invocation(args, env, rep)?;
-    let format = parse_format(args)?;
+    let (format, plan_format) = parse_format(args)?;
     let xls = args
         .export_format
         .as_deref()
@@ -575,9 +671,17 @@ fn build_impl(
         || args.max_urls.is_some()
         || !args.resolve.is_empty();
 
+    // AI-013, AI-022: Ein Budget steht im Profil, wenn dort oder über `--set` eine Grenze genannt ist.
+    let mut budget_known = args.set.iter().any(|a| a.trim().starts_with("ai.budget."));
+    let names_budget = |loaded: &LoadedConfig| {
+        ["crawl", "unlimited", "areas"]
+            .iter()
+            .any(|key| loaded.location(&format!("ai.budget.{key}")).is_some())
+    };
     let (source, mut config, mut resume_config, project_default_name) =
         if let Some(arg) = &args.load_crawl {
             let (path, stored) = open_loaded(arg, &paths)?;
+            budget_known |= crate::ai::budget_in_file(&path);
             let mut resume_config = None;
             let mut config = stored.clone();
             if has_overrides {
@@ -603,6 +707,7 @@ fn build_impl(
                 Some(file) => load_config_file(file)?,
                 None => default_profile(&paths)?,
             };
+            budget_known |= names_budget(&base);
             let mut config = build_config(base, args, list_mode, rep)?;
             if let Some(url) = &args.crawl {
                 if !url.contains("://") {
@@ -611,23 +716,26 @@ fn build_impl(
                         os_fetch::redact::url(url)
                     ));
                 }
-                let norm = os_url::parse_start_url(url).map_err(|e| {
+                let start = os_url::parse_crawl_start(url).map_err(|e| {
                     CliError::usage(format!(
                         "ungültige Start-URL '{}': {e}",
                         os_fetch::redact::url(url)
                     ))
                 })?;
+                if start.credentials_removed {
+                    rep.warn(CREDENTIALS_REMOVED);
+                }
                 let name = host_of(url);
                 (
                     Source::Spider {
-                        start_url: norm.encoded,
+                        start_url: start.url.encoded,
                     },
                     config,
                     None,
                     Some(name),
                 )
             } else {
-                let (mut items, label) = read_list_sources(&list_sources)?;
+                let (mut items, label) = read_list_sources(&list_sources, rep)?;
                 let originals = crate::upload::prepare(&mut items);
                 let plan = list_input::plan(&items, &config)
                     .map_err(|e| CliError::usage(format!("Liste nicht auswertbar: {e}")))?;
@@ -651,6 +759,41 @@ fn build_impl(
                 )
             }
         };
+
+    if evnxt.is_some() {
+        if matches!(source, Source::Spider { .. }) {
+            crate::evnxt::store_sources(&mut config, &args.set, rep)?;
+        } else if args.resume && !(config.extraction.store_html && config.extraction.http_headers) {
+            // Nachträglich eingeschaltet fehlten beide für die schon gecrawlten Seiten; das Audit wäre stillschweigend lückenhaft.
+            rep.info(
+                "Hinweis: Dieser Crawl speichert Quelltext und Antwort-Header nicht vollständig; für evnxt neu crawlen",
+            );
+        }
+    }
+
+    let ai = ai
+        .map(|ai| ai.resolve(&mut config, budget_known, args.require_apis, rep))
+        .transpose()?;
+    if args.resume && ai.is_some() {
+        resume_config = Some(config.clone());
+    }
+    let export_query = args
+        .export_query
+        .as_deref()
+        .map(|name| {
+            // Bei einem geladenen Crawl gilt `--config` sonst nicht; seine Abfragen stehen trotzdem zur Wahl.
+            let profile = match &args.config {
+                Some(file) if args.load_crawl.is_some() => Some(load_config_file(file)?.config),
+                _ => None,
+            };
+            let configs: Vec<&CrawlConfig> = profile.iter().chain([&config]).collect();
+            let loaded = match &source {
+                Source::Load { path } => Some(path.as_path()),
+                _ => None,
+            };
+            crate::ai::query::resolve(name, &configs, loaded)
+        })
+        .transpose()?;
 
     let task_mode = batch.is_some();
     let mut effective = args.clone();
@@ -694,9 +837,10 @@ fn build_impl(
         settings.single_workbook |= args.single_workbook;
         settings.skip_empty |= args.skip_empty_exports;
     }
-    let exports = resolve_exports(
+    let named = config_for_names(args, &paths, &config)?;
+    let mut exports = resolve_exports(
         &effective,
-        &config,
+        &named,
         preview,
         args.export_preset
             .is_some()
@@ -715,7 +859,27 @@ fn build_impl(
         .collect::<Result<Vec<_>, _>>()?;
     // Explicit CLI names always fail before a crawl, including when a preset is used.
     if !task_mode {
-        resolve_exports(args, &config, preview, None)?;
+        resolve_exports(args, &named, preview, None)?;
+    }
+    let is_action_plan =
+        |e: &Resolved| matches!(e, Resolved::Report(name) if name == names::ACTION_PLAN);
+    let action_plan = exports
+        .iter()
+        .any(is_action_plan)
+        .then(|| plan_format.unwrap_or_default());
+    if let Some(format) = plan_format {
+        let (name, format) = (names::ACTION_PLAN, format.extension());
+        if action_plan.is_none() {
+            return Err(CliError::usage(format!(
+                "--export-format {format} gilt nur für den Report '{name}' (--save-report \"{name}\"); \
+                 andere Exporte: {TABLE_FORMATS}"
+            )));
+        }
+        if exports.len() > 1 || !crawl_path_urls.is_empty() || export_query.is_some() {
+            rep.info(format!(
+                "Hinweis: --export-format {format} gilt nur für '{name}'; die übrigen Exporte werden als CSV geschrieben"
+            ));
+        }
     }
     if batch.is_some_and(|b| b.single_workbook) && xls {
         return Err(CliError::usage(
@@ -772,6 +936,16 @@ fn build_impl(
         })?;
     }
 
+    // AI-107: Ohne Chromium kein PDF; das steht vor einem Lauf fest, der Zeit und Geld kostet.
+    if action_plan == Some(PlanFormat::Pdf)
+        && ai
+            .as_ref()
+            .is_some_and(|ai| ai.tasks.contains(&crate::ai::AiTask::Audit))
+    {
+        crate::ai::action_plan::check_pdf(config.rendering.chromium_path.as_deref())
+            .map_err(CliError::usage)?;
+    }
+
     // OUT-275: Mit `block` lehnen Host-Auflösung mit Port, eigene Header `Host`/`X-Forwarded-Host` und ein wirksamer
     // Proxy den Crawl vor dem Start ab (auch beim Fortsetzen). Ein geladener Crawl ohne `--resume` ruft nichts ab.
     // OUT-275 (Klärung 7): Ein mit `block` begonnener Crawl wird nur mit `block` fortgesetzt (vor jedem Request).
@@ -788,6 +962,7 @@ fn build_impl(
         || args.save_crawl
         || args.create_sitemap
         || args.create_images_sitemap
+        || export_query.is_some()
     {
         let mode = output_mode(args, rep);
         let base = match &args.output_folder {
@@ -830,6 +1005,8 @@ fn build_impl(
         .or(project_default_name)
         .unwrap_or_default();
 
+    exports.retain(|e| !is_action_plan(e));
+
     Ok(Plan {
         api_secrets: None,
         require_apis: args.require_apis,
@@ -854,12 +1031,20 @@ fn build_impl(
         save_crawl: args.save_crawl,
         no_store: args.no_store,
         resume: args.resume,
+        max_pause: match args.max_pause_h.unwrap_or(DEFAULT_MAX_PAUSE_H) {
+            0 => None,
+            hours => Some(std::time::Duration::from_secs(u64::from(hours) * 3600)),
+        },
         fail_on_start_error: args.fail_on_start_error,
         strict: args.strict,
         project,
         name,
         paths,
         protection,
+        evnxt,
+        ai,
+        action_plan,
+        export_query,
         test_network: None,
     })
 }
@@ -923,6 +1108,47 @@ mod tests {
         let mut full = vec!["openspider"];
         full.extend_from_slice(list);
         crate::args::Cli::try_parse_from(full).unwrap().run
+    }
+
+    // spec: OUT-289
+    // spec: OUT-203
+    #[test]
+    fn markdown_export_is_refused_only_if_the_profile_stores_no_html_at_all() {
+        const ORIGINAL: &str = "extraction.store_html=true";
+        const RENDERED: &str = "extraction.store_rendered_html=true";
+        const JAVASCRIPT: &str = "rendering.mode=javascript";
+        for (settings, accepted) in [
+            (&[][..], false),
+            (&[JAVASCRIPT], false),
+            // Ohne Rendering entsteht kein gerendertes HTML; das Profil allein warnt nur.
+            (&[RENDERED], false),
+            (&[RENDERED, JAVASCRIPT], true),
+            (&[ORIGINAL], true),
+            (&[ORIGINAL, RENDERED, JAVASCRIPT], true),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let out = dir.path().join("out");
+            std::fs::create_dir(&out).unwrap();
+            let mut list = vec!["--crawl", "http://site.test/", "--bulk-export"];
+            list.extend([
+                os_export::catalog::bulk_web::MARKDOWN,
+                "--output-folder",
+                out.to_str().unwrap(),
+            ]);
+            for setting in settings {
+                list.extend(["--set", *setting]);
+            }
+            match build(&args(&list), paths(dir.path()), &rep()) {
+                Ok(_) => assert!(accepted, "{settings:?}"),
+                Err(err) => {
+                    assert!(!accepted, "{settings:?}: {}", err.message);
+                    assert_eq!(err.exit, crate::exit::Exit::Usage);
+                    for part in ["extraction.store_html", "JavaScript-Rendering"] {
+                        assert!(err.message.contains(part), "{settings:?}: {}", err.message);
+                    }
+                }
+            }
+        }
     }
 
     // spec: OUT-186
@@ -999,6 +1225,44 @@ mod tests {
             panic!("Spider erwartet");
         };
         assert_eq!(start_url, "http://site.test/start");
+    }
+
+    // Gilt auch für geplante Aufgaben: Sie starten über denselben Plan.
+    // spec: CRAWL-001, OUT-225
+    #[test]
+    fn credentials_in_the_start_url_are_removed_with_one_warning() {
+        let dir = tempfile::tempdir().unwrap();
+        let rep = rep();
+        let args = args(&["--crawl", "https://nutzer:geheim-001@site.test/a"]);
+        let plan = build(&args, paths(dir.path()), &rep).unwrap();
+        let Source::Spider { start_url } = &plan.source else {
+            panic!("Spider erwartet");
+        };
+        assert_eq!(start_url, "https://site.test/a");
+        assert_eq!(plan.name, "site.test");
+        let warnings = rep.warning_messages();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("entfernt") && !warnings[0].contains("geheim"));
+    }
+
+    // spec: CRAWL-001, OUT-225
+    #[test]
+    fn a_sitemap_source_loses_its_credentials_and_a_list_entry_keeps_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let entry = "https://n:k@site.test/b".to_string();
+        let list = dir.path().join("liste.txt");
+        std::fs::write(&list, &entry).unwrap();
+        let rep = rep();
+        let sources = [
+            "https://nutzer:geheim-001@site.test/sitemap.xml".to_string(),
+            list.to_string_lossy().into_owned(),
+        ];
+        let (items, label) = read_list_sources(&sources, &rep).unwrap();
+        assert_eq!(items, ["https://site.test/sitemap.xml".to_string(), entry]);
+        assert_eq!(label, "site.test");
+        assert_eq!(rep.warning_messages(), [CREDENTIALS_REMOVED]);
+        let error = read_list_sources(&["nutzer:geheim-001@site.test".into()], &rep).unwrap_err();
+        assert!(!error.message.contains("geheim"), "{}", error.message);
     }
 
     // spec: OUT-182

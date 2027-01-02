@@ -10,7 +10,9 @@
 
 use std::time::Duration;
 
-use crate::dto::{AnalysisStatus, CrawlStatus, McpStatus, Notice, OpStatus, Tick, ViewChanged};
+use crate::dto::{
+    AnalysisStatus, CrawlStatus, EvnxtTick, McpStatus, Notice, OpStatus, Tick, ViewChanged,
+};
 
 /// Kleinster Abstand zweier Ticks (≤ 10 Nachrichten/s über alle Ereignisarten, PERF-004).
 pub const MIN_TICK_INTERVAL_MS: u32 = 100;
@@ -48,6 +50,8 @@ pub struct TickParts {
     pub mcp: Option<McpStatus>,
     /// Meldungen (seltene Ereignisse, erscheinen im nächsten Tick).
     pub notices: Vec<Notice>,
+    /// evnxt (neuer Stand).
+    pub evnxt: Option<EvnxtTick>,
 }
 
 impl TickParts {
@@ -61,6 +65,7 @@ impl TickParts {
             && self.sidebar_version.is_none()
             && self.mcp.is_none()
             && self.notices.is_empty()
+            && self.evnxt.is_none()
     }
 }
 
@@ -117,6 +122,7 @@ impl TickAssembler {
             ops,
             mcp: parts.mcp,
             notices: parts.notices,
+            evnxt: parts.evnxt,
         })
     }
 }

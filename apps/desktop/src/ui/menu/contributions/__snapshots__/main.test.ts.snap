@@ -55,6 +55,7 @@ Konfiguration
   + Letzte Profile…
   + Als Standard speichern
   + Standard zurücksetzen
+  + Exportieren als JSON…
 
 Modus
   + Spider [ ]
@@ -126,6 +127,7 @@ Hilfe
   + Debug-Informationen
   + Protokollordner öffnen
   + Nach Updates suchen
+  + Neuigkeiten
   + Feedback geben…
   + Absturzberichte…
   + Über OpenSpider"
@@ -186,6 +188,7 @@ Configuration
   + Recent profiles…
   + Save as default
   + Reset default
+  + Export as JSON…
 
 Mode
   + Spider [ ]
@@ -257,6 +260,7 @@ Help
   + Debug information
   + Open logs folder
   + Check for updates
+  + What’s new
   + Send feedback…
   + Crash reports…
   + About OpenSpider"
@@ -299,6 +303,7 @@ Konfiguration
   + Letzte Profile…
   + Als Standard speichern
   + Standard zurücksetzen
+  + Exportieren als JSON…
 
 Modus
   + Spider [ ]
@@ -365,6 +370,7 @@ Hilfe
   + Debug-Informationen
   + Protokollordner öffnen
   + Nach Updates suchen
+  + Neuigkeiten
   + Feedback geben…
   + Absturzberichte…
   + Über OpenSpider"
@@ -407,6 +413,7 @@ Configuration
   + Recent profiles…
   + Save as default
   + Reset default
+  + Export as JSON…
 
 Mode
   + Spider [ ]
@@ -473,6 +480,7 @@ Help
   + Debug information
   + Open logs folder
   + Check for updates
+  + What’s new
   + Send feedback…
   + Crash reports…
   + About OpenSpider"

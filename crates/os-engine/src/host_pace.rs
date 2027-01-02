@@ -9,6 +9,8 @@ use std::{
 use tokio::sync::Notify;
 use url::Url;
 
+use crate::frontier::QueueItem;
+
 struct State {
     auto_mode: bool,
     responses: u64,
@@ -25,6 +27,34 @@ struct State {
     samples: VecDeque<u32>,
     delay_cap_reported: bool,
     timer_anchor: Option<(Duration, tokio::time::Instant)>,
+    /// Neustart nach einer Host-Pause (CRAWL-149): ein Abruf zur Zeit, bis der Mindestabstand wieder entfällt. Der Wert ist
+    /// der Mindestabstand davor.
+    restarting: Option<Duration>,
+    /// Bis zu [`ANSWERED_MAX`] verschiedene zuletzt beantwortete URLs des Crawls, die jüngste am Ende (CRAWL-149); die
+    /// robots.txt zählt nicht.
+    answered: Vec<Answered>,
+}
+/// Mindestabstand nach einer Host-Pause (CRAWL-149).
+const RESTART_SPACING: Duration = Duration::from_secs(1);
+/// Beantwortete URLs je Host, die für Prüfabrufe gemerkt werden (CRAWL-149).
+pub(crate) const ANSWERED_MAX: usize = 3;
+/// Das Nötige für einen erneuten Abruf; bei Tausenden externen Hosts zählt jedes Feld.
+struct Answered {
+    at: Duration,
+    id: os_model::UrlId,
+    url: Box<str>,
+    purpose: crate::frontier::Purpose,
+    session: u32,
+    priority: u8,
+}
+impl Answered {
+    fn item(&self) -> QueueItem {
+        QueueItem {
+            session: self.session,
+            priority: self.priority,
+            ..QueueItem::probe(self.id, self.url.clone(), self.purpose)
+        }
+    }
 }
 impl Default for State {
     fn default() -> Self {
@@ -44,10 +74,34 @@ impl Default for State {
             samples: VecDeque::new(),
             delay_cap_reported: false,
             timer_anchor: None,
+            restarting: None,
+            answered: Vec::new(),
         }
     }
 }
 impl State {
+    /// Merkt die gerade beantwortete URL.
+    fn note_answer(&mut self, item: &QueueItem, now: Duration) {
+        if let Some(i) = self.answered.iter().position(|a| a.id == item.id) {
+            self.answered[i..].rotate_left(1);
+            if let Some(last) = self.answered.last_mut() {
+                last.at = now;
+            }
+            return;
+        }
+        if self.answered.len() == ANSWERED_MAX {
+            self.answered.remove(0);
+        }
+        self.answered.reserve_exact(1);
+        self.answered.push(Answered {
+            at: now,
+            id: item.id,
+            url: item.url.clone(),
+            purpose: item.purpose,
+            session: item.session,
+            priority: item.priority,
+        });
+    }
     // Review decision: an isolated 503 without Retry-After is handled by retry.
     // A burst needs two overload responses within BOTH 10 s and 20 responses.
     fn overload(&mut self, status: u16, retry: Option<Duration>, now: Duration) -> bool {
@@ -113,6 +167,10 @@ pub enum NetworkNotice {
     Throttled { host: String },
     /// Ende der Drosselung eines Hosts (CRAWL-146, Nachtrag 11.12.2026).
     ThrottleCleared { host: String },
+    /// Beginn oder Ende einer Host-Pause (CRAWL-149).
+    HostPause(crate::host_pause::HostEvent),
+    /// Verworfener Eintrag aus „Diese Sitemaps crawlen“ (CRAWL-148).
+    SitemapEntryRejected(crate::sitemaps::RejectedSitemap),
 }
 /// Höchstzahl vorgemerkter Meldungen zwischen zwei Ticks.
 const NOTICE_CAP: usize = 256;
@@ -167,6 +225,89 @@ impl HostPacer {
     }
     pub fn notices(&self) -> Arc<Mutex<Vec<NetworkNotice>>> {
         self.notices.clone()
+    }
+    pub(crate) fn report_rejected_sitemaps(&self, entries: Vec<crate::sitemaps::RejectedSitemap>) {
+        self.notices
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .extend(entries.into_iter().map(NetworkNotice::SitemapEntryRejected));
+    }
+    pub(crate) fn report_host_event(&self, event: crate::host_pause::HostEvent) {
+        self.notices
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(NetworkNotice::HostPause(event));
+    }
+    /// CRAWL-149: Nach einer Pause beginnt der Host mit einem Abruf zur Zeit und 1 s Abstand; danach regeln Auto-Tempo
+    /// und adaptive Drosselung. `host` ist der Hostname, mit Port, wenn die Adressen einen nennen.
+    pub(crate) fn restart_slowly(&self, host: &str) {
+        let hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        for (key, pace) in hosts.iter() {
+            if pace.name != host && key != host {
+                continue;
+            }
+            let mut s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
+            s.limit = 1;
+            s.restarting = s.restarting.or(Some(s.spacing));
+            s.spacing = s.spacing.max(RESTART_SPACING);
+            s.successes = 0;
+            s.fast = 0;
+        }
+    }
+    /// CRAWL-149: Der Host ist nachweislich da. Der Neustart ist zu Ende und mit ihm sein Mindestabstand; ein größerer aus
+    /// CRAWL-146 bleibt.
+    pub(crate) fn end_slow_restart(&self, host: &str) {
+        let hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        for (key, pace) in hosts.iter() {
+            if pace.name != host && key != host {
+                continue;
+            }
+            let mut s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
+            let Some(before) = s.restarting.take() else {
+                continue;
+            };
+            if s.spacing <= RESTART_SPACING {
+                s.spacing = before.min(s.spacing);
+            }
+            if !s.auto_mode {
+                s.limit = self.cap.map_or(usize::MAX, |n| n as usize);
+            }
+            drop(s);
+            pace.changed.notify_waiters();
+        }
+    }
+    /// CRAWL-149: Hat `host` in diesem Lauf nie geantwortet, ein anderer Host aber nach `since`? Geht alle Hosts durch und
+    /// wird nur gefragt, wenn ein nicht antwortender Host erkannt ist; die Merker liegen im ohnehin geführten Zustand.
+    pub(crate) fn only_this_host_is_silent(&self, host: &str, since: Duration) -> bool {
+        let hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        let mut others_answer = false;
+        for (key, pace) in hosts.iter() {
+            let s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
+            if pace.name == host || key == host {
+                if !s.answered.is_empty() {
+                    return false;
+                }
+            } else {
+                others_answer |= s.answered.last().is_some_and(|a| a.at > since);
+            }
+        }
+        others_answer
+    }
+    /// CRAWL-149: Einträge der URLs, die `host` in diesem Lauf zuletzt beantwortet hat, die jüngste zuerst.
+    pub(crate) fn last_answered(&self, host: &str) -> Vec<QueueItem> {
+        let hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
+        let of_host = hosts
+            .iter()
+            .filter(|(key, pace)| pace.name == host || *key == host);
+        // http und https führen getrennte Zustände.
+        let mut all = Vec::new();
+        for (_, pace) in of_host {
+            let s = pace.state.lock().unwrap_or_else(|p| p.into_inner());
+            all.extend(s.answered.iter().map(|a| (a.at, a.item())));
+        }
+        all.sort_by_key(|(at, item)| std::cmp::Reverse((*at, item.id.0)));
+        all.truncate(ANSWERED_MAX);
+        all.into_iter().map(|(_, item)| item).collect()
     }
     pub fn new(cap: Option<u32>) -> Self {
         Self {
@@ -236,6 +377,19 @@ impl HostPacer {
         cfg: &CrawlConfig,
         clock: &dyn Clock,
     ) {
+        self.before_fetch_unless(url, crawl_delay, cfg, clock, || false)
+            .await;
+    }
+    /// Wie [`before_fetch`](Self::before_fetch). `held` wird nach jedem Warten gefragt, bevor ein Startplatz belegt ist:
+    /// Bei `true` endet das Warten ohne Abruf und ohne Startplatz, und das Ergebnis ist `false` (CRAWL-149).
+    pub(crate) async fn before_fetch_unless(
+        &self,
+        url: &Url,
+        crawl_delay: Option<f64>,
+        cfg: &CrawlConfig,
+        clock: &dyn Clock,
+        held: impl Fn() -> bool,
+    ) -> bool {
         let host = self.host(url);
         let capped = cfg.robots.respect_crawl_delay && crawl_delay.is_some_and(|n| n > 60.0);
         let crawl_delay = if cfg.robots.respect_crawl_delay {
@@ -263,7 +417,10 @@ impl HostPacer {
                     s.limit = 1;
                 }
                 s.auto_mode = auto(cfg);
-                if !auto(cfg) {
+                if s.restarting.is_some() && s.spacing.is_zero() {
+                    s.restarting = None;
+                }
+                if !auto(cfg) && s.restarting.is_none() {
                     s.limit = self.cap.map_or(usize::MAX, |n| n as usize);
                     host.changed.notify_waiters();
                 }
@@ -297,15 +454,34 @@ impl HostPacer {
                 }
             };
             if wait.is_zero() {
-                return;
+                return true;
             }
-            tokio::select! { _ = tokio::time::sleep(wait) => {}, _ = self.cancellation.cancelled() => return }
+            tokio::select! { _ = tokio::time::sleep(wait) => {}, _ = self.cancellation.cancelled() => return true }
+            if held() {
+                return false;
+            }
         }
     }
     pub fn on_result(&self, url: &Url, result: &FetchResult, cfg: &CrawlConfig, clock: &dyn Clock) {
+        self.on_item_result(url, None, result, cfg, clock);
+    }
+    /// Wie [`on_result`](Self::on_result) für einen Eintrag der Warteschlange.
+    pub(crate) fn on_item_result(
+        &self,
+        url: &Url,
+        item: Option<&QueueItem>,
+        result: &FetchResult,
+        cfg: &CrawlConfig,
+        clock: &dyn Clock,
+    ) {
         let host = self.host(url);
         let mut s = host.state.lock().unwrap_or_else(|p| p.into_inner());
         let now = s.now(clock);
+        if crate::host_pause::unanswered(result).is_none() {
+            if let Some(item) = item {
+                s.note_answer(item, now);
+            }
+        }
         let (status, elapsed, timeout, retry) = match &result.outcome {
             FetchOutcome::Response(r) => (
                 r.status,
@@ -466,6 +642,12 @@ impl HostPacer {
             s.increase_spacing();
         }
         host.changed.notify_waiters();
+    }
+    #[cfg(test)]
+    pub(crate) fn spacing_and_limit(&self, url: &Url) -> (Duration, usize) {
+        let host = self.host(url);
+        let s = host.state.lock().unwrap_or_else(|p| p.into_inner());
+        (s.spacing, s.limit)
     }
     /// Momentaufnahme für Fortschrittsanzeigen und deterministische Tests.
     pub fn status(&self, url: &Url, clock: &dyn Clock) -> (usize, bool) {

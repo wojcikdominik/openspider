@@ -20,6 +20,7 @@ use reqwest::header::HeaderMap;
 use reqwest::StatusCode;
 use serde_json::{json, Map, Value};
 
+use crate::adapters::echo::hide_input;
 use crate::limits::{AttemptFailure, Limiter};
 use crate::provider::{
     resolve_reasoning_level, AiProvider, Capabilities, CapabilitySource, Input, Model,
@@ -305,6 +306,13 @@ impl AnthropicAdapter {
         }
     }
 
+    /// Bereits geladene Modellliste dieses Kontos; der Adapter ruft sie dann nicht selbst ab.
+    pub fn with_models(self, models: &[AnthropicModel]) -> Self {
+        *self.models.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some(models.iter().map(|m| (m.id.clone(), m.clone())).collect());
+        self
+    }
+
     /// Meldet die Rate-Limit-Header jeder Antwort an `limiter` (AI-017, `Limiter::observe_headers`).
     pub fn with_limiter(mut self, limiter: Arc<Limiter>) -> Self {
         self.limiter = Some(limiter);
@@ -526,7 +534,9 @@ impl AnthropicAdapter {
         } else {
             None
         };
-        let body = self.request_body(request, repair, model.as_ref());
+        let mut body = self.request_body(request, repair, model.as_ref());
+        crate::adapters::extra::top_level(&mut body);
+        crate::decisions::tester::probe::sent(&body);
         let started = Instant::now();
         let builder = self.client.post(self.config.url("/v1/messages"));
         let response = self
@@ -542,9 +552,12 @@ impl AnthropicAdapter {
             .bytes()
             .await
             .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+        crate::decisions::tester::probe::reply(&bytes);
         let duration_ms = elapsed_ms(started);
         if !status.is_success() {
-            let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            let sent = body;
+            let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            let body = hide_input(body, &sent);
             return Err(self
                 .classify_error(status, &headers, &body)
                 .with_request_id(request_id(&headers, &body)));
@@ -607,8 +620,10 @@ impl AnthropicAdapter {
             .bytes()
             .await
             .map_err(|e| AttemptFailure::from_reqwest(&e))?;
+        let sent = body;
         let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         if !status.is_success() {
+            let body = hide_input(body, &sent);
             return Err(self
                 .classify_error(status, &headers, &body)
                 .with_request_id(request_id(&headers, &body)));
@@ -787,6 +802,10 @@ fn parse_message(
 impl AiProvider for AnthropicAdapter {
     fn provider_id(&self) -> &str {
         PROVIDER_ID
+    }
+
+    fn redact(&self, text: &str) -> String {
+        crate::keys::redact_key(text, self.config.api_key.expose())
     }
 
     fn models(&self) -> ProviderFuture<'_, Vec<Model>> {

@@ -1,0 +1,5 @@
+Source Address,Target Address,Anchor Text,Context Sentence,Semantic Similarity,Fit,Source Link Score,Target Link Score,Target Unique Inlinks,Review Status
+http://www.links.test/blog/schlafen.html,http://www.links.test/shop/schlafsack.html,warmer Schlafsack,Ein warmer Schlafsack ist wichtiger als eine dicke Matte.,0.9000,0.95,100,1,1,Rejected
+http://www.links.test/blog/fruehling.html,http://www.links.test/shop/zelt.html,dichtes Zelt,"Wer im Frühling zeltet, braucht ein dichtes Zelt – auch bei gutem Wetter!",0.9000,0.90,100,1,0,Accepted
+http://www.links.test/blog/ausruestung.html,http://www.links.test/shop/schlafsack.html,Zelt und Schlafsack,Für die erste Nacht genügt eine einfache Ausrüstung mit Zelt und Schlafsack.,0.6500,0.80,100,1,1,Open
+http://www.links.test/blog/ausruestung.html,http://www.links.test/shop/zelt.html,Zelt und Schlafsack,Für die erste Nacht genügt eine einfache Ausrüstung mit Zelt und Schlafsack.,0.6500,0.80,100,1,0,Open

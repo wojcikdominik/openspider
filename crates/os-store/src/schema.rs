@@ -68,10 +68,25 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "restrictions",
         sql: include_str!("../migrations/0009_restrictions.sql"),
     },
+    Migration {
+        version: 10,
+        name: "site_file_views",
+        sql: include_str!("../migrations/0010_site_file_views.sql"),
+    },
+    Migration {
+        version: 11,
+        name: "trap_evidence",
+        sql: include_str!("../migrations/0011_trap_evidence.sql"),
+    },
+    Migration {
+        version: 12,
+        name: "bundle_1_2",
+        sql: include_str!("../migrations/0012_bundle_1_2.sql"),
+    },
 ];
 
 /// Aktuelle Schemaversion dieses Programmstands.
-pub const SCHEMA_VERSION: u32 = 9;
+pub const SCHEMA_VERSION: u32 = 12;
 
 /// Hauptversion der öffentlichen Leseschnittstelle (`q_`-Sichten, OUT-233/OUT-234); Wert von
 /// `q_manifest.read_api_version`. Inkompatible Änderungen der Sichten erhöhen sie.

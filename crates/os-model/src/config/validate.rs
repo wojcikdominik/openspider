@@ -163,6 +163,10 @@ pub(crate) const INT_RANGES: &[IntRange] = &[
     r("limits.max_page_kb", 0, Some(1 << 30)),
     r("speed.threads", 1, Some(200)),
     r("speed.max_per_host", 1, Some(200)),
+    r("speed.unresponsive.after_s", 10, Some(3600)),
+    r("speed.unresponsive.min_failures", 1, Some(100)),
+    r("speed.unresponsive.probe_interval_s", 1, Some(600)),
+    r("speed.unresponsive.max_pause_min", 0, Some(u32::MAX as i64)),
     r("advanced.response_timeout_s", 1, Some(3600)),
     r("robots.retries", 0, Some(10)),
     r("robots.retry_delay_s", 0, Some(3600)),
@@ -180,7 +184,58 @@ pub(crate) const INT_RANGES: &[IntRange] = &[
     r("limits.max_url_length", 0, Some(1 << 24)),
     r("limits.max_links_per_url", 0, Some(1 << 30)),
     r("limits.max_urls_per_subdomain", 1, Some(TOML_INT_MAX)),
+    // CRAWL-152, CRAWL-153
+    r("limits.pattern_id_min_length", 8, Some(64)),
+    r("trap_guard.evidence_pages", 0, Some(1_000)),
+    r("trap_guard.max_path_segments", 2, Some(100)),
+    r("trap_guard.param_sets", 2, Some(1_000)),
+    r("trap_guard.param_extra_urls", 0, Some(100_000)),
+    r("trap_guard.content_min_pages", 2, Some(100_000)),
+    r("trap_guard.content_share", 1, Some(100)),
+    r("trap_guard.level_min_urls", 1, Some(TOML_INT_MAX)),
+    r("trap_guard.level_share", 1, Some(100)),
+    // 03 TECH-323; 09 D4S-007, -008, -017, -022, -023, -025, -032, -041, -045, -047, -051, -052
+    r("social.image_min_px", 1, None),
+    r("social.image_recommended_width", 1, None),
+    r("social.image_recommended_height", 1, None),
+    r("social.image_max_bytes", 1, Some(TOML_INT_MAX)),
+    r("dataforseo.market.location_code", 1, Some(u32::MAX as i64)),
+    r("dataforseo.tasks.max_wait_minutes", 5, Some(1_440)),
+    r("dataforseo.labs.scope.max_urls", 1, Some(u32::MAX as i64)),
+    r(
+        "dataforseo.backlinks.scope.max_urls",
+        1,
+        Some(u32::MAX as i64),
+    ),
+    r("dataforseo.serp.scope.max_urls", 1, Some(u32::MAX as i64)),
+    r("dataforseo.llm.scope.max_urls", 1, Some(u32::MAX as i64)),
+    r(
+        "dataforseo.labs.domain_max_keywords",
+        1,
+        Some(u32::MAX as i64),
+    ),
+    r("dataforseo.labs.limit", 1, Some(1_000)),
+    r("dataforseo.labs.max_position", 1, Some(u32::MAX as i64)),
+    r(
+        "dataforseo.labs.relevant_pages_max",
+        1,
+        Some(u32::MAX as i64),
+    ),
+    r("dataforseo.backlinks.new_lost_days", 7, Some(365)),
+    r("dataforseo.serp.depth", 10, Some(200)),
+    r(
+        "dataforseo.serp.location_override",
+        1,
+        Some(u32::MAX as i64),
+    ),
+    r("dataforseo.serp.keywords_per_page", 1, Some(20)),
+    r("dataforseo.llm.max_pages", 100, Some(10_000)),
+    r("dataforseo.llm.top_n", 1, Some(500)),
+    r("dataforseo.llm.results_per_keyword", 1, Some(100)),
     r("rendering.tabs", 1, Some(64)),
+    r("rendering.idle_window_ms", 100, Some(5_000)),
+    r("rendering.idle_max_s", 1, Some(60)),
+    r("rendering.idle_ignore_open_s", 1, Some(60)),
     r("rendering.restart_after_pages", 1, Some(1 << 30)),
     r("rendering.restart_memory_mb", 64, Some(1 << 20)),
     r("rendering.page_timeout_s", 1, Some(3600)),
@@ -316,6 +371,15 @@ impl CrawlConfig {
             }
         }
 
+        let factor = self.trap_guard.level_factor;
+        if !factor.is_finite() || factor <= 1.0 {
+            rep.errors.push(ConfigIssue::new(
+                ConfigIssueKind::InvalidValue,
+                "trap_guard.level_factor",
+                format!("muss eine Zahl größer als 1 sein (ist {factor})"),
+            ));
+        }
+
         if let crate::config::ConnectionsPerHost::Fixed(n) = self.speed.connections_per_host {
             let max = crate::config::ConnectionsPerHost::MAX;
             if !(1..=max).contains(&n) {
@@ -332,6 +396,7 @@ impl CrawlConfig {
 
         check_patterns("scope.include", &self.scope.include, &mut rep);
         check_patterns("scope.exclude", &self.scope.exclude, &mut rep);
+        check_patterns("limits.pattern_rules", &self.limits.pattern_rules, &mut rep);
 
         for (i, entry) in self.network.resolve.iter().enumerate() {
             if let Err(why) = check_resolve(entry) {
@@ -727,6 +792,48 @@ impl CrawlConfig {
             }
         }
 
+        // „Nicht verfolgen“ (INTEG-085)
+        let mut names = std::collections::HashSet::new();
+        for (i, r) in self.link_positions.exclude.iter().enumerate() {
+            let at = |field: &str| format!("link_positions.exclude[{i}]{field}");
+            if r.name.trim().is_empty() {
+                bad(rep, at(".name"), "darf nicht leer sein");
+            } else if !names.insert(r.name.trim()) {
+                bad(rep, at(".name"), "Name ist nicht eindeutig");
+            }
+            if r.positions.is_empty() && r.path_contains.is_empty() {
+                bad(
+                    rep,
+                    at(""),
+                    "mindestens eine Position oder ein Pfad-Teilstring erforderlich",
+                );
+            }
+            for p in &r.positions {
+                if !self.link_positions.rules.iter().any(|k| k.position == *p) {
+                    bad(
+                        rep,
+                        at(".positions"),
+                        format!("unbekannte Position \"{p}\""),
+                    );
+                }
+            }
+            // Ein leerer Teilstring träfe jeden Link.
+            if r.path_contains.iter().any(|p| p.trim().is_empty()) {
+                bad(
+                    rep,
+                    at(".path_contains"),
+                    "leere Teilstrings sind unzulässig",
+                );
+            }
+            if let Err(e) = fancy_regex::Regex::new(&r.allow_url) {
+                bad(
+                    rep,
+                    at(".allow_url"),
+                    format!("ungültiger regulärer Ausdruck: {e}"),
+                );
+            }
+        }
+
         // Umschreibung, CDNs, Mapping, Sitemap-Ausschlüsse
         for (i, r) in self.rewrite.regex_replace.iter().enumerate() {
             if let Err(e) = fancy_regex::Regex::new(&r.pattern) {
@@ -924,6 +1031,23 @@ impl CrawlConfig {
         for (path, msg) in self.ai.threshold_issues() {
             bad(rep, path, msg);
         }
+        // 08 AI-035 (M4-D06b): Ausführung je Frage im Profil.
+        for (path, msg) in self.ai.routing_issues() {
+            bad(rep, path, msg);
+        }
+        // 08 AI-057: lokale Vorprüfung der Seitensprache.
+        for (path, msg) in self.ai.language_check.issues() {
+            bad(rep, path, msg);
+        }
+        for (path, msg) in self.embeddings.rule_issues() {
+            bad(rep, path, msg);
+        }
+        for (path, msg) in crate::ai::prompts::save_issues(&self.ai.prompts) {
+            bad(rep, path, msg);
+        }
+        for (path, msg) in self.dataforseo.issues() {
+            bad(rep, path, msg);
+        }
     }
 }
 
@@ -946,6 +1070,18 @@ impl FloatRange {
     }
 }
 pub(crate) const FLOAT_RANGES: &[FloatRange] = &[
+    FloatRange {
+        path: "embeddings.similarity_threshold",
+        min: 0.5,
+        max: 1.0,
+        multiple: None,
+    },
+    FloatRange {
+        path: "embeddings.low_relevance_threshold",
+        min: 0.0,
+        max: 1.0,
+        multiple: None,
+    },
     FloatRange {
         path: "rendering.ajax_timeout_s",
         min: 0.0,

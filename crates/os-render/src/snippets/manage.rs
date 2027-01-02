@@ -127,3 +127,26 @@ pub fn network_warning(cfg: &CrawlConfig) -> Vec<ConfigIssue> {
         message: "JavaScript-Snippets können Netzwerkanfragen senden und dabei Seitendaten an Dritte übertragen.".into(),
     }]
 }
+
+/// Platzhalter der mitgelieferten Vorlagen für den API-Schlüssel (INTEG-069).
+const KEY_PLACEHOLDER: &str = "YOUR_API_KEY";
+
+/// Warnt je Snippet, in dem noch der Platzhalter statt eines API-Schlüssels steht (INTEG-069).
+pub fn placeholder_warning(cfg: &CrawlConfig) -> Vec<ConfigIssue> {
+    let snippets = cfg.custom_js.snippets.iter().enumerate();
+    snippets
+        .filter(|(_, s)| s.code.contains(KEY_PLACEHOLDER))
+        .map(|(i, s)| ConfigIssue {
+            code: "custom-js-placeholder".into(),
+            position: None,
+            kind: ConfigIssueKind::Warning,
+            path: format!("custom_js.snippets[{i}].code"),
+            line: None,
+            column: None,
+            message: format!(
+                "Im Snippet „{}“ fehlt der API-Schlüssel: Ersetze {KEY_PLACEHOLDER} durch deinen Schlüssel.",
+                snippet_name(s, i)
+            ),
+        })
+        .collect()
+}

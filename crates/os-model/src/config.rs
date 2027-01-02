@@ -12,28 +12,43 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 mod ai;
+mod ai_custom;
 pub use ai::*;
+mod embeddings;
+pub use ai_custom::*;
+pub use embeddings::*;
 mod io;
+mod json;
 mod migrate;
+mod prepared;
 mod schema;
+mod section_defaults;
 mod set;
+mod trap_guard;
 mod v2;
 mod validate;
 mod w1;
 
 pub use io::{ConfigLoadError, LoadedConfig, DEFAULT_PROFILE_FILE};
+pub use json::{
+    has_comments, is_profile_file_name, profile_file_stem, ProfileFormat, JSON_PROFILE_EXTENSION,
+    JSON_SCHEMA_URL,
+};
 pub use migrate::{migrate_toml, MigrationReport};
+pub use prepared::*;
 pub use schema::{json_schema, json_schema_string};
-pub use set::{settable_keys, suggest_key, PresetGroup, SetError, SHORT_KEYS};
+pub use set::{offered_keys, settable_keys, suggest_key, PresetGroup, SetError, SHORT_KEYS};
+pub use trap_guard::TrapGuardConfig;
 pub use v2::*;
 pub use validate::{ConfigIssue, ConfigIssueKind, ValidationReport};
 pub use w1::*;
 
 use crate::enums::{
-    CookieMode, CrawlMode, HreflangOverLimit, LineEnding, RenderingMode, RobotsMode,
-    RobotsUnreachablePolicy,
+    CookieMode, CrawlMode, HreflangOverLimit, LineEnding, RenderWaitStrategy, RenderingMode,
+    RobotsMode, RobotsUnreachablePolicy,
 };
 use crate::error::ModelError;
+use crate::issue::{IssuePriority, IssueType};
 
 /// Aktuelle Version des `.osconfig`-Formats. Version 2 (M2-F01) ergänzt die Abschnitte `rendering`, `extraction`,
 /// `limits`, `advanced`, `content`, `spelling`, `grammar`, `custom_search`, `custom_extraction`, `custom_js`,
@@ -60,6 +75,8 @@ pub struct CrawlConfig {
     pub spider: SpiderConfig,
     /// Limits.
     pub limits: LimitsConfig,
+    /// Fallenwächter (CRAWL-153).
+    pub trap_guard: TrapGuardConfig,
     /// Geschwindigkeit.
     pub speed: SpeedConfig,
     /// User-Agent.
@@ -81,6 +98,7 @@ pub struct CrawlConfig {
     /// Schwellen für Page Titles.
     pub title: TextLimits,
     /// Schwellen für Meta Descriptions.
+    #[serde(deserialize_with = "section_defaults::meta_description")]
     pub meta_description: TextLimits,
     /// Schwelle für URLs.
     pub url: UrlLimits,
@@ -142,6 +160,12 @@ pub struct CrawlConfig {
     pub images: ImagesConfig,
     /// Als veraltet zu meldende MIME-Typen (ONPAGE-043).
     pub security: SecurityConfig,
+    /// Grenzwerte der Social-Bilder (TECH-323).
+    pub social: SocialConfig,
+    /// Neutrale Linkspalten (D4S-033).
+    pub link_metrics: NeutralLinkMetricsConfig,
+    /// DataForSEO (09).
+    pub dataforseo: DataForSeoConfig,
 }
 
 impl Default for CrawlConfig {
@@ -153,6 +177,9 @@ impl Default for CrawlConfig {
             ui: CrawlUiConfig::default(),
             images: ImagesConfig::default(),
             security: SecurityConfig::default(),
+            social: SocialConfig::default(),
+            link_metrics: NeutralLinkMetricsConfig::default(),
+            dataforseo: DataForSeoConfig::default(),
 
             schema_version: CONFIG_SCHEMA_VERSION,
             generator: format!("openspider {}", env!("CARGO_PKG_VERSION")),
@@ -160,6 +187,7 @@ impl Default for CrawlConfig {
             scope: ScopeConfig::default(),
             spider: SpiderConfig::default(),
             limits: LimitsConfig::default(),
+            trap_guard: TrapGuardConfig::default(),
             speed: SpeedConfig::default(),
             user_agent: UserAgentConfig::default(),
             robots: RobotsConfig::default(),
@@ -216,8 +244,7 @@ impl CrawlConfig {
     /// im Speicher eine Konfiguration der aktuellen Version: die neuen Abschnitte tragen ihre Standardwerte
     /// (`LoadedConfig::migrated_from` meldet das beim Laden mit [`CrawlConfig::load_str`]).
     pub fn from_toml_str(s: &str) -> Result<Self, ModelError> {
-        let mut config: CrawlConfig =
-            toml::from_str(s).map_err(|e| ModelError::Config(e.to_string()))?;
+        let (_, mut config) = io::parse(s)?;
         if (1..CONFIG_SCHEMA_VERSION).contains(&config.schema_version) {
             config.schema_version = CONFIG_SCHEMA_VERSION;
         }
@@ -225,9 +252,19 @@ impl CrawlConfig {
     }
 
     /// Schreibt alle Werte (Reihenfolge = Felddeklaration, daher stabil). Nicht gesetzte optionale Werte
-    /// (`None`) erscheinen nicht; beim Laden ergeben sie wieder `None`.
+    /// (`None`) erscheinen nicht; beim Laden ergeben sie wieder `None`. Ausnahme: `serp.mobile` und `serp.tablet` haben
+    /// eigene Standardgrenzen, dort steht statt der Kopplung (`None`) die wirksame Grenze (ONPAGE-194).
     pub fn to_toml_string(&self) -> Result<String, ModelError> {
-        toml::to_string_pretty(self).map_err(|e| ModelError::Config(e.to_string()))
+        let mut written = self.clone();
+        // Der Wertebereich von `serp.*_max_px`; die allgemeinen Grenzen haben keinen.
+        let limit = |px: u32| Some(px.clamp(1, 4000));
+        for device in [&mut written.serp.mobile, &mut written.serp.tablet] {
+            device.title_max_px = device.title_max_px.or(limit(self.title.max_px));
+            device.description_max_px = device
+                .description_max_px
+                .or(limit(self.meta_description.max_px));
+        }
+        toml::to_string_pretty(&written).map_err(|e| ModelError::Config(e.to_string()))
     }
 }
 
@@ -304,16 +341,20 @@ pub struct SpiderConfig {
     /// Canonicals.
     pub canonicals: StoreCrawl,
     /// hreflang.
+    #[serde(deserialize_with = "section_defaults::hreflang")]
     pub hreflang: StoreCrawl,
     /// Paginierung.
+    #[serde(deserialize_with = "section_defaults::pagination")]
     pub pagination: StoreCrawl,
     /// Meta Refresh.
     pub meta_refresh: StoreCrawl,
     /// Iframes.
     pub iframes: StoreCrawl,
     /// AMP.
+    #[serde(deserialize_with = "section_defaults::amp")]
     pub amp: StoreCrawl,
     /// Mobile Alternate.
+    #[serde(deserialize_with = "section_defaults::mobile_alternate")]
     pub mobile_alternate: StoreCrawl,
     /// Interne nofollow-Links folgen.
     pub follow_internal_nofollow: bool,
@@ -370,7 +411,37 @@ pub struct LimitsConfig {
     pub max_url_length: u32,
     /// Höchstzahl Links je URL (CRAWL-074, ab v2).
     pub max_links_per_url: u32,
+    /// Musterdeckel: Höchstzahl aufgenommener URLs je Muster; 0 = aus (CRAWL-152).
+    pub max_urls_per_pattern: u64,
+    /// Vorrangregeln des Musterschlüssels: Regex in Vollübereinstimmung auf der kodierten URL (CRAWL-152).
+    pub pattern_rules: Vec<String>,
+    /// Mindestlänge eines hexadezimalen Segments, das im Musterschlüssel als Kennung gilt (CRAWL-152).
+    pub pattern_id_min_length: u32,
+    /// Einträge aus XML-Sitemaps von Musterdeckel und Fallenwächter ausnehmen (CRAWL-152).
+    pub pattern_exempt_sitemap_urls: bool,
+    /// Parameternamen, an denen ein Beleg des Musterdeckels Paginierung und Kalender kenntlich macht (CRAWL-152).
+    pub pattern_counter_names: Vec<String>,
+    /// Höchstzahl geprüfter externer URLs; 0 = unbegrenzt (CRAWL-156).
+    pub max_external_urls: u64,
+    /// Höchstzahl geprüfter externer URLs je Host; 0 = unbegrenzt (CRAWL-156).
+    pub max_external_urls_per_host: u64,
+    /// Größter gelesener Body externer Ziele in KB; 0 = wie `max_page_kb` (CRAWL-156).
+    pub external_body_kb: u64,
+    /// Höchstzahl abgerufener interner Bilder; 0 = unbegrenzt (CRAWL-157).
+    pub max_image_urls: u64,
+    /// Höchstzahl abgerufener interner CSS-Dateien und Schriften; 0 = unbegrenzt (CRAWL-157).
+    pub max_css_urls: u64,
+    /// Höchstzahl abgerufener interner JavaScript-Dateien; 0 = unbegrenzt (CRAWL-157).
+    pub max_javascript_urls: u64,
+    /// Höchstzahl abgerufener interner Mediendateien; 0 = unbegrenzt (CRAWL-157).
+    pub max_media_urls: u64,
 }
+
+/// Standard von `limits.pattern_counter_names` (CRAWL-152).
+pub const PATTERN_COUNTER_NAMES: &[&str] = &[
+    "page", "seite", "offset", "start", "date", "datum", "day", "month", "monat", "year", "jahr",
+    "week", "woche", "calendar", "kalender",
+];
 
 impl Default for LimitsConfig {
     fn default() -> Self {
@@ -384,6 +455,21 @@ impl Default for LimitsConfig {
             max_urls_per_subdomain: None,
             max_url_length: 10_000,
             max_links_per_url: 10_000,
+            max_urls_per_pattern: 0,
+            pattern_rules: Vec::new(),
+            pattern_id_min_length: 20,
+            pattern_exempt_sitemap_urls: false,
+            pattern_counter_names: PATTERN_COUNTER_NAMES
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+            max_external_urls: 0,
+            max_external_urls_per_host: 0,
+            external_body_kb: 0,
+            max_image_urls: 0,
+            max_css_urls: 0,
+            max_javascript_urls: 0,
+            max_media_urls: 0,
         }
     }
 }
@@ -404,6 +490,39 @@ pub struct SpeedConfig {
     pub auto: bool,
     /// TCP-Verbindungen je Host (Schema, Host, Port): `auto` oder 1–6 (CRAWL-151).
     pub connections_per_host: ConnectionsPerHost,
+    /// Umgang mit Hosts, die gar nicht mehr antworten (CRAWL-149).
+    pub unresponsive: UnresponsiveConfig,
+}
+
+/// Host-Pause bei Nichtantwort (CRAWL-149).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct UnresponsiveConfig {
+    /// Host pausieren, wenn er gar nicht mehr antwortet.
+    pub enabled: bool,
+    /// Sekunden ohne jede Antwort, nach denen der Host als nicht antwortend gilt.
+    pub after_s: u32,
+    /// Mindestzahl aufeinanderfolgender Fehlschläge.
+    pub min_failures: u32,
+    /// Den Host von selbst wieder prüfen und fortsetzen.
+    pub auto_resume: bool,
+    /// Abstand bis zum ersten Prüfabruf in Sekunden; verdoppelt sich bis höchstens 600 s.
+    pub probe_interval_s: u32,
+    /// Höchstdauer der Pause in Minuten, danach gibt der Crawl den Host auf; 0 = unbegrenzt.
+    pub max_pause_min: u32,
+}
+
+impl Default for UnresponsiveConfig {
+    fn default() -> Self {
+        UnresponsiveConfig {
+            enabled: true,
+            after_s: 60,
+            min_failures: 5,
+            auto_resume: true,
+            probe_interval_s: 30,
+            max_pause_min: 30,
+        }
+    }
 }
 
 impl Default for SpeedConfig {
@@ -416,6 +535,7 @@ impl Default for SpeedConfig {
             max_per_host: None,
             max_urls_per_sec: None,
             connections_per_host: ConnectionsPerHost::Auto,
+            unresponsive: UnresponsiveConfig::default(),
         }
     }
 }
@@ -676,6 +796,14 @@ pub struct RenderingConfig {
     pub mode: RenderingMode,
     /// AJAX-Timeout in Sekunden, 0 – 60 (CRAWL-080, ab v2).
     pub ajax_timeout_s: f64,
+    /// Warten nach `load`: feste Zeit (`fixed`, CRAWL-080) oder bis die Seite ruhig ist (`network_idle`, CRAWL-150).
+    pub wait_strategy: RenderWaitStrategy,
+    /// Netzwerkruhe: so lange muss die Seite ruhig sein, in Millisekunden (CRAWL-150).
+    pub idle_window_ms: u32,
+    /// Netzwerkruhe: spätestens so viele Sekunden nach `load` wird das DOM übernommen (CRAWL-150).
+    pub idle_max_s: u32,
+    /// Netzwerkruhe: Anfragen, die länger als so viele Sekunden offen sind, zählen nicht mehr als offen (CRAWL-150).
+    pub idle_ignore_open_s: u32,
     /// JavaScript-Fehlerberichte und Konsolen-Log mitschneiden (CRAWL-084, `rendering.js_error_reporting`, ab v2).
     pub js_error_reporting: bool,
     /// Fenstergröße und Gerät (CRAWL-081, ab v2).
@@ -699,6 +827,10 @@ impl Default for RenderingConfig {
         RenderingConfig {
             mode: RenderingMode::Text,
             ajax_timeout_s: 5.0,
+            wait_strategy: RenderWaitStrategy::Fixed,
+            idle_window_ms: 500,
+            idle_max_s: 10,
+            idle_ignore_open_s: 2,
             js_error_reporting: true,
             viewport: ViewportConfig::default(),
             screenshots: ScreenshotConfig::default(),
@@ -761,6 +893,10 @@ pub struct ExtractionConfig {
     pub srcset: bool,
     /// Strukturierte Daten (CRAWL-065, ab v2).
     pub structured_data: StructuredDataConfig,
+    /// Social-Metadaten erfassen (TECH-320).
+    pub social: bool,
+    /// Social-Bilder prüfen (TECH-320, TECH-323).
+    pub social_images: bool,
 }
 
 impl Default for ExtractionConfig {
@@ -789,6 +925,8 @@ impl Default for ExtractionConfig {
             x_robots_tag: true,
             srcset: false,
             structured_data: StructuredDataConfig::default(),
+            social: true,
+            social_images: true,
         }
     }
 }
@@ -1007,18 +1145,38 @@ impl Default for DuplicatesConfig {
     }
 }
 
-/// Issue-Berechnung (CRAWL-089).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// Issue-Berechnung (CRAWL-089) und eigene Einstufung (UI-151).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct IssuesConfig {
     /// Nicht indexierbare URLs aus Problemfiltern ausnehmen.
     pub ignore_non_indexable: bool,
+    /// Abweichungen vom Issue-Katalog (UI-151); ohne Abweichung fehlt der Abschnitt in der Datei.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub overrides: Vec<IssueOverride>,
+}
+
+/// Anpassung eines Issues: nur die Werte, die vom Katalog abweichen (UI-151).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Default)]
+pub struct IssueOverride {
+    /// Kennung im Issue-Katalog, z. B. `page-titles-duplicate`.
+    pub id: String,
+    /// Eingeschaltet; ohne Wert gilt der Katalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// Typ; ohne Wert gilt der Katalog.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub issue_type: Option<IssueType>,
+    /// Priorität; ohne Wert gilt der Katalog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<IssuePriority>,
 }
 
 impl Default for IssuesConfig {
     fn default() -> Self {
         IssuesConfig {
             ignore_non_indexable: true,
+            overrides: Vec::new(),
         }
     }
 }
@@ -1247,6 +1405,27 @@ pub struct ExportConfig {
     pub line_ending: LineEnding,
     /// Inlink-Exporte für alle Filter anbieten (OUT-066).
     pub inlinks_for_all_filters: bool,
+    /// Bulk-Export „Web: All Page Markdown“ (OUT-289).
+    pub markdown: MarkdownExportConfig,
+}
+
+/// Seiten als Markdown (OUT-289).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct MarkdownExportConfig {
+    /// Nur den Inhaltsbereich (ONPAGE-140) statt des ganzen `<body>` umwandeln.
+    pub content_area: bool,
+    /// Kopfdaten (Adresse, Titel, Status, Zeitpunkt, Quelle) als YAML-Block voranstellen.
+    pub front_matter: bool,
+}
+
+impl Default for MarkdownExportConfig {
+    fn default() -> Self {
+        Self {
+            content_area: true,
+            front_matter: true,
+        }
+    }
 }
 
 impl Default for ExportConfig {
@@ -1257,6 +1436,7 @@ impl Default for ExportConfig {
 
             utf8_bom: true,
             line_ending: LineEnding::Crlf,
+            markdown: MarkdownExportConfig::default(),
         }
     }
 }

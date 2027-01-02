@@ -113,7 +113,9 @@ pub fn run(ctx: &PageCtx<'_>, page: &mut ParsedPage) {
     });
     // Preserve references omitted from the generic link table by store-only switches (notably hreflang).
     // Exports merge these with generic links by occurrence, so enabling crawling never duplicates a row.
-    let mut references = resources.clone();
+    // This is the only stored copy: the `http`/`protocol_relative` flags exist on resources alone,
+    // so readers tell them apart from the hreflang entries without a second list (issue #44).
+    let mut references = resources;
     references.extend(page.hreflang.iter().enumerate().filter(|(_, h)| h.source == os_model::HintSource::Html).filter_map(|(order, h)| {
         h.resolved.as_ref().map(|resolved| json!({"path":h.xpath, "raw":h.href_raw, "resolved":resolved,
             "type":"Hreflang", "order":order, "position":if h.in_head {"Head"} else {"Content"},
@@ -130,10 +132,6 @@ pub fn run(ctx: &PageCtx<'_>, page: &mut ParsedPage) {
         fact(
             "security.form_on_http",
             ctx.url.scheme() == "http" && !page.forms.is_empty(),
-        ),
-        fact(
-            "security.resources",
-            serde_json::to_string(&resources).expect("resource facts"),
         ),
         fact(
             "security.forms",

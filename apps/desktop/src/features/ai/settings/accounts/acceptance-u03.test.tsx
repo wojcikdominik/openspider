@@ -365,10 +365,10 @@ describe("UI-004 Schalter „KI (Vorschau)“ und INTEG-001 Einträge in 1.1", (
       within(d)
         .getAllByRole("tab")
         .filter((t) => /^(ga4|gsc|psi|majestic|ahrefs|moz|ai-[a-z]+)$/.test(t.getAttribute("data-key") ?? ""));
-    await waitFor(() => expect(entries(dialog)).toHaveLength(10));
+    await waitFor(() => expect(entries(dialog)).toHaveLength(11));
     const names = entries(dialog).map((t) => t.textContent ?? "");
-    for (const p of ["Anthropic", "OpenAI", "OpenRouter", "Ollama"]) expect(names.some((n) => n.includes(p))).toBe(true);
-    expect(names.some((n) => /Gemini/i.test(n))).toBe(false);
+    for (const p of ["Anthropic", "OpenAI", "OpenRouter", "Ollama", "Gemini"]) expect(names.some((n) => n.includes(p))).toBe(true);
+    expect(names.some((n) => /Gemini/i.test(n))).toBe(true);
     await act(async () => {
       await setAiPreview(false);
     });

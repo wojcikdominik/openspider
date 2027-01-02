@@ -166,6 +166,34 @@ pub fn sha256_hex(text: &str) -> String {
     hex::encode(Sha256::digest(text.as_bytes()))
 }
 
+/// SHA-256 (hex, Kleinbuchstaben) von `len` Bytes einer Datei ab `offset`, blockweise gelesen (Teile eines Uploads,
+/// 12-evnxt.md F3). Endet die Datei vorher, ist das ein Fehler.
+pub fn sha256_range(path: &std::path::Path, offset: u64, len: u64) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::Start(offset))?;
+    let mut rest = file.take(len);
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut read = 0u64;
+    loop {
+        match rest.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                hasher.update(&buf[..n]);
+                read += n as u64;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    if read != len {
+        return Err(std::io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
 /// Setzt einen `crawl_meta`-Schlüssel, ohne zu schreiben, wenn der Wert schon so dasteht.
 pub(crate) fn put_if_changed(
     conn: &rusqlite::Connection,

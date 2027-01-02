@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>rendered</title>
+</head>
+<body>
+<h1>rendered</h1>
+<script>
+  for (const [property, content] of [["og:title", "Aus dem Skript"], ["og:type", "website"]]) {
+    const meta = document.createElement("meta");
+    meta.setAttribute("property", property);
+    meta.setAttribute("content", content);
+    document.head.append(meta);
+  }
+</script>
+</body>
+</html>

@@ -164,8 +164,8 @@ async fn connect_runs_exactly_one_test_request_per_click_for_all_four_entries() 
             .iter()
             .map(|a| a["provider"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["anthropic", "openai", "openrouter", "ollama"],
-        "1.1: vier KI-Einträge (ohne Gemini)"
+        ["anthropic", "openai", "openrouter", "ollama", "gemini"],
+        "ab 1.2: fünf KI-Einträge"
     );
     let expected = [
         ("anthropic", "/anthropic/v1/models", 4),
@@ -636,12 +636,12 @@ async fn ollama_server_url_is_the_shared_setting_and_unreachable_is_reported() {
         json!({"patch": {"aiApp": {"providerEndpoints": {"openai": {"baseUrl": "http://127.0.0.1:9"}}}}}),
     )
     .await;
-    // OpenAI ist in diesem Test schon eingetragen (Basis-URL auf den Mock); ein neuer Anbieter bleibt unbekannt.
+    // OpenAI ist in diesem Test schon eingetragen (Basis-URL auf den Mock); ein Anbieter, den die App nicht kennt, wird abgelehnt.
     assert!(err.is_ok());
     let err = call(
         &app,
         "settings.set",
-        json!({"patch": {"aiApp": {"providerEndpoints": {"gemini": {"baseUrl": "http://127.0.0.1:9"}}}}}),
+        json!({"patch": {"aiApp": {"providerEndpoints": {"unbekannt": {"baseUrl": "http://127.0.0.1:9"}}}}}),
     )
     .await
     .unwrap_err();

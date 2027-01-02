@@ -7,6 +7,7 @@ Eigene Testdaten in der Form der öffentlichen Modelllisten (Clean-Room, keine e
   `structured_outputs`/`response_format` (`fx/plain-*`), `fx/m-lc` in der Rolle `M-LC` (`overrides[].min_prompt_tokens = 1000`).
 - `openrouter-key-periodic.json`, `openrouter-key-unlimited.json` – `GET /key` mit periodischem Limit bzw. ohne Limit
   (Werte aus dem Kriterium „Kontostand“ von AI-005, wie die Mock-Szenarien `key-periodic`/`key-unlimited` aus N01 B6).
+- `gemini-models.json` – Text- und Embedding-Modell in der Form von `GET /v1beta/models` (AI-007).
 - `anthropic-models.json`, `openai-models.json`, `ollama-tags.json` – kleine Listen für den Playwright-Stub.
 
 Die Rust-Tests laufen gegen ai-mock (`os-testsite`), `openrouter-models.json` wird dort mit `AiMock::set_models` eingesetzt.

@@ -447,9 +447,14 @@ impl QuestionDef {
     pub fn is_template(&self) -> bool {
         !self.params.is_empty()
     }
-    /// Feldmenge der Eingabe (Teil des Einwilligungsschlüssels, AI-018).
+    /// Feldmenge der Eingabe (Teil des Einwilligungsschlüssels, AI-018), bei Vorlagen mit den Feldern, aus denen die
+    /// Parameterwerte stammen: sie werden in der Anweisung gesendet.
     pub fn field_set(&self) -> FieldSet {
-        self.inputs.iter().map(|i| i.field).collect()
+        let params = self
+            .params
+            .iter()
+            .filter_map(|p| InputField::from_id(&p.source));
+        self.inputs.iter().map(|i| i.field).chain(params).collect()
     }
     /// Höchstlänge von `page_text`, falls angegeben.
     pub fn page_text_max_chars(&self) -> Option<u32> {
@@ -608,6 +613,7 @@ pub const IMAGE_FIELDS: [InputField; 4] = [
 pub fn validate(def: &QuestionDef) -> Result<(), Vec<FieldError>> {
     let mut errors = core_errors(def);
     errors.extend(template_errors(def));
+    errors.extend(super::issues::rule_errors(def));
     if errors.is_empty() {
         Ok(())
     } else {
@@ -722,6 +728,12 @@ fn core_errors(def: &QuestionDef) -> Vec<FieldError> {
                 format!("duplicate input field {}", input.field.id()),
             );
         }
+        if InputField::PROMPT_ONLY.contains(&input.field) || input.field == InputField::CrawlFacts {
+            err(
+                &format!("/inputs/{i}"),
+                format!("{} is not an input field of a question", input.field.id()),
+            );
+        }
         if input.max_chars.is_some() && input.field != InputField::PageText {
             err(
                 &format!("/inputs/{i}/max_chars"),
@@ -742,7 +754,12 @@ fn core_errors(def: &QuestionDef) -> Vec<FieldError> {
                     input.field.id()
                 ),
             ),
-            Subject::Page if matches!(input.field, InputField::Alt | InputField::ImageContext) => {
+            Subject::Page
+                if matches!(
+                    input.field,
+                    InputField::Alt | InputField::ImageContext | InputField::ExternalImage
+                ) =>
+            {
                 err(
                     &format!("/inputs/{i}"),
                     format!("{} belongs to image questions", input.field.id()),
@@ -979,6 +996,16 @@ pub fn instantiate(
 ) -> Result<QuestionDef, FieldError> {
     for p in &template.params {
         match (p.kind, values.get(&p.name)) {
+            // AI-070, Nachtrag 23.12.2026: Aus der Website gelangt nur ein geprüfter Sprachcode in die Anweisung.
+            (ParamType::String, Some(ParamValue::String(v)))
+                if crate::policy::InputField::from_id(&p.source).is_some()
+                    && crate::prompt_text::language_code(v).is_none() =>
+            {
+                return Err(FieldError::new(
+                    "/params",
+                    format!("value of parameter {:?} is not a language code", p.name),
+                ))
+            }
             (ParamType::String, Some(ParamValue::String(_)))
             | (ParamType::Candidates, Some(ParamValue::Candidates(_))) => {}
             _ => {

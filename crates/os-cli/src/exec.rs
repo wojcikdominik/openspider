@@ -1,6 +1,7 @@
 //! Ablauf eines Laufs: Crawl (neu, fortgesetzt oder geladen) → Crawl-Analyse → Exporte → Speichern.
 //!
-//! Phasen für `--json-progress`: `validate` (in `lib.rs`), `crawl`, `analysis`, `export`, `done`.
+//! Phasen für `--json-progress`: `validate` (in `lib.rs`), `crawl`, `analysis`, `ai` (nur mit KI-Aufgaben), `export`, `send` (nur mit
+//! `--send-evnxt`), `notify`, `done`.
 //! Reihenfolge der Schlusszeile: Sie ist immer die letzte Zeile auf stderr und nennt Ergebnis und
 //! Exit-Code.
 
@@ -11,6 +12,7 @@ use std::time::Duration;
 use os_analyze::analysis::persist::{self, RunState};
 use os_analyze::analysis::{ensure_analysis, trigger};
 use os_analyze::views::ViewQuery;
+use os_engine::control::{Accepted, Listener};
 use os_engine::types::{CrawlRequest, CrawlSource, CrawlSummary, EngineDeps, FinishedHook};
 use os_engine::{disk_guard, resume_crawl, start_crawl, CrawlHandle, EngineError};
 use os_export::catalog::bulk_issues;
@@ -19,7 +21,10 @@ use os_fetch::SecretStore;
 use os_model::{
     Clock, CrawlConfig, CrawlId, CrawlState, IdSource, Progress, RandomIds, SystemClock, Timestamp,
 };
+use os_sched::history::{EvnxtRun, EvnxtRunState};
+use os_store::control::Request;
 use os_store::{queries, registry, CrawlFile, OpenMode, StorageProfile};
+use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
 use crate::exit::{CliError, Exit};
@@ -48,6 +53,8 @@ pub struct Outcome {
     pub crawl_failed: Option<String>,
     /// Der Auto-Vergleich entfiel, weil der Crawl fehlschlug (`COMPARE_SKIPPED_FAILED`, OUT-152).
     pub compare_skipped: bool,
+    /// Ergebnis des Sendens an evnxt, wenn es versucht wurde (CLOUD-015).
+    pub evnxt: Option<EvnxtRun>,
 }
 
 impl Outcome {
@@ -62,6 +69,7 @@ impl Outcome {
             mail_completion: None,
             crawl_failed: None,
             compare_skipped: false,
+            evnxt: None,
         }
     }
 
@@ -128,23 +136,27 @@ pub async fn execute(plan: Plan, rep: Arc<Reporter>, signals: Signals) -> Outcom
 }
 
 async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outcome, CliError> {
+    let before_start = || Outcome::new(Exit::Interrupted, "Unterbrochen vor dem Start des Crawls");
     if signals.is_interrupted() {
-        return Ok(Outcome::new(
-            Exit::Interrupted,
-            "Unterbrochen vor dem Start des Crawls",
-        ));
+        return Ok(before_start());
     }
+    crate::evnxt::tidy(&plan.paths.crawls);
 
     // INTEG-017 / OUT-201: credentials are validated against the host's store before any crawl.
     if plan.resume || !matches!(plan.source, Source::Load { .. }) {
         preflight_apis(plan, rep)?;
         warn_segment_questions(plan, rep);
     }
+    let secrets = api_secrets(plan);
+    let evnxt = Box::pin(crate::evnxt::prepare(plan, &secrets, rep, signals)).await?;
+    if signals.is_interrupted() {
+        return Ok(before_start());
+    }
 
     let crawled = match (&plan.source, plan.resume) {
         (Source::Load { path }, false) => open_only(path, rep)?,
         _ => {
-            let result = crawl_phase(plan, rep, signals).await?;
+            let result = Box::pin(crawl_phase(plan, rep, signals)).await?;
             match result {
                 CrawlEnd::Done(c) => c,
                 CrawlEnd::Interrupted { id } => {
@@ -156,6 +168,14 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
                         ),
                     )
                     .with_crawl(&registry::path_for(&plan.paths.crawls, &id), None));
+                }
+                CrawlEnd::PauseEnded { id, message } => {
+                    rep.info(format!(
+                        "Der Crawl bleibt pausiert und gespeichert (ID {id}); \
+                         fortsetzen mit: openspider --load-crawl {id} --resume"
+                    ));
+                    return Ok(Outcome::new(Exit::Interrupted, message)
+                        .with_crawl(&registry::path_for(&plan.paths.crawls, &id), None));
                 }
                 CrawlEnd::InterruptedCompleted { id } => {
                     return Ok(Outcome::new(
@@ -211,6 +231,33 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
             )),
             None => {}
         }
+    }
+
+    if plan.config.ai.enabled {
+        crate::ai::report_cost(&crawled.path, rep);
+    }
+    // AI-022: Vergleich und Exporte beginnen erst, wenn die KI-Aufgaben fertig sind.
+    let ai = if crawled.failed {
+        crate::ai::AiEnd::default()
+    } else {
+        let work = crate::ai::run(
+            plan,
+            &crawled.path,
+            secrets.clone(),
+            execution_clock(),
+            rep,
+            signals,
+        );
+        Box::pin(work).await?
+    };
+    if ai.interrupted {
+        ai.summary.iter().for_each(|line| rep.info(line));
+        return Ok(Outcome::new(
+            Exit::Interrupted,
+            "Unterbrochen – der Crawl ist gespeichert, keine Exporte. Offene KI-Einträge bleiben „Pending“ und gehen mit \
+             einem neuen KI-Lauf hinaus",
+        )
+        .with_crawl(&crawled.path, Some(crawled.crawled)));
     }
 
     let mut failures = 0u32;
@@ -273,6 +320,34 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
         }
     }
 
+    let sent = match &evnxt {
+        Some(evnxt) => {
+            let work = evnxt.send(&crawled.path, &secrets, &plan.paths, rep, signals);
+            Some(Box::pin(work).await)
+        }
+        None => None,
+    };
+    // Ein gespeicherter Crawl ohne neuen Crawl: Das Senden war der Auftrag, sein Scheitern ergibt Exit-Code 4.
+    let mut send_failed = false;
+    if let Some(run) = &sent {
+        let text = crate::evnxt::summary(run, &crawled.path);
+        match run.state {
+            EvnxtRunState::Sent | EvnxtRunState::AlreadySent => rep.info(text),
+            EvnxtRunState::Failed if matches!(plan.source, Source::Load { .. }) && !plan.resume => {
+                rep.error(text);
+                send_failed = true;
+            }
+            EvnxtRunState::Failed => rep.failed_step(text),
+            EvnxtRunState::Cancelled => {
+                let mut outcome = Outcome::new(Exit::Interrupted, text)
+                    .with_crawl(&crawled.path, Some(crawled.crawled));
+                outcome.crawl_failed = crawl_failed;
+                outcome.evnxt = sent.clone();
+                return Ok(outcome);
+            }
+        }
+    }
+
     let mail_completion = if plan.no_store {
         crate::mail::capture_before_discard(&plan.paths.settings, &crawled.path)
     } else {
@@ -282,6 +357,7 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
         discard(&crawled.path, rep);
     }
 
+    ai.summary.iter().for_each(|line| rep.info(line));
     rep.phase("notify");
     rep.phase("done");
     let warnings = rep.warnings();
@@ -295,6 +371,7 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
         outcome.mail_completion = mail_completion.clone();
         outcome.crawl_failed = crawl_failed.clone();
         outcome.compare_skipped = plan.compare_with_previous && crawled.failed;
+        outcome.evnxt = sent.clone();
         outcome
     };
     // Ein als `Failed` beendeter Crawl meldet seinen Fehler, nie „Crawl erfolgreich“ (OS-Festlegung 09.11.2026). Exit-Code wie
@@ -314,6 +391,17 @@ async fn run(plan: &Plan, rep: &Arc<Reporter>, signals: &Signals) -> Result<Outc
             (Exit::Ok, format!("{error} ({base})"))
         };
         return Ok(crawl_info(Outcome::new(exit, message)));
+    }
+    if send_failed {
+        let exports = if failures > 0 {
+            format!(" und {failures} Export(e)")
+        } else {
+            String::new()
+        };
+        return Ok(crawl_info(Outcome::new(
+            Exit::ExportFailed,
+            format!("Senden an evnxt{exports} fehlgeschlagen ({base})"),
+        )));
     }
     if failures > 0 {
         let message = if comparison_failed {
@@ -386,6 +474,11 @@ enum CrawlEnd {
     InterruptedCompleted {
         id: CrawlId,
     },
+    /// Das Warten auf das Fortsetzen endete ohne Fortsetzen (OUT-286): Crawl `Paused`, keine Exporte.
+    PauseEnded {
+        id: CrawlId,
+        message: &'static str,
+    },
 }
 
 fn deps(id: Option<CrawlId>, hook: FinishedHook) -> EngineDeps {
@@ -416,14 +509,23 @@ fn deps_with_apis(plan: &Plan, id: Option<CrawlId>, hook: FinishedHook) -> Engin
     let mut value = deps(id, hook);
     value.secrets = api_secrets(plan);
     // M4-D05 (08 AI-020 [M4], AI-039): KI-Warteschlange (automatische Ausführung, SIGINT und `--resume` über die
-    // Engine); ohne Schalter „KI (Vorschau)“ keine. Eigene KI-Befehle baut M4-C01.
-    value.ai_queue = os_ai::run::standalone_queue(&plan.paths.settings, "cli", value.clock.clone());
+    // Engine); ohne Schalter „KI (Vorschau)“ keine. Angeforderte KI-Aufgaben laufen nach dem Crawl (`crate::ai`).
+    value.ai_queue = crate::ai::hold_queue(
+        plan,
+        os_ai::run::standalone_queue(&plan.paths.settings, "cli", value.clock.clone()),
+    );
     value
 }
 /// 08 AI-020, Nachtrag 28.11.2026 (N01 E19): Die CLI hat in 1.1 keinen KI-Lauf nach dem Crawl; aktive Fragen mit
 /// Segment-Bereich bleiben ohne Einträge. Startet ein Crawl mit solchen Fragen (Schalter „KI (Vorschau)“ an), steht eine
 /// Warnzeile auf stderr. Sie zählt nicht für `--strict` (Exit-Code wie ohne die Frage).
+///
+/// Mit angeforderter Aufgabe `decisions` laufen sie nach dem Crawl; dann entfällt die Warnung.
 fn warn_segment_questions(plan: &Plan, rep: &Reporter) {
+    let requested = |ai: &crate::ai::AiPlan| ai.tasks.contains(&crate::ai::AiTask::Decisions);
+    if plan.ai.as_ref().is_some_and(requested) {
+        return;
+    }
     let on = os_model::settings::AppSettings::load(&plan.paths.settings)
         .is_ok_and(|s| os_ai::PreviewSwitch::from_settings(&s).is_on());
     if !on {
@@ -521,7 +623,7 @@ async fn crawl_phase(
     let hook = analysis_hook(rep, signals);
     let clock = execution_clock();
 
-    let (handle, path, id, fetcher) = match &plan.source {
+    let (mut handle, path, id, mut fetcher) = match &plan.source {
         Source::Load { path } => {
             // --resume
             crate::listing::validate_resume(path)?;
@@ -540,23 +642,9 @@ async fn crawl_phase(
             }
             let stored = file.config().map_err(store_err)?;
             drop(file);
-            let cfg = plan.resume_config.clone().unwrap_or(stored);
-            // Plan M4 E1 (E-2 b, M4-F02): ohne Schalter „KI (Vorschau)“ keine KI-Schritte in der Fortsetzung;
-            // ändert der Schalter nichts, liest die Engine die gespeicherte Konfiguration wie bisher.
-            let run = plan.resume_config.clone().or_else(|| {
-                let mut run = cfg.clone();
-                crate::registry::preview_in(&plan.paths).restrict(&mut run);
-                (run != cfg).then_some(run)
-            });
-            let fetcher = crawl_fetcher(plan, &cfg, clock.clone(), None)?;
-            // OUT-275: mit `block` startet die Rendering-Sitzung der Engine den Browser hinter dem Schutz des
-            // Abrufers (`Fetch::target_guard`), sonst wie bisher.
-            let deps = deps_with_apis(plan, None, hook);
-            warn_disk(path, rep);
-            rep.phase("crawl");
-            let handle = resume_crawl(fetcher.clone(), path.clone(), run, deps)
-                .await
-                .map_err(|e| engine_error(e, true))?;
+            let config = plan.resume_config.clone();
+            let (handle, fetcher) =
+                Box::pin(resume_run(plan, path, config, stored, hook.clone(), rep)).await?;
             (handle, path.clone(), meta.crawl_id, fetcher)
         }
         Source::Spider { .. } | Source::List { .. } => {
@@ -577,7 +665,7 @@ async fn crawl_phase(
                 _ => None,
             };
             let fetcher = crawl_fetcher(plan, &plan.config, clock.clone(), watch)?;
-            let deps = deps_with_apis(plan, Some(id), hook);
+            let deps = deps_with_apis(plan, Some(id), hook.clone());
             warn_disk(&path, rep);
             rep.phase("crawl");
             let mut config = plan.config.clone();
@@ -589,7 +677,7 @@ async fn crawl_phase(
                 project: plan.project.clone(),
                 name: plan.name.clone(),
             };
-            let handle = start_crawl(fetcher.clone(), request, deps)
+            let handle = Box::pin(start_crawl(fetcher.clone(), request, deps))
                 .await
                 .map_err(|e| engine_error(e, false))?;
             (handle, path, id, fetcher)
@@ -605,12 +693,73 @@ async fn crawl_phase(
         )
     };
     let json_errors = rep.json();
-    let summary = monitor(handle, signals, rep, &path, json_errors)
-        .await
-        .map_err(|e| engine_error(e, plan.resume))?;
+    rep.run_started(id);
+    let (requests, wanted) = tokio::sync::mpsc::unbounded_channel();
+    let mut remote = Remote {
+        wanted,
+        clock: clock.clone(),
+        pause_began: None,
+        resume_early: false,
+    };
+    let listener = Listener::start(&path, id, clock.clone(), move |accepted| {
+        let _ = requests.send(accepted);
+    })
+    .map_err(|e| {
+        rep.info(format!(
+            "Der Lauf lässt sich nicht aus der App pausieren: {e}"
+        ))
+    })
+    .ok();
+    let mut start_denial = None;
+    // OUT-286: Nach einer angeforderten Pause wartet der Prozess und crawlt auf Anforderung weiter.
+    let summary = loop {
+        let summary = monitor(handle, signals, rep, &path, json_errors, &mut remote)
+            .await
+            .map_err(|e| engine_error(e, plan.resume))?;
+        start_denial = start_denial.or_else(|| fetcher.watched_denial());
+        if summary.state != CrawlState::Paused
+            || signals.is_interrupted()
+            || !os_engine::control::waits(&path, &id).map_err(store_err)?
+        {
+            break summary;
+        }
+        rep.paused(clock.monotonic());
+        rep.info(format!(
+            "Pausiert (ID {id}) – der Prozess wartet auf „Fortsetzen“"
+        ));
+        let end = if std::mem::take(&mut remote.resume_early) {
+            PauseEnd::Resume
+        } else {
+            wait_for_resume(&mut remote, listener.as_ref(), signals, plan.max_pause).await
+        };
+        rep.unpaused(clock.monotonic());
+        remote.pause_began = None;
+        let message = match end {
+            PauseEnd::Resume => {
+                rep.info(format!("Fortgesetzt (ID {id})"));
+                let stored = CrawlFile::open(&path, OpenMode::ReadOnly)
+                    .and_then(|file| file.config())
+                    .map_err(store_err)?;
+                (handle, fetcher) =
+                    Box::pin(resume_run(plan, &path, None, stored, hook.clone(), rep)).await?;
+                continue;
+            }
+            PauseEnd::Interrupted => return Ok(CrawlEnd::Interrupted { id }),
+            PauseEnd::Expired => "Pause-Höchstdauer erreicht",
+            PauseEnd::Lost => "Ein anderer Prozess führt den Crawl weiter",
+        };
+        return Ok(CrawlEnd::PauseEnded { id, message });
+    };
+    drop(listener);
 
     if let Source::List { originals, .. } = &plan.source {
         crate::upload::restore(&path, originals).map_err(CliError::internal)?;
+    }
+    if summary.lighthouse_headers_withheld {
+        rep.info(format!(
+            "Hinweis: {}",
+            os_integrations::psi::local::HEADERS_WITHHELD
+        ));
     }
     match summary.state {
         CrawlState::Paused if signals.is_interrupted() => return Ok(CrawlEnd::Interrupted { id }),
@@ -641,8 +790,99 @@ async fn crawl_phase(
         path,
         crawled: summary.crawled,
         failed: summary.state == CrawlState::Failed,
-        start_denial: fetcher.watched_denial(),
+        start_denial,
     }))
+}
+
+/// Setzt den Crawl in `path` fort. `changed` ist eine vom Aufruf geänderte Konfiguration, sonst gilt `stored`.
+async fn resume_run(
+    plan: &Plan,
+    path: &Path,
+    changed: Option<CrawlConfig>,
+    stored: CrawlConfig,
+    hook: FinishedHook,
+    rep: &Reporter,
+) -> Result<(CrawlHandle, Arc<crate::auth::ProfileFetcher>), CliError> {
+    let cfg = changed.clone().unwrap_or(stored);
+    // Plan M4 E1 (E-2 b, M4-F02): ohne Schalter „KI (Vorschau)“ keine KI-Schritte in der Fortsetzung;
+    // ändert der Schalter nichts, liest die Engine die gespeicherte Konfiguration wie bisher.
+    let run = changed.or_else(|| {
+        let mut run = cfg.clone();
+        crate::registry::preview_in(&plan.paths).restrict(&mut run);
+        (run != cfg).then_some(run)
+    });
+    let fetcher = crawl_fetcher(plan, &cfg, execution_clock(), None)?;
+    // OUT-275: mit `block` startet die Rendering-Sitzung der Engine den Browser hinter dem Schutz des
+    // Abrufers (`Fetch::target_guard`), sonst wie bisher.
+    let deps = deps_with_apis(plan, None, hook);
+    warn_disk(path, rep);
+    rep.phase("crawl");
+    let handle = resume_crawl(fetcher.clone(), path.to_path_buf(), run, deps)
+        .await
+        .map_err(|e| engine_error(e, true))?;
+    Ok((handle, fetcher))
+}
+
+/// Anforderungen anderer Prozesse an diesen Lauf (OUT-286).
+struct Remote {
+    wanted: UnboundedReceiver<Accepted>,
+    clock: Arc<dyn Clock>,
+    /// Beginn der laufenden Pause; davon zählt die Höchstdauer.
+    pause_began: Option<Timestamp>,
+    /// „Fortsetzen“, das noch während des Anhaltens ankam.
+    resume_early: bool,
+}
+
+/// Womit das Warten auf das Fortsetzen endet.
+#[derive(Debug, PartialEq, Eq)]
+enum PauseEnd {
+    Resume,
+    Interrupted,
+    Expired,
+    /// Dieser Prozess führt den Crawl nicht mehr.
+    Lost,
+}
+
+/// Wartet auf „Fortsetzen“, ein Signal oder das Ende der Höchstdauer (`None` = unbegrenzt).
+async fn wait_for_resume(
+    remote: &mut Remote,
+    listener: Option<&Listener>,
+    signals: &Signals,
+    max_pause: Option<Duration>,
+) -> PauseEnd {
+    let Remote {
+        wanted,
+        clock,
+        pause_began,
+        ..
+    } = remote;
+    let began = pause_began.unwrap_or_else(|| clock.now()).unix_millis();
+    let mut first = signals.first_signal();
+    let mut tick = interval_at(Instant::now(), os_store::control::POLL_INTERVAL);
+    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        if signals.is_interrupted() {
+            return PauseEnd::Interrupted;
+        }
+        tokio::select! {
+            _ = first.changed(), if !signals.is_interrupted() => {}
+            accepted = wanted.recv() => match accepted.map(|a| a.request) {
+                Some(Request::Resume) => return PauseEnd::Resume,
+                // Schon pausiert; die Anforderung ist damit erfüllt.
+                Some(Request::Pause) => {}
+                None => return PauseEnd::Lost,
+            },
+            _ = tick.tick() => {
+                let waited = u128::try_from(clock.now().unix_millis() - began).unwrap_or(0);
+                if max_pause.is_some_and(|max| waited >= max.as_millis()) {
+                    return PauseEnd::Expired;
+                }
+                if listener.is_none_or(Listener::is_finished) {
+                    return PauseEnd::Lost;
+                }
+            }
+        }
+    }
 }
 
 /// Abrufer des Crawls: mit `--private-targets block` geschützt (OUT-275, jeder Abrufzweck der Engine läuft über
@@ -684,6 +924,7 @@ async fn monitor(
     rep: &Reporter,
     path: &Path,
     count_errors: bool,
+    remote: &mut Remote,
 ) -> Result<CrawlSummary, EngineError> {
     let mut progress = handle.watch();
     let mut first = signals.first_signal();
@@ -692,6 +933,10 @@ async fn monitor(
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut error_reader: Option<CrawlFile> = None;
     let mut paused_by_signal = false;
+    // 08 AI-017: Pausen der KI-Anbieter, auch wenn nur noch die KI-Warteschlange läuft.
+    let mut ai_pauses = crate::ai_pauses::AiPauses::default();
+    let mut ai_tick = interval_at(Instant::now(), Duration::from_secs(1));
+    ai_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
     if signals.is_interrupted() {
         handle.pause();
@@ -706,10 +951,29 @@ async fn monitor(
                         paused_by_signal = true;
                     }
                 }
+                // OUT-286: Nach dem Ende der Abrufe zählt eine Pause nicht mehr. „Paused“ steht in der Datei, kurz bevor die
+                // Engine das Ende meldet; ein „Fortsetzen“ aus dieser Zeit gilt für den Wartenden.
+                Some(accepted) = remote.wanted.recv(), if !paused_by_signal => {
+                    match accepted.request {
+                        Request::Pause => {
+                            // Beginn ist die Annahme, vor Quittung und Anhalten: Springt die Uhr danach, zählt das zur Pause.
+                            rep.pausing(accepted.monotonic);
+                            remote.pause_began.get_or_insert(accepted.at);
+                            handle.pause_and_wait();
+                        }
+                        Request::Resume => remote.resume_early = !handle.resume_request(),
+                    }
+                }
                 _ = tick.tick() => {
                     let snapshot = handle.progress();
                     let errors = count_errors.then(|| error_count(&mut error_reader, path));
+                    // Die Zeile zum Ereignis steht vor dem Fortschritt, der seine Folge zeigt.
+                    report_notices(&handle, rep);
                     rep.progress("crawl", &snapshot, errors.flatten());
+                }
+                _ = ai_tick.tick() => {
+                    ai_pauses.report(path, rep);
+                    report_notices(&handle, rep);
                 }
                 changed = progress.changed() => {
                     if changed.is_err() || is_terminal(&progress.borrow()) {
@@ -719,6 +983,12 @@ async fn monitor(
             }
         }
     }
+    if progress.borrow().state != CrawlState::Paused {
+        // Die Pause kam zu spät, der Crawl ist zu Ende: Die restlichen Schritte zählen wieder zur Laufzeit.
+        rep.unpaused(remote.clock.monotonic());
+        remote.pause_began = None;
+    }
+    report_notices(&handle, rep);
     rep.snapshot(
         &handle.progress(),
         count_errors
@@ -735,6 +1005,7 @@ async fn monitor(
     loop {
         tokio::select! {
             result = &mut wait => return result,
+            _ = ai_tick.tick() => ai_pauses.report(path, rep),
             changed = first.changed(), if !paused_by_signal => {
                 if changed.is_ok() && *first.borrow() {
                     pause();
@@ -743,6 +1014,19 @@ async fn monitor(
                     paused_by_signal = true;
                 }
             }
+        }
+    }
+}
+
+/// Meldungen der laufenden Engine, die auf der Kommandozeile erscheinen: verworfene Sitemap-Angaben (CRAWL-148)
+/// und Host-Pausen (CRAWL-149).
+fn report_notices(handle: &CrawlHandle, rep: &Reporter) {
+    use os_engine::host_pace::NetworkNotice as N;
+    for notice in handle.take_network_notices() {
+        match notice {
+            N::HostPause(event) => rep.info(event.message()),
+            N::SitemapEntryRejected(rejected) => rep.warn(rejected.message()),
+            N::CrawlDelayCapped { .. } | N::Throttled { .. } | N::ThrottleCleared { .. } => {}
         }
     }
 }
@@ -1087,6 +1371,27 @@ async fn export_phase(
         }
     }
 
+    if let Some(query) = &plan.export_query {
+        let result = crate::ai::query::export(
+            &file,
+            query,
+            out,
+            plan.format,
+            &labeled_writer_options(&cfg, &plan.header_labels),
+            &signals.cancel_token(),
+        );
+        match result {
+            Ok(info) => {
+                report_file(rep, &info);
+                files += 1;
+            }
+            Err(message) => {
+                failures += 1;
+                rep.error(format!("Abfrage '{}': {message}", query.name));
+            }
+        }
+    }
+
     if let Some(staging) = &staging {
         let staged: Vec<_> = rep
             .exported_files()
@@ -1163,6 +1468,25 @@ async fn export_phase(
     let out = final_out;
     if signals.is_interrupted() {
         return ExportEnd::Interrupted;
+    }
+    if let Some(format) = plan.action_plan {
+        let name = crate::registry::ACTION_PLAN;
+        let chromium = plan.config.rendering.chromium_path.as_deref();
+        match crate::ai::action_plan::export(&file, out, format, chromium).await {
+            Ok(Some(path)) => {
+                rep.note_export(&path);
+                rep.info(format!("Export: {}", path.display()));
+                files += 1;
+            }
+            // OUT-194: fehlende Voraussetzung ist eine Warnung.
+            Ok(None) => rep.warn(format!(
+                "report '{name}' requires an AI audit summary (--ai-tasks audit-summary)"
+            )),
+            Err(message) => {
+                failures += 1;
+                rep.error(format!("Export '{name}' fehlgeschlagen: {message}"));
+            }
+        }
     }
     for images in [false, true] {
         if if images {
@@ -1242,7 +1566,10 @@ fn export_crawl_paths(
         if let Some(row) = rows.next().map_err(|e| e.to_string())? {
             ids.push(os_model::UrlId(row.get(0).map_err(|e| e.to_string())?));
         } else {
-            rep.warn(format!("Crawl Path: URL nicht im Crawl: {url}"));
+            rep.warn(format!(
+                "Crawl Path: URL nicht im Crawl: {}",
+                os_fetch::redact::url(url)
+            ));
         }
     }
     let params = serde_json::json!({});
@@ -1898,4 +2225,34 @@ fn labeled_writer_options(
     let mut opts = os_export::pipeline::writer_options(cfg);
     opts.header_labels = labels.clone();
     opts
+}
+
+#[cfg(test)]
+mod future_size_tests {
+    use super::*;
+
+    fn future_size<A, F: std::future::Future>(_: impl FnOnce(A) -> F) -> usize {
+        std::mem::size_of::<F>()
+    }
+
+    // Diese Futures leben im Stack des Aufrufers; Start und Fortsetzen des Crawls liegen deshalb auf dem Heap (zuvor
+    // 33 KiB je Crawl-Phase und 82 KiB je geplantem Lauf, aarch64 debug).
+    // spec: OUT-161
+    #[test]
+    fn run_futures_have_bounded_size() {
+        type Args = (&'static Plan, &'static Arc<Reporter>, &'static Signals);
+        type Task = (
+            &'static crate::run_task::RunCtx,
+            &'static dyn crate::run_task::TaskHooks,
+            Signals,
+            Arc<Reporter>,
+        );
+        let crawl = future_size(|(p, r, s): Args| crawl_phase(p, r, s));
+        let whole = future_size(|(p, r, s): Args| run(p, r, s));
+        let task = future_size(|(c, h, s, r): Task| crate::run_task::run_in(c, "", h, s, r));
+        eprintln!("crawl_phase {crawl}, run {whole}, run_in {task} bytes");
+        assert!(crawl <= 8 * 1024, "crawl_phase: {crawl} bytes");
+        assert!(whole <= 16 * 1024, "run: {whole} bytes");
+        assert!(task <= 32 * 1024, "run_in: {task} bytes");
+    }
 }

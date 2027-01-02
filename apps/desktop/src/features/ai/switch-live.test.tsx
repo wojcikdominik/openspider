@@ -71,18 +71,22 @@ describe("Ausschalten im offenen Fenster", () => {
 
 describe("Menü „Konfiguration ▾“", () => {
   // spec: UI-004 [M4]
-  it("nennt die KI-Seite nur mit eingeschaltetem Schalter, an derselben Stelle wie im Konfigurationsdialog", () => {
+  // spec: INTEG-162
+  it("nennt die KI-Seiten nur mit eingeschaltetem Schalter, an derselben Stelle wie im Konfigurationsdialog", () => {
     for (const lang of ["en", "de"]) {
       const t = makeT(lang);
       const off = configEntries(t, false);
       const on = configEntries(t, true);
-      expect(off.map((e) => e.id)).not.toContain("config-ai");
+      const pages = ["config-ai", "config-ai-prompts"];
+      expect(off.map((e) => e.id).filter((id) => pages.includes(id))).toEqual([]);
       expect(off).toHaveLength(KNOWN_PAGES.length);
-      expect(on).toHaveLength(KNOWN_PAGES.length + 1);
+      expect(on).toHaveLength(KNOWN_PAGES.length + 2);
       const ids = on.map((e) => e.id);
-      expect(ids.filter((id) => id !== "config-ai")).toEqual(off.map((e) => e.id));
+      expect(ids.filter((id) => !pages.includes(id))).toEqual(off.map((e) => e.id));
       // Reihenfolge wie im Dialog (order 175): nach „analysis“ (170), vor „change-detection“ (180).
       expect(ids.indexOf("config-ai")).toBe(ids.indexOf("config-analysis") + 1);
+      expect(ids.indexOf("config-ai-prompts")).toBe(ids.indexOf("config-ai") + 1);
+      expect(on.find((e) => e.id === "config-ai-prompts")?.label).toBe(lang === "de" ? "KI-Prompts" : "AI prompts");
       expect(on.find((e) => e.id === "config-ai")?.label).toBe(lang === "de" ? "KI" : "AI");
     }
   });

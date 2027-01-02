@@ -13,10 +13,11 @@ use futures_util::StreamExt;
 use os_model::{BlockedResource, ConsoleEntry, NetworkEntry};
 use serde_json::Value;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
+use tokio::time::Instant;
 
 #[derive(Default)]
 pub struct Data {
@@ -26,6 +27,8 @@ pub struct Data {
     pub blocked: Vec<BlockedResource>,
     pub network: Vec<NetworkEntry>,
     requests: HashMap<String, (usize, f64)>,
+    /// Laufende Anfragen für das Warten auf Netzwerkruhe (CRAWL-150).
+    activity: Activity,
     pub console_until_ms: Option<u64>,
     pub navigation_epoch_ms: u64,
     pub proxy_auth_failed: bool,
@@ -39,6 +42,49 @@ impl Drop for Capture {
         self.task.abort();
     }
 }
+
+/// Zustand einer Anfrage beim Lesen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OpenRequest {
+    /// Offen seit.
+    Open(Instant),
+    /// Die zuletzt beendete Anfrage endete zu dieser Zeit.
+    Ended(Instant),
+}
+
+/// Offene Anfragen ohne EventSource; WebSockets melden sich nicht als Anfrage.
+#[derive(Debug, Default)]
+struct Activity {
+    open: HashMap<String, Instant>,
+    /// Ende vor dem Beginn verarbeitet: Die Meldungen kommen über getrennte Kanäle.
+    ended_early: HashSet<String>,
+    last_end: Option<Instant>,
+}
+impl Activity {
+    fn begin(&mut self, id: &str, resource_type: &str, now: Instant) {
+        if self.ended_early.remove(id) {
+            self.last_end = Some(now);
+        } else if !matches!(resource_type, "eventsource" | "websocket") {
+            // Eine Weiterleitung ist unter derselben Kennung eine neue Anfrage.
+            self.open.insert(id.to_owned(), now);
+        }
+    }
+    fn end(&mut self, id: &str, known: bool, now: Instant) {
+        if self.open.remove(id).is_some() {
+            self.last_end = Some(now);
+        } else if !known {
+            self.ended_early.insert(id.to_owned());
+        }
+    }
+    fn states(&self) -> Vec<OpenRequest> {
+        self.open
+            .values()
+            .map(|at| OpenRequest::Open(*at))
+            .chain(self.last_end.map(OpenRequest::Ended))
+            .collect()
+    }
+}
+
 impl Data {
     pub fn body_network(&self) -> Vec<NetworkEntry> {
         self.network
@@ -103,8 +149,13 @@ impl Capture {
         data.blocked.clear();
         data.network.clear();
         data.requests.clear();
+        data.activity = Activity::default();
         drop(data);
         self.begin_navigation();
+    }
+    /// Offene Anfragen und das Ende der letzten (CRAWL-150).
+    pub(super) fn requests(&self) -> Vec<OpenRequest> {
+        self.data.lock().expect("capture").activity.states()
     }
     pub fn begin_navigation(&self) {
         self.data.lock().expect("capture").navigation_epoch_ms = SystemTime::now()
@@ -176,9 +227,11 @@ impl Capture {
                         if let Some((idx, _)) = d.requests.get(&id).copied() {
                             if let Some(status) = v["redirectResponse"]["status"].as_f64() { d.network[idx].status = status as u16; }
                         }
+                        let kind = v["type"].as_str().unwrap_or("other").to_lowercase();
+                        d.activity.begin(&id, &kind, Instant::now());
                         let index = d.network.len();
                         d.network.push(NetworkEntry { url: v["request"]["url"].as_str().unwrap_or_default().into(), status: 0,
-                            resource_type: v["type"].as_str().unwrap_or("other").to_lowercase(), bytes: 0, duration_ms: None });
+                            resource_type: kind, bytes: 0, duration_ms: None });
                         d.requests.insert(id, (index, v["timestamp"].as_f64().unwrap_or(0.0)));
                     }
                     Some(e) = responses.next() => {
@@ -203,6 +256,9 @@ impl Capture {
                     }
                     Some(e) = finished.next() => {
                         let v = serde_json::to_value(&*e).unwrap_or_default(); let mut d = shared.lock().expect("capture");
+                        let id = v["requestId"].as_str().unwrap_or_default();
+                        let known = d.requests.contains_key(id);
+                        d.activity.end(id, known, Instant::now());
                         if let Some((idx, start)) = d.requests.get(v["requestId"].as_str().unwrap_or_default()).copied() {
                             d.network[idx].bytes = v["encodedDataLength"].as_f64().unwrap_or(0.0) as u64;
                             d.network[idx].duration_ms = Some(((v["timestamp"].as_f64().unwrap_or(start) - start)*1000.0).max(0.0) as u32);
@@ -210,6 +266,9 @@ impl Capture {
                     }
                     Some(e) = failed.next() => {
                         let v = serde_json::to_value(&*e).unwrap_or_default(); let mut d = shared.lock().expect("capture");
+                        let id = v["requestId"].as_str().unwrap_or_default();
+                        let known = d.requests.contains_key(id);
+                        d.activity.end(id, known, Instant::now());
                         if let Some((idx, _)) = d.requests.get(v["requestId"].as_str().unwrap_or_default()).copied() {
                             let url = d.network[idx].url.clone();
                             if !d.blocked.iter().any(|b| b.url == url) { d.block(url, "error", None); }
@@ -220,5 +279,35 @@ impl Capture {
             }
         });
         Ok(Self { data, task })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    // spec: CRAWL-150
+    #[test]
+    fn open_requests_leave_out_permanent_connections_and_survive_swapped_events() {
+        let t0 = Instant::now();
+        let t1 = t0 + Duration::from_millis(10);
+        let mut activity = Activity::default();
+        activity.begin("sse", "eventsource", t0);
+        assert_eq!(activity.states(), []);
+        activity.begin("a", "xhr", t0);
+        assert_eq!(activity.states(), [OpenRequest::Open(t0)]);
+        // Weiterleitung unter derselben Kennung.
+        activity.begin("a", "xhr", t1);
+        assert_eq!(activity.states(), [OpenRequest::Open(t1)]);
+        activity.end("a", true, t1);
+        assert_eq!(activity.states(), [OpenRequest::Ended(t1)]);
+        // Das Ende einer Anfrage vor ihrem Beginn verarbeitet lässt sie nicht offen.
+        activity.end("b", false, t0);
+        activity.begin("b", "fetch", t1);
+        assert_eq!(activity.states(), [OpenRequest::Ended(t1)]);
+        // Das Ende einer bewusst nicht gezählten Verbindung hinterlässt nichts.
+        activity.end("sse", true, t1);
+        assert!(activity.ended_early.is_empty());
     }
 }

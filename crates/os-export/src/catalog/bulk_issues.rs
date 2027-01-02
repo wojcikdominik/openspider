@@ -9,7 +9,7 @@
 //!   Treffer im Standard-Linkformat (OUT-031, über `export_detail`),
 //! * `issues_overview.<ext>` mit den Spalten `Issue Name`, `Issue Type`, `Issue Priority`, `URLs`, `% of
 //!   Total`, `Description`, `How To Fix` und – **[OS-Erweiterung]**, hinter den Referenzspalten – `Why It
-//!   Matters`.
+//!   Matters`; mit Anpassungen im Profil zuletzt `Customised` (UI-151).
 //!
 //! Die Zeilen sind genau die des Issues-Panels (`issues::issues_from_counts`: nur Filter im Zustand „bereit“
 //! mit Treffern). `issues.ignore_non_indexable` wirkt, weil Zähler und Dateien aus denselben Plänen stammen
@@ -56,6 +56,87 @@ pub const OVERVIEW_HEADER: [&str; 8] = [
     "How To Fix",
     "Why It Matters",
 ];
+
+/// Bietet die Tab-Liste Issues aus KI-Antworten an (aktive Frage, Schalter an)? Nur dann hat die Übersicht die Spalte
+/// `Detection` (08 AI-041); ohne sie bleibt die Datei wie in OUT-025. Hängt nicht an den Zählern, damit Kopfzeile und Zeilen
+/// auch dann zusammenpassen, wenn zwischen beiden Antworten eintreffen.
+fn detects(catalog: &issues::Issues, tabs: &[TabDef]) -> bool {
+    catalog.iter().filter(|e| e.detection().is_some()).any(|e| {
+        tabs.iter().any(|t| {
+            t.id == e.tab
+                && t.filters
+                    .iter()
+                    .any(|f| f.id.eq_ignore_ascii_case(&e.filter))
+        })
+    })
+}
+
+/// Kopfzeile der Übersicht für Kataloge, die Kopf und Zeilen getrennt schreiben (Panel-Export „Sidebar:Issues“).
+pub(crate) fn table_header(job: &crate::catalog::TableJob<'_>) -> Result<Vec<String>, ExportError> {
+    let catalog = issues::Issues::new(job.cfg);
+    Ok(overview_header(extras(&catalog, job.tabs)))
+}
+
+/// Kopf der Spalte „vom Katalog abweichend eingestuft“ (UI-151): `Yes`/`No`.
+const CUSTOMISED: &str = "Customised";
+
+/// Zusätzliche Spalten der Übersicht. Ohne Anpassung im Profil fehlt `Customised`, damit die Datei gleich bleibt.
+#[derive(Clone, Copy)]
+struct Extras {
+    detection: bool,
+    customised: bool,
+}
+
+fn extras(catalog: &issues::Issues, tabs: &[TabDef]) -> Extras {
+    Extras {
+        detection: detects(catalog, tabs),
+        customised: catalog.has_overrides(),
+    }
+}
+
+impl Extras {
+    fn push(self, values: &mut Vec<Value>, catalog: &issues::Issues, entry: &CatalogEntry) {
+        if self.detection {
+            values.push(detection_value(entry));
+        }
+        if self.customised {
+            let customised = catalog.is_customised(&entry.id);
+            values.push(Value::Text(if customised { "Yes" } else { "No" }.into()));
+        }
+    }
+}
+
+fn overview_header(extras: Extras) -> Vec<String> {
+    OVERVIEW_HEADER
+        .iter()
+        .copied()
+        .chain(extras.detection.then_some(issues::DETECTION))
+        .chain(extras.customised.then_some(CUSTOMISED))
+        .map(str::to_string)
+        .collect()
+}
+
+fn overview_kinds(extras: Extras) -> Vec<ColumnKind> {
+    let mut kinds = vec![
+        ColumnKind::Text,
+        ColumnKind::Text,
+        ColumnKind::Text,
+        ColumnKind::Int,
+        ColumnKind::Float { decimals: 2 },
+        ColumnKind::Text,
+        ColumnKind::Text,
+        ColumnKind::Text,
+    ];
+    let more = usize::from(extras.detection) + usize::from(extras.customised);
+    kinds.extend(std::iter::repeat_n(ColumnKind::Text, more));
+    kinds
+}
+
+fn detection_value(entry: &CatalogEntry) -> Value {
+    entry
+        .detection()
+        .map_or(Value::Null, |d| Value::Text(d.into()))
+}
 
 /// Ergebnis des Exports.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -187,7 +268,7 @@ fn kinds_for(tab: &TabDef, columns: &[String]) -> Vec<ColumnKind> {
 /// Werte der Textplatzhalter eines Issues: erst die Werte der Crawl-Konfiguration unter den Pfaden aus
 /// `CatalogEntry::text_params`, dahinter die Parameter des Tabs. So stimmen die Schwellen in den Texten
 /// unabhängig davon, wie ein Tab seine SQL-Parameter benennt.
-fn text_params(
+pub(crate) fn text_params(
     entry: &CatalogEntry,
     tab: &TabDef,
     cfg: &CrawlConfig,
@@ -306,7 +387,9 @@ pub fn export_in_with_options(
     opts: &crate::types::WriterOptions,
 ) -> Result<IssuesExport, ExportError> {
     let counts = filter_counts_in(tabs, file, cfg)?;
-    let rows = issues::issues_from_counts(&counts);
+    let catalog = issues::Issues::new(cfg);
+    let rows = catalog.from_counts(&counts);
+    let extras = extras(&catalog, tabs);
     let dir = out_dir.join(DIR_NAME);
     let ext = format.extension();
     let mut out = IssuesExport::default();
@@ -318,10 +401,10 @@ pub fn export_in_with_options(
     };
     let cfg_json = serde_json::to_value(cfg).unwrap_or(serde_json::Value::Null);
     let mut names = NameRegistry::new();
-    let mut overview: Vec<[Value; 8]> = Vec::with_capacity(rows.len());
+    let mut overview: Vec<Vec<Value>> = Vec::with_capacity(rows.len());
 
     for row in &rows {
-        let Some(entry) = issues::catalog().iter().find(|e| e.id == row.id) else {
+        let Some(entry) = catalog.by_id(&row.id) else {
             continue;
         };
         let Some(tab) = tabs.iter().find(|t| t.id == row.tab) else {
@@ -356,8 +439,8 @@ pub fn export_in_with_options(
 
         // Zeile der Übersicht.
         let params = text_params(entry, tab, cfg, &cfg_json);
-        let texts = issues::texts(
-            &entry.doc_key,
+        let texts = catalog.texts(
+            entry,
             Lang::En,
             &params
                 .iter()
@@ -378,7 +461,7 @@ pub fn export_in_with_options(
             .find(|c| c.tab == row.tab && c.filter == "All")
             .and_then(|c| c.count);
         let pct = base.and_then(|b| pct2(row.count, b));
-        overview.push([
+        let mut values = vec![
             Value::Text(format!("{}: {}", row.tab, label)),
             Value::Text(row.issue_type.as_str().to_string()),
             Value::Text(row.priority.as_str().to_string()),
@@ -387,24 +470,16 @@ pub fn export_in_with_options(
             Value::Text(texts.what),
             Value::Text(texts.fix),
             Value::Text(texts.why),
-        ]);
+        ];
+        extras.push(&mut values, &catalog, entry);
+        overview.push(values);
     }
 
     // Übersicht.
     let overview_name = names.claim(&format!("{OVERVIEW_STEM}.{ext}"), OVERVIEW_STEM);
     let mut writer = open_writer(&dir.join(&overview_name), format, "Issues Overview", opts)?;
-    let header: Vec<String> = OVERVIEW_HEADER.iter().map(|h| (*h).to_string()).collect();
-    writer.header(&header)?;
-    let kinds = [
-        ColumnKind::Text,
-        ColumnKind::Text,
-        ColumnKind::Text,
-        ColumnKind::Int,
-        ColumnKind::Float { decimals: 2 },
-        ColumnKind::Text,
-        ColumnKind::Text,
-        ColumnKind::Text,
-    ];
+    writer.header(&overview_header(extras))?;
+    let kinds = overview_kinds(extras);
     for values in &overview {
         writer.row(&kinds, values)?;
     }
@@ -428,36 +503,24 @@ pub fn export_to(
 ) -> Result<u64, ExportError> {
     ctx.checkpoint()?;
     let counts = filter_counts_in(job.tabs, job.file, job.cfg)?;
-    let rows = issues::issues_from_counts(&counts);
+    let catalog = issues::Issues::new(job.cfg);
+    let rows = catalog.from_counts(&counts);
+    let extras = extras(&catalog, job.tabs);
     let cfg_json = serde_json::to_value(job.cfg).unwrap_or_default();
-    writer.header(
-        &OVERVIEW_HEADER
-            .iter()
-            .map(|s| (*s).to_owned())
-            .collect::<Vec<_>>(),
-    )?;
-    let kinds = [
-        ColumnKind::Text,
-        ColumnKind::Text,
-        ColumnKind::Text,
-        ColumnKind::Int,
-        ColumnKind::Float { decimals: 2 },
-        ColumnKind::Text,
-        ColumnKind::Text,
-        ColumnKind::Text,
-    ];
+    writer.header(&overview_header(extras))?;
+    let kinds = overview_kinds(extras);
     let mut written = 0;
     for row in rows {
         ctx.checkpoint()?;
-        let Some(entry) = issues::catalog().iter().find(|e| e.id == row.id) else {
+        let Some(entry) = catalog.by_id(&row.id) else {
             continue;
         };
         let Some(tab) = job.tabs.iter().find(|t| t.id == row.tab) else {
             continue;
         };
         let params = text_params(entry, tab, job.cfg, &cfg_json);
-        let texts = issues::texts(
-            &entry.doc_key,
+        let texts = catalog.texts(
+            entry,
             Lang::En,
             &params
                 .iter()
@@ -477,20 +540,19 @@ pub fn export_to(
             .iter()
             .find(|c| c.tab == row.tab && c.filter == "All")
             .and_then(|c| c.count);
-        writer.row(
-            &kinds,
-            &[
-                Value::Text(format!("{}: {}", row.tab, label)),
-                Value::Text(row.issue_type.as_str().into()),
-                Value::Text(row.priority.as_str().into()),
-                Value::Int(i64::try_from(row.count).unwrap_or(i64::MAX)),
-                base.and_then(|b| pct2(row.count, b))
-                    .map_or(Value::Null, Value::Float),
-                Value::Text(texts.what),
-                Value::Text(texts.fix),
-                Value::Text(texts.why),
-            ],
-        )?;
+        let mut values = vec![
+            Value::Text(format!("{}: {}", row.tab, label)),
+            Value::Text(row.issue_type.as_str().into()),
+            Value::Text(row.priority.as_str().into()),
+            Value::Int(i64::try_from(row.count).unwrap_or(i64::MAX)),
+            base.and_then(|b| pct2(row.count, b))
+                .map_or(Value::Null, Value::Float),
+            Value::Text(texts.what),
+            Value::Text(texts.fix),
+            Value::Text(texts.why),
+        ];
+        extras.push(&mut values, &catalog, entry);
+        writer.row(&kinds, &values)?;
         written += 1;
         (ctx.progress)(written);
     }

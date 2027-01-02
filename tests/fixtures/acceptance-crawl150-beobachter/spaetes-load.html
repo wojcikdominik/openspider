@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Spätes load</title>
+<script>function da(name){const p=document.createElement("p");p.id="da-"+name;p.dataset.zeit=+new Date();p.dataset.beginn=Math.ceil(performance.timeOrigin);document.body.append(p)}</script></head>
+<body><h1>Spätes load</h1>
+<img src="/langsam.png" alt="Punkt">
+<script>
+  // Das DOM steht sofort; load wartet auf das Bild. ?nach=ms: später Inhalt so lange nach load.
+  const nach = Number(new URLSearchParams(location.search).get("nach"));
+  if (nach) addEventListener("load", () => setTimeout(() => da("spaet"), nach));
+</script>
+</body></html>

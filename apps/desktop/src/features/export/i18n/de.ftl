@@ -118,3 +118,4 @@ export-files-written = { $count ->
     [one] 1 Datei erzeugt:
    *[other] { $count } Dateien erzeugt:
 }
+export-vectors-csv-only = Vektoren mit so vielen Dimensionen passen nicht in eine Excel-Zelle. Deshalb gibt es hier nur CSV.

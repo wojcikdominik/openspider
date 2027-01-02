@@ -43,3 +43,13 @@ fix = "Ergänze bei Bedarf x-default für eine Sprachauswahl oder geeignete Stan
 what = "Eine HTML-Sprachannotation steht außerhalb des geparsten head-Elements."
 why = "Suchmaschinen können Angaben außerhalb des Dokumentkopfs ignorieren."
 fix = "Verschiebe die Angabe in einen gültigen head und behebe Markup, das den Kopf vorzeitig beendet."
+
+[issues.hreflang-self-reference-only]
+what = "Alle Sprachannotationen der Seite verweisen nur auf sie selbst."
+why = "Eine Gruppe aus einer einzigen Seite nennt keine andere Sprachversion und bleibt ohne Wirkung; oft fehlen die übrigen Einträge durch einen Vorlagenfehler."
+fix = "Ergänze die Adressen der anderen Sprachversionen. Gibt es keine, kannst du die Annotation entfernen."
+
+[issues.hreflang-hreflang-language-differs-from-html-lang]
+what = "Der Sprachcode, mit dem die Seite auf sich selbst verweist, und das lang-Attribut des html-Elements nennen verschiedene Sprachen."
+why = "Der Widerspruch deutet auf eine falsch zugeordnete Sprachversion oder eine nicht angepasste Vorlage hin."
+fix = "Prüfe die Sprache des Inhalts und korrigiere die falsche der beiden Angaben."

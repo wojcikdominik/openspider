@@ -7,8 +7,8 @@
 //! `openspider` gegen `os-testsite` und die Leseschnittstelle `q_manifest` bzw. `q_urls` der Crawl-Datei.
 //!
 //! Festlegungen des Orchestrators (14.12.2026): `discarded_pattern_cap`, `discarded_trap_guard` und `trap_patterns`
-//! sind bis S4 für einen beendeten oder pausierten Crawl `0`; `hosts_given_up` ist `NULL`; `blocked_private_target`
-//! ist ein echter Zähler.
+//! sind bis S4 für einen beendeten oder pausierten Crawl `0`; `hosts_given_up` ist seit CRAWL-149 ohne aufgegebenen Host
+//! `0`; `blocked_private_target` ist ein echter Zähler.
 //!
 //! Die Fixtures entstehen zur Laufzeit als `scenario.toml` in einem Temp-Ordner. Alle Hosts liegen unter `.test` und
 //! werden per `--resolve` auf den Fixture-Server auf Loopback gelenkt. Jeder Kindprozess bekommt einen eigenen
@@ -324,14 +324,13 @@ fn counters(m: &Manifest) -> BTreeMap<String, Option<String>> {
         .collect()
 }
 
-/// Prüft alle Zähler eines beendeten oder pausierten Crawls: die genannten Werte, alle anderen `0`,
-/// `hosts_given_up = NULL` und `restricted` nach der Regel aus CRAWL-154.
+/// Prüft alle Zähler eines beendeten oder pausierten Crawls: die genannten Werte, alle anderen `0`
+/// und `restricted` nach der Regel aus CRAWL-154.
 fn assert_counters(path: &Path, m: &Manifest, expected: &[(&str, u64)]) {
     let mut bad = Vec::new();
     for k in KEYS {
         let got = get(m, k);
         let want: Option<String> = match k {
-            "hosts_given_up" => None,
             "restricted" => {
                 let any = expected
                     .iter()
@@ -391,7 +390,7 @@ const S: &str = "site.test";
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_any_limit_all_counters_are_zero_and_restricted_is_zero() {
     // `/` → `/a`, `/b`, extern `ext.test/e`; `/a` → `/b`; `/b` → `/`. Keine Grenze greift, die Warteschlange
-    // leert sich: alle Zähler 0, `hosts_given_up` NULL, `restricted = 0`.
+    // leert sich: alle Zähler 0, `restricted = 0`.
     let fx = serve(&[
         page(S, "/", &["/a", "/b", "http://ext.test/e"]),
         page(S, "/a", &["/b"]),

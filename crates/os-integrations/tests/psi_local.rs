@@ -12,7 +12,7 @@ use os_integrations::psi::{
     lighthouse::{parse_lighthouse, parse_psi, Cell},
     local::{
         basic_auth_header, config_headers, max_parallel, parse_version, Job, Launcher,
-        LocalOptions, LocalRunner, NodeLighthouse, RUNTIME_MISSING,
+        LocalOptions, LocalRunner, NodeLighthouse, HEADERS_WITHHELD, RUNTIME_MISSING,
     },
     PsiSource,
 };
@@ -61,10 +61,32 @@ fn fake_lighthouse_entry() {
 #[derive(Default)]
 struct Fake {
     headers: Mutex<Vec<serde_json::Value>>,
+    /// Lighthouse-Argumente je Lauf, wie die Standardumsetzung sie bildet.
+    args: Mutex<Vec<Vec<String>>>,
+}
+
+impl Fake {
+    /// Pfade der übergebenen Header-Dateien, `None` je Lauf ohne `--extra-headers`.
+    fn header_files(&self) -> Vec<Option<PathBuf>> {
+        let runs = self.args.lock().unwrap();
+        runs.iter()
+            .map(|args| {
+                args.iter()
+                    .find_map(|a| a.strip_prefix("--extra-headers="))
+                    .map(PathBuf::from)
+            })
+            .collect()
+    }
 }
 
 impl Launcher for Fake {
     fn command(&self, job: &Job) -> Command {
+        self.args.lock().unwrap().push(
+            NodeLighthouse::args(job)
+                .into_iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect(),
+        );
         if let Some(file) = &job.headers_file {
             let raw = std::fs::read_to_string(file).unwrap();
             self.headers
@@ -328,6 +350,7 @@ async fn lighthouse_version_is_shown_in_the_dialog_and_the_column() {
 async fn crawl_authentication_headers_are_passed_to_the_local_run() {
     let (fake, runner) = runner(1, Duration::from_secs(60));
     let mut ctx = local_ctx();
+    ctx.cfg.api.psi.send_headers = true;
     ctx.cfg.http.headers = vec![
         HeaderEntry {
             name: "X-Staging".into(),
@@ -591,6 +614,155 @@ async fn remote_source_without_key_stays_disconnected_and_is_not_switched_to_loc
     );
     run.collect(&file).await.unwrap();
     assert!(runner.mean_run().is_none(), "kein lokaler Lauf");
+}
+
+// --- INTEG-132, Nachtrag 28.12.2026: eigene Header nur mit Erlaubnis (`api.psi.send_headers`) ---
+
+fn header(name: &str, value: &str, host: Option<&str>) -> HeaderEntry {
+    HeaderEntry {
+        name: name.into(),
+        value: value.into(),
+        host: host.map(Into::into),
+    }
+}
+
+/// Ein Lauf über `ApiRun` wie im Crawl: Ersatz-Lighthouse und Ergebnis des Abrufs.
+async fn glue_run(
+    ctx: ApiCtx,
+    prepare: impl FnOnce(&os_store::CrawlFile),
+) -> (Arc<Fake>, os_integrations::crawl_glue::Collected) {
+    let (fake, runner) = runner(1, Duration::from_secs(60));
+    let dir = tempfile::tempdir().unwrap();
+    let file = crawl_file(&dir, &ctx.cfg);
+    prepare(&file);
+    let run =
+        os_integrations::crawl_glue::ApiRun::new(ctx, glue_clock(), dir.path().join("quota.json"))
+            .with_psi_local(runner);
+    let collected = run.collect(&file).await.unwrap();
+    (fake, collected)
+}
+
+/// Metrikgruppen für den Lauf mit und ohne Mobile-Prüfung (`mobile_command` bzw. `command`).
+fn with_and_without_mobile() -> [Vec<String>; 2] {
+    [Vec::new(), vec!["lighthouse".into()]]
+}
+
+// spec: INTEG-132, CRAWL-115
+#[tokio::test]
+async fn without_permission_lighthouse_gets_no_headers_and_the_run_reports_it_once() {
+    for groups in with_and_without_mobile() {
+        let mut ctx = local_ctx();
+        assert!(!ctx.cfg.api.psi.send_headers, "Standard ist aus");
+        ctx.cfg.api.psi.metric_groups = groups;
+        ctx.cfg.http.headers = vec![header("X-Staging", "fixture-wert", None)];
+        let (fake, collected) = glue_run(ctx, |_| {}).await;
+        assert_eq!(
+            fake.header_files(),
+            [None, None],
+            "zwei Seiten, kein Header"
+        );
+        assert!(fake.headers.lock().unwrap().is_empty());
+        // Eine Angabe für den ganzen Lauf, auch bei zwei Seiten.
+        assert!(collected.lighthouse_headers_withheld);
+    }
+    assert_eq!(
+        HEADERS_WITHHELD,
+        "Lighthouse läuft ohne die eigenen Header. Freigeben unter PageSpeed Insights, Quelle Lokal."
+    );
+}
+
+// spec: INTEG-132, CRAWL-115
+#[tokio::test]
+async fn with_permission_lighthouse_gets_exactly_the_headers_of_the_page_host() {
+    for groups in with_and_without_mobile() {
+        let mut ctx = local_ctx();
+        ctx.cfg.api.psi.send_headers = true;
+        ctx.cfg.api.psi.metric_groups = groups;
+        ctx.cfg.http.headers = vec![
+            header("X-Alle", "1", None),
+            header("X-Seite", "2", Some("SITE.test")),
+            header("X-Fremd", "3", Some("other.test")),
+        ];
+        let (fake, collected) = glue_run(ctx, |_| {}).await;
+        let expected = serde_json::json!({"X-Alle": "1", "X-Seite": "2"});
+        assert_eq!(
+            *fake.headers.lock().unwrap(),
+            [expected.clone(), expected.clone()]
+        );
+        let files = fake.header_files();
+        assert_eq!(files.len(), 2);
+        for file in files {
+            let file = file.expect("--extra-headers");
+            assert!(!file.exists(), "{} ist gelöscht", file.display());
+        }
+        assert!(!collected.lighthouse_headers_withheld);
+    }
+}
+
+// spec: INTEG-132, CRAWL-115
+#[tokio::test]
+async fn an_external_page_is_never_passed_to_lighthouse() {
+    let mut ctx = local_ctx();
+    ctx.cfg.api.psi.send_headers = true;
+    ctx.cfg.http.headers = vec![header("X-Alle", "1", None)];
+    let (fake, _) = glue_run(ctx, |file| {
+        file.conn()
+            .execute(
+                "UPDATE urls SET url='https://other.test/heavy',address='https://other.test/heavy',\
+                 is_internal=0 WHERE id=2",
+                [],
+            )
+            .unwrap();
+    })
+    .await;
+    let runs = fake.args.lock().unwrap().clone();
+    let pages: Vec<&str> = runs.iter().map(|args| args[0].as_str()).collect();
+    assert_eq!(pages, ["https://site.test/1/heavy"]);
+}
+
+// spec: INTEG-132
+#[tokio::test]
+async fn without_headers_for_the_page_there_is_no_notice_whatever_the_setting() {
+    for allowed in [false, true] {
+        for headers in [Vec::new(), vec![header("X-Fremd", "3", Some("other.test"))]] {
+            let mut ctx = local_ctx();
+            ctx.cfg.api.psi.send_headers = allowed;
+            ctx.cfg.http.headers = headers;
+            let (fake, collected) = glue_run(ctx, |_| {}).await;
+            assert_eq!(fake.header_files(), [None, None]);
+            assert!(!collected.lighthouse_headers_withheld);
+        }
+    }
+}
+
+// „Verbinden“ (INTEG-003) startet nur die Versionsabfrage, nie einen Lauf mit Headern.
+// spec: INTEG-132, INTEG-003
+#[tokio::test]
+async fn connecting_never_passes_headers() {
+    for allowed in [false, true] {
+        let (fake, runner) = runner(1, Duration::from_secs(60));
+        let mut ctx = local_ctx();
+        ctx.cfg.api.psi.send_headers = allowed;
+        ctx.cfg.http.headers = vec![header("X-Alle", "1", None)];
+        let cred = os_integrations::credentials::Credential {
+            account_id: "local".into(),
+            label: String::new(),
+            api_key: None,
+            access_token: None,
+            refresh_token: None,
+            expires_at: None,
+            client_secret: None,
+            scopes: vec![],
+        };
+        let connected = PsiSource::new()
+            .with_local(runner)
+            .test_connection(&ctx, &cred)
+            .await
+            .unwrap();
+        assert_eq!(connected.label, "Lighthouse 13.0.0");
+        assert!(fake.args.lock().unwrap().is_empty(), "kein Lauf");
+        assert!(fake.headers.lock().unwrap().is_empty());
+    }
 }
 
 // --- RC1-PSILOCAL: Pfad `api.psi.lighthouse_path` bis zum Läufer ---

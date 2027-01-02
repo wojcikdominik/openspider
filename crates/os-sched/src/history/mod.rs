@@ -27,6 +27,8 @@ pub const HEARTBEAT_SECS: u64 = 5;
 pub enum RunResult {
     /// Läuft noch.
     Running,
+    /// Angehalten; der Prozess wartet auf das Fortsetzen (OUT-286).
+    Paused,
     /// Abgeschlossen.
     Completed,
     /// Abgeschlossen mit Warnungen.
@@ -40,10 +42,16 @@ pub enum RunResult {
 }
 
 impl RunResult {
+    /// Ob der Lauf noch nicht zu Ende ist (läuft oder wartet auf das Fortsetzen).
+    pub fn is_open(self) -> bool {
+        matches!(self, RunResult::Running | RunResult::Paused)
+    }
+
     /// Anzeigetext der Spec (englisch, kanonisch).
     pub fn label(self) -> &'static str {
         match self {
             RunResult::Running => "Running",
+            RunResult::Paused => "Paused",
             RunResult::Completed => "Completed",
             RunResult::CompletedWithWarnings => "Completed with warnings",
             RunResult::Failed => "Failed",
@@ -51,6 +59,41 @@ impl RunResult {
             RunResult::Aborted => "Aborted",
         }
     }
+}
+
+/// Ergebnis des Sendens an evnxt (CLOUD-015).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EvnxtRunState {
+    /// Übertragen und bestätigt.
+    Sent,
+    /// Unveränderter Inhalt, der Crawl liegt schon in evnxt; nichts übertragen.
+    AlreadySent,
+    /// Gescheitert; „Senden ausstehend“.
+    Failed,
+    /// Abgebrochen.
+    Cancelled,
+}
+
+/// Senden an evnxt nach einem Lauf; auch das Feld `evnxt` der JSON-Fortschrittszeilen. Enthält nie den Schlüssel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvnxtRun {
+    /// ID der Website; war der Dienst nicht erreichbar, die Angabe der Aufgabe.
+    pub website: String,
+    /// Ergebnis.
+    pub state: EvnxtRunState,
+    /// Kennung des Uploads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload_id: Option<String>,
+    /// Geprüfte Adresse der Auswertung, sobald es eine gibt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_url: Option<String>,
+    /// Fehlercode (Abschnitt F, F7, sonst ein eigener).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// Meldung zum Fehler, redigiert.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 /// Ein Lauf einer Aufgabe.
@@ -100,6 +143,9 @@ pub struct RunRecord {
     /// Manuell gestartet („Jetzt ausführen“) statt vom Planer.
     #[serde(default)]
     pub manual: bool,
+    /// Senden an evnxt, wenn es versucht wurde (CLOUD-015).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evnxt: Option<EvnxtRun>,
 }
 
 impl RunRecord {
@@ -123,6 +169,7 @@ impl RunRecord {
             message: None,
             log_path: None,
             manual: false,
+            evnxt: None,
         }
     }
 
@@ -134,9 +181,9 @@ impl RunRecord {
         self.heartbeat_at = now.to_db();
     }
 
-    /// Läuft der Lauf noch (Zustand `Running` und frischer Herzschlag)?
+    /// Läuft der Lauf noch (Zustand `Running` oder `Paused` und frischer Herzschlag)?
     pub fn is_alive(&self, now: Timestamp) -> bool {
-        self.result == RunResult::Running
+        self.result.is_open()
             && Timestamp::from_db(&self.heartbeat_at)
                 .map(|t| (now.0 - t.0).whole_seconds() <= STALE_AFTER_SECS)
                 .unwrap_or(false)
@@ -294,7 +341,7 @@ impl HistoryStore {
         let mut fixed = Vec::new();
         for id in self.task_ids() {
             for mut record in self.read_task(&id) {
-                if record.result == RunResult::Running && !record.is_alive(now) {
+                if record.result.is_open() && !record.is_alive(now) {
                     record.message = Some("unexpected termination".to_string());
                     let at = Timestamp::from_db(&record.heartbeat_at).unwrap_or(now);
                     record.finish(RunResult::Failed, None, at);
@@ -312,7 +359,7 @@ impl HistoryStore {
         let mut finished: Vec<RunRecord> = self
             .read_task(task_id)
             .into_iter()
-            .filter(|r| r.result != RunResult::Running)
+            .filter(|r| !r.result.is_open())
             .collect();
         finished.sort_by(|a, b| {
             b.started_at

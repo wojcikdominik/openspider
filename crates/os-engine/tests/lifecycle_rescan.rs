@@ -256,6 +256,101 @@ async fn recrawl_of_a_page_that_now_answers_404_drops_its_links() {
     counters_are_consistent(&c.path);
 }
 
+/// `/wechsel.html` antwortet wie in `route` (Zeilen der `scenario.toml`); Neu crawlen mit 1 s Antwort-Timeout.
+/// Liefert Status, Grund ohne Antwort, Titel und Outlinks danach sowie die Zahl der Anfragen an die Seite.
+async fn recrawled_with_route(
+    c: &Crawled,
+    route: &str,
+) -> (i64, Option<String>, Option<String>, i64, usize) {
+    let file = CrawlFile::open(&c.path, OpenMode::ReadOnly).unwrap();
+    let wechsel = id_of(&file, "/wechsel.html");
+    drop(file);
+    std::fs::write(
+        c.dir.path().join("scenario.toml"),
+        format!("[[route]]\npath = \"/wechsel.html\"\n{route}\n"),
+    )
+    .unwrap();
+    let site = start_site(c.dir.path()).await;
+    let d = deps();
+    let cfg = resume_config(&c.path, &site, |c| c.advanced.response_timeout_s = 1);
+    let fetcher = http_fetcher(&cfg, &d);
+    recrawl_urls(fetcher, &c.path, &[wechsel], d).await.unwrap();
+
+    let requests = site
+        .requests()
+        .iter()
+        .filter(|r| r.path() == "/wechsel.html")
+        .count();
+    let file = CrawlFile::open(&c.path, OpenMode::ReadOnly).unwrap();
+    let (code, reason, title, outlinks) = file
+        .conn()
+        .query_row(
+            "SELECT u.status_code, u.no_response_reason, u.title_1, c.outlinks \
+             FROM urls u JOIN url_counters c ON c.url_id = u.id WHERE u.id = ?1",
+            [wechsel.0],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap();
+    drop(file);
+    counters_are_consistent(&c.path);
+    (code, reason, title, outlinks, requests)
+}
+
+// spec: CRAWL-131
+#[tokio::test]
+async fn recrawl_of_a_page_that_no_longer_answers_stores_the_timeout() {
+    let c = baseline().await;
+    let (code, reason, title, outlinks, requests) = recrawled_with_route(&c, "hang = true").await;
+    assert_eq!(
+        (code, reason.as_deref(), title, outlinks),
+        (0, Some("response_timeout"), None, 0),
+        "der neue Fehler ersetzt die alten Daten"
+    );
+    assert_eq!(requests, 2, "ein Abruf und eine Wiederholung");
+}
+
+// spec: CRAWL-131
+#[tokio::test]
+async fn recrawl_stores_the_answer_of_a_successful_retry() {
+    let c = baseline().await;
+    set_switch(c.dir.path(), false);
+    let (code, reason, title, outlinks, requests) =
+        recrawled_with_route(&c, "fail_first_n = 1\nfail_status = 429").await;
+    assert_eq!(
+        (code, reason, title.as_deref(), outlinks),
+        (200, None, Some("Wechsel"), 1),
+        "gespeichert ist die Antwort der Wiederholung"
+    );
+    assert_eq!(requests, 2, "ein Abruf und eine Wiederholung");
+}
+
+// spec: CRAWL-131
+#[tokio::test]
+async fn new_links_found_by_a_retry_are_queued_and_crawled_when_the_crawl_continues() {
+    let c = baseline().await;
+    set_switch(c.dir.path(), false);
+    recrawled_with_route(&c, "fail_first_n = 1\nfail_status = 429").await;
+    let file = CrawlFile::open(&c.path, OpenMode::ReadOnly).unwrap();
+    let neu = id_of(&file, "/neu-c.html");
+    assert_eq!(
+        scalar(
+            &file,
+            &format!("SELECT COUNT(*) FROM queue WHERE url_id = {}", neu.0)
+        ),
+        1,
+        "der neue Link ist eingereiht"
+    );
+    drop(file);
+
+    let site = start_site(c.dir.path()).await;
+    let summary =
+        run_to_end(resume(resume_config(&c.path, &site, |_| {}), &c.path, deps()).await).await;
+    assert_eq!(summary.state, CrawlState::Completed);
+    let file = CrawlFile::open(&c.path, OpenMode::ReadOnly).unwrap();
+    assert_eq!(statuses(&c.path)[&url("/neu-c.html")], 200);
+    assert_eq!(scalar(&file, "SELECT COUNT(*) FROM queue"), 0);
+}
+
 // spec: CRAWL-131
 #[tokio::test]
 async fn a_selection_of_many_urls_is_recrawled_in_one_go() {

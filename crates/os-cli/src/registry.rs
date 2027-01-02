@@ -98,6 +98,9 @@ pub struct Unknown {
     pub preview: os_ai::PreviewSwitch,
 }
 
+/// Maßnahmenplan (08 AI-107, OUT-194), ein Dokument statt einer Tabelle.
+pub const ACTION_PLAN: &str = os_export::ai_report::REPORT_NAME;
+
 const MAX_DISTANCE: usize = 3;
 const MAX_SUGGESTIONS: usize = 5;
 
@@ -122,7 +125,11 @@ pub fn names_with(kind: Kind, preview: os_ai::PreviewSwitch) -> Vec<String> {
     let mut names = match kind {
         Kind::Tab => catalog::list(ExportKind::Tab),
         Kind::Bulk => union(catalog::list(ExportKind::Bulk), bulk_issues::names()),
-        Kind::Report => union(catalog::list(ExportKind::Report), reports::names()),
+        Kind::Report => {
+            let mut names = union(catalog::list(ExportKind::Report), reports::names());
+            names.push(ACTION_PLAN.to_string());
+            names
+        }
     };
     names.retain(|n| shows_name(preview, n));
     names.sort();
@@ -271,6 +278,10 @@ fn resolve_any(kind: Kind, input: &str, cfg: &os_model::CrawlConfig) -> Option<R
                 Ok(catalog::ExportRef::Bulk(name)) => Some(Resolved::Bulk(name)),
                 _ => None,
             }
+        }
+        // Keine Tabelle, deshalb nicht im Katalog: geschrieben von [`crate::ai::action_plan::export`].
+        Kind::Report if normalize(input) == normalize(ACTION_PLAN) => {
+            Some(Resolved::Report(ACTION_PLAN.to_string()))
         }
         Kind::Report => match catalog::resolve_with(ExportKind::Report, input, cfg) {
             Ok(catalog::ExportRef::Report(name)) => Some(Resolved::Report(name)),

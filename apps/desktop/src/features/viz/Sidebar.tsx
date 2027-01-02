@@ -44,7 +44,7 @@ export interface SidebarProps {
   links?: { overlay: LinkOverlay | null; shown: number; onReset: () => void; colors?: { inlink: string; outlink: string } } | null;
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
     <section className="os-viz-section" aria-labelledby={id}>
@@ -90,7 +90,7 @@ export function NumberField({ label, value, onCommit, min, max, step = 1 }: { la
   );
 }
 
-function SelectField({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: readonly { value: string; label: string; disabled?: boolean; title?: string }[] }) {
+export function SelectField({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: readonly { value: string; label: string; disabled?: boolean; title?: string }[] }) {
   const id = useId();
   return (
     <div className="os-viz-field">

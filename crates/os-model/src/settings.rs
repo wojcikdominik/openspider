@@ -501,6 +501,8 @@ pub struct UpdateSettings {
     /// Standardregel (Vorabversion → `beta`, sonst `stable`). Der Rohwert bleibt erhalten, auch wenn er ungültig ist
     /// (er gilt dann als nicht gesetzt, Warnung im Log); ausgewertet wird er in `os_app::update::policy`.
     pub channel: Option<String>,
+    /// OUT-257: last started version of the desktop app; a newer version shows its release notes once.
+    pub last_started_version: Option<String>,
 }
 impl Default for UpdateSettings {
     fn default() -> Self {
@@ -509,6 +511,7 @@ impl Default for UpdateSettings {
             last_check: None,
             skipped_version: None,
             channel: None,
+            last_started_version: None,
         }
     }
 }

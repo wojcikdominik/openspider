@@ -1,0 +1,14 @@
+{
+  "soft-404": {
+    "default": {
+      "probability": 0.91,
+      "abstain": false
+    }
+  },
+  "placeholder": {
+    "default": {
+      "probability": 0.88,
+      "abstain": false
+    }
+  }
+}

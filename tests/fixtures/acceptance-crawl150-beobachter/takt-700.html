@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Takt</title>
+<script>function da(name){const p=document.createElement("p");p.id="da-"+name;p.dataset.zeit=+new Date();p.dataset.beginn=Math.ceil(performance.timeOrigin);document.body.append(p)}</script></head>
+<body><h1>Takt</h1>
+<p id="takt"></p>
+<script>setInterval(() => { document.getElementById("takt").textContent = performance.now(); }, 700);</script>
+</body></html>

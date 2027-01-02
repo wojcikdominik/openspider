@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>roh</title></head>
+<body><h1>hang</h1><p id="out"></p>
+<script>
+const seen = [];
+function mark(name) { seen.push(name); document.title = seen.join(" "); document.getElementById("out").textContent = seen.join(" "); }
+const get = (url) => fetch(url).then((r) => r.text());
+addEventListener("load", () => {
+  mark("vorher");
+  // Erst nach dem Ende des Ereignisses anfragen: Im Handler selbst beginnt die Anfrage schon kurz vor dem gemeldeten `load`.
+  setTimeout(() => get("/data/haengt").then(mark), 20);
+});
+</script></body></html>

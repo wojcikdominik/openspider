@@ -20,6 +20,7 @@ use std::path::PathBuf;
 
 use futures_util::future::BoxFuture;
 use os_ai::run::JobError;
+use os_export::catalog::bulk_ai_request_log::OLLAMA_CLOUD;
 use os_model::Value as Cell;
 use os_store::ai::requests::{self, RequestFilter, RequestTotals};
 use serde_json::Value;
@@ -172,6 +173,11 @@ fn totals_dto(t: &RequestTotals) -> CostLogTotals {
     CostLogTotals {
         task: t.task.clone(),
         model: t.model.clone(),
+        provider: match t.provider.as_str() {
+            "ollama" if t.price_unknown > 0 => OLLAMA_CLOUD.into(),
+            provider => provider.into(),
+        },
+        price_unknown: t.price_unknown,
         requests: t.requests,
         input_tokens: t.input_tokens,
         cached_input_tokens: t.cached_input_tokens,
@@ -191,6 +197,7 @@ fn totals_dto(t: &RequestTotals) -> CostLogTotals {
 pub fn grand_total(groups: &[CostLogTotals]) -> CostLogTotals {
     groups.iter().fold(CostLogTotals::default(), |mut a, g| {
         a.requests += g.requests;
+        a.price_unknown += g.price_unknown;
         a.input_tokens += g.input_tokens;
         a.cached_input_tokens += g.cached_input_tokens;
         a.cache_write_tokens += g.cache_write_tokens;
@@ -323,7 +330,12 @@ fn cache_import<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, Cm
         let report = app
             .write_queue()
             .submit(s.key.clone(), move |conn| {
-                os_store::ai::cache::import_checked(conn, &source)
+                let mut report = os_store::ai::cache::import_checked(conn, &source)?;
+                // Vektoren stehen nicht in `ai_cache`, sondern in ihrer eigenen Tabelle (04 INTEG-180).
+                let vectors = os_store::ai::embeddings::import_from(conn, &source)?;
+                report.read += vectors;
+                report.imported += vectors;
+                Ok(report)
             })
             .await?;
         to_json(&CacheImportResult {

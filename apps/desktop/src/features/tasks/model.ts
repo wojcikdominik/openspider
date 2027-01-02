@@ -20,6 +20,12 @@ export function newTask(): TaskDef {
     notify: { onSuccess: false, onFailure: true, account: null, to: [] } };
 }
 
+/** The copy never inherits the own consent of the task (CLOUD-015): the core stores consent only for the existing task. */
+export function duplicateTask(task: TaskDef, name: string): TaskDef {
+  const { evnxt, ...rest } = structuredClone(task);
+  return { ...rest, id: null, name, ...(evnxt ? { evnxt: { website: evnxt.website, acceptPublishWarning: evnxt.acceptPublishWarning } } : {}) };
+}
+
 export function taskError(error: unknown): string {
   const e = toCmdError(error);
   const text = describeError(getT(), e, key => i18n.has(currentLanguage(), key)).text;

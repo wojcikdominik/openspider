@@ -5,7 +5,7 @@
 //!
 //! Einstiege:
 //! - [`OpenAiResponses::run_structured`]: ein Eintrag mit Schema-Aufgabe über [`Limiter`] (Wiederholungen nach
-//!   INTEG-005, Timeout, Rate-Limit-Header) und [`run_with_repair`] (lokale Validierung, AI-021); liefert je Request
+//!   INTEG-005, Timeout, Rate-Limit-Header) und [`run_with_repair_redacted`] (lokale Validierung, AI-021); liefert je Request
 //!   die Protokolldaten ([`RequestMeta`]) für M4-K05.
 //! - [`OpenAiResponses::run`]: ein Request über den Limiter ohne Schema-Prüfung (Freitext).
 //! - [`AiProvider`]: ein einzelner Versuch ohne Limiter (Contract-Test AI-001).
@@ -24,7 +24,8 @@ use crate::provider::{
     ProviderError, ProviderFuture, ReasoningLevel, Request, Response, Usage,
 };
 use crate::schema::{
-    run_with_repair, RawAnswer, RepairAttempts, RepairRequest, ResponseSchema, StructuredRun,
+    run_with_repair_redacted, RawAnswer, RepairAttempts, RepairRequest, ResponseSchema,
+    StructuredRun,
 };
 use os_model::ai::AiStatus;
 
@@ -88,7 +89,7 @@ pub struct ResponsesReply {
 }
 
 impl ResponsesReply {
-    /// Rohantwort für [`run_with_repair`].
+    /// Rohantwort für [`run_with_repair_redacted`].
     pub fn raw_answer(&self) -> RawAnswer {
         match &self.output {
             ResponsesOutput::Text(text) => RawAnswer::Text(text.clone()),
@@ -262,7 +263,7 @@ pub fn parse_responses(reply: &HttpReply) -> ResponsesReply {
 /// Request-ID (auch die Ersatz-`id` aus dem Körper). Der Antworttext des Modells (`Text`) bleibt unverändert.
 fn redact_responses(mut reply: ResponsesReply, http: &OpenAiHttp) -> ResponsesReply {
     reply.output = match reply.output {
-        ResponsesOutput::Text(text) => ResponsesOutput::Text(text),
+        ResponsesOutput::Text(t) => ResponsesOutput::Text(http.redact_content(&t)),
         ResponsesOutput::Refusal(t) => ResponsesOutput::Refusal(http.redact(&t)),
         ResponsesOutput::Incomplete(t) => ResponsesOutput::Incomplete(http.redact(&t)),
         ResponsesOutput::OutputLimit(t) => ResponsesOutput::OutputLimit(http.redact(&t)),
@@ -327,7 +328,8 @@ impl OpenAiResponses {
         repair: Option<&RepairRequest>,
         observer: Option<&Limiter>,
     ) -> Result<ResponsesReply, AttemptFailure> {
-        let body = responses_body(request, &self.schema_name, repair);
+        let mut body = responses_body(request, &self.schema_name, repair);
+        crate::adapters::extra::top_level(&mut body);
         let reply = self.http.post_json(ENDPOINT, &body, observer).await?;
         Ok(redact_responses(parse_responses(&reply), &self.http))
     }
@@ -398,27 +400,68 @@ impl OpenAiResponses {
         repairs: RepairAttempts,
         estimated_input_tokens: u64,
     ) -> StructuredRun<RequestMeta, RequestFailure> {
+        self.run_structured_gated(
+            limiter,
+            request,
+            schema,
+            repairs,
+            estimated_input_tokens,
+            |_| Ok(()),
+        )
+        .await
+    }
+
+    /// Wie [`Self::run_structured`]; `gate` entscheidet vor jedem Reparaturversuch (Reservierung, AI-013). Lehnt es ab, geht
+    /// der Versuch nicht hinaus und der Eintrag endet mit diesem Status.
+    pub async fn run_structured_gated(
+        &self,
+        limiter: &Limiter,
+        request: &Request,
+        schema: &ResponseSchema,
+        repairs: RepairAttempts,
+        estimated_input_tokens: u64,
+        gate: impl Fn(&RepairRequest) -> Result<(), AiStatus>,
+    ) -> StructuredRun<RequestMeta, RequestFailure> {
+        let gate = &gate;
         let mut request = request.clone();
         request.response_schema = Some(schema.schema().clone());
         let request = &request;
-        run_with_repair(schema, repairs, |repair| async move {
-            let (result, meta) = self
-                .run_once(limiter, request, repair.as_ref(), estimated_input_tokens)
-                .await;
-            match result {
-                // Abbruch an der Ausgabegrenze: Eintrag endet ohne Reparaturversuch (AI-021, Nachtrag Q00-H1).
-                Ok(reply) if reply.output_limit().is_some() => Err(RequestFailure {
-                    error: output_limit_error(
-                        reply.output_limit().unwrap_or(OUTPUT_LIMIT_REASON),
-                        reply.http_status,
-                        reply.provider_request_id.clone(),
-                    ),
-                    meta,
-                }),
-                Ok(reply) => Ok((reply.raw_answer(), meta)),
-                Err(error) => Err(RequestFailure { error, meta }),
-            }
-        })
+        run_with_repair_redacted(
+            schema,
+            repairs,
+            |text| self.http.redact(&text),
+            |repair| async move {
+                if let Some(Err(status)) = repair.as_ref().map(gate) {
+                    return Err(RequestFailure {
+                        error: FinalError {
+                            error: ProviderError::BudgetExceeded,
+                            status,
+                            http_status: None,
+                            error_code: None,
+                            message: String::new(),
+                            provider_request_id: None,
+                        },
+                        meta: RequestMeta::default(),
+                    });
+                }
+                let (result, meta) = self
+                    .run_once(limiter, request, repair.as_ref(), estimated_input_tokens)
+                    .await;
+                match result {
+                    // Abbruch an der Ausgabegrenze: Eintrag endet ohne Reparaturversuch (AI-021, Nachtrag Q00-H1).
+                    Ok(reply) if reply.output_limit().is_some() => Err(RequestFailure {
+                        error: output_limit_error(
+                            reply.output_limit().unwrap_or(OUTPUT_LIMIT_REASON),
+                            reply.http_status,
+                            reply.provider_request_id.clone(),
+                        ),
+                        meta,
+                    }),
+                    Ok(reply) => Ok((reply.raw_answer(), meta)),
+                    Err(error) => Err(RequestFailure { error, meta }),
+                }
+            },
+        )
         .await
     }
 
@@ -465,6 +508,10 @@ pub(crate) async fn list_models(
 impl AiProvider for OpenAiResponses {
     fn provider_id(&self) -> &str {
         PROVIDER_ID
+    }
+
+    fn redact(&self, text: &str) -> String {
+        self.http.redact(text)
     }
 
     fn models(&self) -> ProviderFuture<'_, Vec<Model>> {

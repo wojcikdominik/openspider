@@ -139,7 +139,7 @@
   },
   {
     "name": "crawl.start",
-    "args": "StartRequest",
+    "args": "CrawlStartArgs",
     "ret": "CrawlRef",
     "longRunning": false
   },
@@ -208,6 +208,24 @@
     "args": "AddUrlsArgs",
     "ret": "AddUrlsResult",
     "longRunning": true
+  },
+  {
+    "name": "crawl.errorRecheckPreview",
+    "args": "ErrorRecheckArgs",
+    "ret": "ErrorRecheckPreview",
+    "longRunning": false
+  },
+  {
+    "name": "crawl.errorRecheck",
+    "args": "ErrorRecheckArgs",
+    "ret": "ErrorRecheckResult",
+    "longRunning": true
+  },
+  {
+    "name": "crawl.hostAction",
+    "args": "HostActionArgs",
+    "ret": "void",
+    "longRunning": false
   },
   {
     "name": "catalog.tabs",
@@ -492,6 +510,18 @@
     "longRunning": false
   },
   {
+    "name": "config.issueCatalog",
+    "args": "void",
+    "ret": "IssueCatalogEntry[]",
+    "longRunning": false
+  },
+  {
+    "name": "config.positionRulePreview",
+    "args": "CrawlConfigDto",
+    "ret": "PositionRulePreview",
+    "longRunning": false
+  },
+  {
     "name": "config.testRobots",
     "args": "RobotsTestArgs",
     "ret": "RobotsTestResult",
@@ -600,6 +630,24 @@
     "longRunning": false
   },
   {
+    "name": "crawls.comparisons",
+    "args": "IdsArgs",
+    "ret": "string[]",
+    "longRunning": false
+  },
+  {
+    "name": "crawls.generation",
+    "args": "void",
+    "ret": "CountResult",
+    "longRunning": false
+  },
+  {
+    "name": "crawls.control",
+    "args": "CrawlControlArgs",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
     "name": "crawls.rename",
     "args": "CrawlRenameArgs",
     "ret": "void",
@@ -682,6 +730,12 @@
     "args": "ProjectLockArgs",
     "ret": "void",
     "longRunning": false
+  },
+  {
+    "name": "projects.delete",
+    "args": "ProjectDeleteArgs",
+    "ret": "CountResult",
+    "longRunning": true
   },
   {
     "name": "export.catalog",
@@ -837,6 +891,36 @@
     "name": "viz.focusInMain",
     "args": "UrlIdArgs",
     "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "viz.clusterInfo",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "viz.cluster",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": true
+  },
+  {
+    "name": "viz.clusterResult",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "viz.clusterLinks",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "viz.clusterCsv",
+    "args": "JsonValue",
+    "ret": "string",
     "longRunning": false
   },
   {
@@ -1410,6 +1494,84 @@
     "longRunning": false
   },
   {
+    "name": "ai.suggestImage",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.suggestImplementation",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.semanticStatus",
+    "args": "void",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.semanticSelect",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.semanticSearch",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.redirectsPlan",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.redirectsList",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.redirectsSet",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.redirectsCheck",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.redirectsExport",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.auditPlan",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.auditGet",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.auditExport",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
     "name": "ai.questionsSave",
     "args": "JsonValue",
     "ret": "JsonValue",
@@ -1417,6 +1579,12 @@
   },
   {
     "name": "ai.questionsActivate",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.questionsRouting",
     "args": "JsonValue",
     "ret": "JsonValue",
     "longRunning": false
@@ -1455,6 +1623,216 @@
     "name": "ai.questionsDiff",
     "args": "JsonValue",
     "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.promptsCheck",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.promptsRun",
+    "args": "AiRunArgs",
+    "ret": "JsonValue",
+    "longRunning": true
+  },
+  {
+    "name": "ai.promptsLibrary",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.promptsTest",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": true
+  },
+  {
+    "name": "ai.askSchema",
+    "args": "void",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.askPlan",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.askExecute",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.askRows",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.askFilter",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.askQueries",
+    "args": "void",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.askSave",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.askDelete",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.linksPlan",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.linksList",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.linksSet",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "ai.linksReview",
+    "args": "JsonValue",
+    "ret": "JsonValue",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.status",
+    "args": "void",
+    "ret": "EvnxtStatus",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.connect",
+    "args": "EvnxtConnectArgs",
+    "ret": "EvnxtStatus",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.disconnect",
+    "args": "void",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.refresh",
+    "args": "void",
+    "ret": "EvnxtStatus",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.openService",
+    "args": "void",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.consentStatus",
+    "args": "void",
+    "ret": "EvnxtConsentStatus",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.consentGrant",
+    "args": "EvnxtConsentArgs",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.consentWithdraw",
+    "args": "void",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.prepare",
+    "args": "EvnxtCrawlArgs",
+    "ret": "EvnxtSendPreview",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.send",
+    "args": "EvnxtSendArgs",
+    "ret": "EvnxtSendDto",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.resume",
+    "args": "EvnxtResumeArgs",
+    "ret": "EvnxtSendDto",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.cancel",
+    "args": "EvnxtCrawlArgs",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.retryNow",
+    "args": "EvnxtCrawlArgs",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.answer",
+    "args": "EvnxtAnswerArgs",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.discard",
+    "args": "EvnxtDiscardArgs",
+    "ret": "EvnxtDiscardResult",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.sends",
+    "args": "void",
+    "ret": "EvnxtSendDto[]",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.uploads",
+    "args": "void",
+    "ret": "EvnxtUploadDto[]",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.openReport",
+    "args": "EvnxtReportArgs",
+    "ret": "void",
+    "longRunning": false
+  },
+  {
+    "name": "evnxt.cloudCrawlPreview",
+    "args": "EvnxtCloudCrawlArgs",
+    "ret": "EvnxtCloudCrawlPreview",
     "longRunning": false
   }
 ]

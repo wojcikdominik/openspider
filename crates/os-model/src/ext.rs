@@ -166,6 +166,36 @@ pub const FLAG_BODY_TRUNCATED: &str = "body_truncated";
 /// URL-Flag einer Seite, bei der „Max. Links pro URL“ Verweise verworfen hat (CRAWL-074, CRAWL-154); gepflegt aus
 /// `crawl.links_truncated` wie [`FLAG_BODY_TRUNCATED`].
 pub const FLAG_LINKS_CAPPED: &str = "links_capped";
+/// URL-Flag einer abgewiesenen URL mit ihrem Beleg (CRAWL-152/153): Wert ist `trap_evidence.id` als Text. Nur der Writer
+/// setzt es, aus [`crate::TrapRejection`]. Maßgeblich ist der letzte Beleg; ob die URL noch als abgewiesen gilt, sagen
+/// Zustand und Grund ihrer Zeile.
+pub const FLAG_TRAP_EVIDENCE: &str = "trap_evidence";
+/// URL-Flag einer aufgenommenen URL: Sie belegt einen Platz ihres Musters (`1`) oder keinen (`0`) (CRAWL-152). Die Engine
+/// schreibt es bei eingeschaltetem Musterdeckel oder Fallenwächter nur, wo sich das beim Fortsetzen nicht aus dem ersten
+/// Fundweg der URL ergibt: für URLs, die schon bekannt waren, für Ziele weitergeleiteter Ressourcen und für URLs, die eine
+/// bekannte robots.txt sperrt.
+pub const FLAG_PATTERN_SLOT: &str = "pattern_slot";
+/// URL-Flag einer Seite, die der Fallenwächter für das Signal `content` gezählt hat (CRAWL-153): Wert ist der gezählte
+/// Hash (32 Hexziffern). Die Engine schreibt es mit der Seite, nur bei eingeschaltetem Signal; das Fortsetzen liest es,
+/// statt den Text der Seite noch einmal zu prüfen.
+pub const FLAG_CONTENT_HASH: &str = "trap_content_hash";
+/// URL-Flag einer Ressource, die eine Ressourcengrenze nicht aufgenommen hat (Grund `resource_limit`, CRAWL-157): Wert
+/// ist der Typ ([`crate::ResourceKind`]).
+pub const FLAG_RESOURCE_LIMIT: &str = "resource_limit";
+/// URL-Flag einer externen Prüfung auf dem eigenen Host: im Unterordner-Modus eine URL außerhalb des Startordners
+/// (CRAWL-010, Klärung 1 zu S4/S5). Die Zeile ist intern (`is_internal = 1`), die URL wird aber nur geprüft, nie
+/// ausgewertet. Gesetzt beim Einreihen, ohne Wert oder mit [`EXTERNAL_CHECK_RESOURCE`].
+pub const FLAG_EXTERNAL_CHECK: &str = "external_check";
+/// Wert von [`FLAG_EXTERNAL_CHECK`]: Ziel einer weitergeleiteten Ressource. Es wird nur geprüft, zählt aber wie die Ressource
+/// (CRAWL-157) und nicht als externe Prüfung (CRAWL-156, Klärung 2 zu S4/S5).
+pub const EXTERNAL_CHECK_RESOURCE: &str = "resource";
+/// URL-Flag einer aufgenommenen URL (CRAWL-157): der Typ ([`crate::ResourceKind`]), unter dem sie als Ressource gilt, oder
+/// `page`. Die Engine schreibt es bei eingeschalteten Ressourcengrenzen nur, wo der erste Fundweg die Klasse nicht nennt: für
+/// URLs, die schon bekannt waren, für Weiterleitungsziele und, mit [`RESOURCE_CLASS_BLOCKED`] vor dem Typ, für Ressourcen, die
+/// eine bekannte robots.txt sperrt.
+pub const FLAG_RESOURCE_CLASS: &str = "resource_class";
+/// Vorsatz im Wert von [`FLAG_RESOURCE_CLASS`]: Die Ressource belegt keinen Platz ihrer Grenze.
+pub const RESOURCE_CLASS_BLOCKED: &str = "blocked:";
 /// Abrufbezogene Namensräume werden beim Neuabruf ersetzt; Analyse/API-Fakten bleiben erhalten.
 pub fn is_fetch_scoped(namespace: &str) -> bool {
     matches!(

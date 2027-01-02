@@ -11,10 +11,10 @@ import { expect, test, type AppFixture } from "../fixtures/app";
 
 test.use({ freshState: true });
 
-// 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
-const AI_TABS = ["AI Decisions", "AI Suggestions", "AI Search"] as const;
+// 05 UI-004: vier KI-Tabs; „AI“ ist mit INTEG-174 gebaut (in 1.1 drei, K4-106).
+const AI_TABS = ["AI", "AI Decisions", "AI Suggestions", "AI Search"] as const;
 // M4.md 3.3 Nachtrag (8, berichtigt): deutsche Anzeigenamen der KI-Tabs.
-const AI_TABS_DE = ["KI-Entscheidungen", "KI-Vorschläge", "KI-Suche"] as const;
+const AI_TABS_DE = ["KI", "KI-Entscheidungen", "KI-Vorschläge", "KI-Suche"] as const;
 // UI-016: abschließende Codes. Ohne Crawl gilt NO_DATA_YET (Rang 8); NO_MATCH (9) und NOT_APPLICABLE (10) haben einen
 // größeren Rang und dürfen dann nicht erscheinen, NO_SELECTION betrifft nur Detail-Tabs.
 const ALLOWED_WITHOUT_CRAWL = new Set([

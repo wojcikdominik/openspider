@@ -8,17 +8,20 @@ import { isTauri } from "../../ipc/transport/tauri";
 import { viz } from "../../ipc/viz";
 import { windowLabelFor } from "./labels";
 
-/** Alle Arten der Visualisierungsfenster (UI-091 … UI-100). */
+/** Alle Arten der Visualisierungsfenster (UI-091 … UI-101). */
 export type VizWindowKind = VizKind;
 export const GRAPH_KINDS: readonly VizWindowKind[] = ["crawlTree", "crawlGraph", "directoryTree", "directoryGraph", "crawlGraph3d", "directoryGraph3d"];
 export const WORD_KINDS: readonly VizWindowKind[] = ["anchorWords", "bodyWords"];
 export const WINDOW_KINDS: readonly VizWindowKind[] = [...GRAPH_KINDS, ...WORD_KINDS];
 
+/** Cluster-Diagramm (UI-101): gilt für den ganzen Crawl und gehört deshalb nicht ins Kontextmenü einer URL. */
+export const CLUSTER_KIND: VizWindowKind = "contentCluster";
+
 export function isWindowKind(k: string | null | undefined): k is VizWindowKind {
-  return !!k && (WINDOW_KINDS as readonly string[]).includes(k);
+  return !!k && (k === CLUSTER_KIND || (WINDOW_KINDS as readonly string[]).includes(k));
 }
 
-export type VizLayout = "tree" | "force" | "force3d" | "words";
+export type VizLayout = "tree" | "force" | "force3d" | "words" | "cluster";
 
 export function layoutOf(kind: VizWindowKind): VizLayout {
   switch (kind) {
@@ -31,6 +34,8 @@ export function layoutOf(kind: VizWindowKind): VizLayout {
     case "anchorWords":
     case "bodyWords":
       return "words";
+    case "contentCluster":
+      return "cluster";
     default:
       return "tree";
   }

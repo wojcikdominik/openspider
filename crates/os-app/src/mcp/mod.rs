@@ -1,4 +1,5 @@
 //! In-process MCP service. Weak app references prevent listener/App ownership cycles.
+mod ai_host;
 pub mod clients;
 pub mod session;
 use crate::{
@@ -64,6 +65,7 @@ pub fn server(app: &App, settings: McpSettings) -> Result<McpServer, CmdError> {
     });
     ctx.settings = settings;
     ctx.session = Some(std::sync::Arc::new(session::Access(app.downgrade())));
+    ctx.ai_host = Some(std::sync::Arc::new(ai_host::Host(app.downgrade())));
     // 05 UI-004, Nachtrag 29.11.2026 (K4-89; SCHALTER-N3): die Werkzeuge entscheiden bei jedem Aufruf über KI-Daten aus
     // dem aktuellen Schalter der App (`ai_preview`), nicht aus dem Stand beim Start des Servers.
     Ok(McpServer::new(

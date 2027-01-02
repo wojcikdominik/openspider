@@ -16,7 +16,11 @@ export const CHROMIUM_DOWNLOAD_URL = "https://www.chromium.org/getting-involved/
 export const renderingFields: FieldDef[] = [
   f("rendering.mode", { kind: "radio", sectionKey: "config-sec-render-mode" }),
   f("rendering.chromium_path", { kind: "text", hintKey: "config-hint-chromium-path" }),
-  f("rendering.ajax_timeout_s", { unitKey: "config-unit-s" }),
+  f("rendering.wait_strategy", { kind: "radio" }),
+  f("rendering.ajax_timeout_s", { unitKey: "config-unit-s", enabledWhen: { path: "rendering.wait_strategy", equals: "fixed" }, disabledHintKey: "config-hint-ajax-network-idle" }),
+  ...["rendering.idle_window_ms", "rendering.idle_max_s", "rendering.idle_ignore_open_s"].map((path) =>
+    f(path, { unitKey: path.endsWith("_ms") ? "config-unit-ms" : "config-unit-s", enabledWhen: { path: "rendering.wait_strategy", equals: "network_idle" }, disabledHintKey: "config-hint-idle-fixed" }),
+  ),
   f("rendering.page_timeout_s", { unitKey: "config-unit-s" }),
   f("rendering.tabs", { nullLabelKey: "config-auto" }),
   f("rendering.js_error_reporting"),

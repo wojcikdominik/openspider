@@ -1,7 +1,9 @@
 //! Original and rendered page comparisons (TECH-101 … TECH-114).
 use crate::defs::{intern, ColumnDef, ColumnKind, FilterDef, FilterKind, Requirement, TabDef};
 
-pub const POPULATION: &str = "u.in_tables=1 AND u.is_internal=1 AND u.content_class='HTML' AND u.status_code=200 AND EXISTS (SELECT 1 FROM render_pages r WHERE r.url_id=u.id AND r.status='ok')";
+/// Gerenderte Seiten. Ohne `load` (Status `timeout`) zählt eine Seite mit „Netzwerkruhe“ mit, wenn ihr bisheriges DOM
+/// übernommen wurde; nur dann ist `render.wait_result` gespeichert (CRAWL-150, Klarstellung 29.12.2026).
+pub const POPULATION: &str = "u.in_tables=1 AND u.is_internal=1 AND u.content_class='HTML' AND u.status_code=200 AND EXISTS (SELECT 1 FROM render_pages r WHERE r.url_id=u.id AND (r.status='ok' OR (r.status='timeout' AND EXISTS (SELECT 1 FROM url_ext e WHERE e.url_id=u.id AND e.key='render.wait_result'))))";
 
 fn fact(name: &str, numeric: bool) -> String {
     format!(
@@ -109,6 +111,22 @@ pub fn tab() -> TabDef {
     ] {
         columns.push(ColumnDef::new(key, intern(&sql), Int, true));
     }
+    // CRAWL-150: Ohne Fakt galt die feste Wartezeit.
+    columns.push(ColumnDef::new(
+        "Render Wait (ms)",
+        "(SELECT wait_ms FROM render_pages WHERE url_id=u.id)",
+        Int,
+        true,
+    ));
+    columns.push(ColumnDef::new(
+        "Render Wait Result",
+        intern(&format!(
+            "COALESCE({}, 'Fixed')",
+            fact("wait_result", false)
+        )),
+        Text,
+        true,
+    ));
     let mut filters = vec![
         filter("All", "1"),
         filter(
@@ -166,6 +184,10 @@ pub fn tab() -> TabDef {
         .requires
         .push(Requirement::Config("rendering.js_error_reporting"));
     filters.push(errors);
+    filters.push(filter(
+        "Render Wait Limit Reached",
+        &format!("{}='Max Reached'", text("wait_result")),
+    ));
     TabDef {
         id: "JavaScript",
         population: POPULATION,

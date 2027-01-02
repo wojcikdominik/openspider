@@ -1,4 +1,4 @@
-use super::{q00, token_count, AnswerBook};
+use super::{gemini, q00, token_count, AnswerBook};
 use axum::{
     http::Method,
     response::{IntoResponse, Response},
@@ -13,6 +13,9 @@ pub(super) fn error(
     message: &str,
     metadata: Option<Value>,
 ) -> Response {
+    if provider == "gemini" {
+        return gemini::error(status, message, None);
+    }
     let mut e = json!({"type":kind,"message":message});
     if let Some(metadata) = metadata {
         e["metadata"] = metadata;
@@ -92,6 +95,11 @@ pub(super) async fn scenario(
         r.headers_mut()
             .insert("retry-after", value.parse().unwrap());
         return Some(r);
+    }
+    if provider == "gemini" {
+        if let Some(r) = gemini::scenario(scenario) {
+            return Some(r);
+        }
     }
     let (status, kind, message, metadata, retry) = match scenario {
         "401" | "4xx" | "error" => (
@@ -335,6 +343,7 @@ pub(super) fn success(
             "/v1/responses",
             "/v1/decisions",
             "/v1/embeddings",
+            "/v1/moderations",
         ]
         .as_slice(),
         "openrouter" => [
@@ -386,6 +395,16 @@ pub(super) fn success(
     let tokens = token_count(input);
     if path.ends_with("count_tokens") {
         return Json(json!({"input_tokens":tokens})).into_response();
+    }
+    if path.ends_with("moderations") {
+        // 04 INTEG-166: `MOCK-FLAG:<kategorie>` im Text markiert diese Kategorie.
+        let text = input["input"].as_str().unwrap_or("");
+        let categories: serde_json::Map<String, Value> = ["harassment", "hate", "violence"]
+            .into_iter()
+            .map(|c| (c.into(), json!(text.contains(&format!("MOCK-FLAG:{c}")))))
+            .collect();
+        let flagged = categories.values().any(|v| v == &json!(true));
+        return Json(json!({"id":"modr_mock","model":input["model"],"results":[{"flagged":flagged,"categories":categories}]})).into_response();
     }
     if path.ends_with("embeddings") || path.ends_with("embed") {
         let dims = input

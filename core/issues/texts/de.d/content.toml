@@ -4,6 +4,16 @@ what = "Seiten enthalten ähnliche Texte im konfigurierten Inhaltsbereich."
 why = "Ähnliche Seiten können Aufmerksamkeit auf mehrere URLs verteilen."
 fix = "Vergleiche die Inhalte und führe Seiten mit demselben Zweck zusammen."
 
+[issues.content-semantically-similar]
+what = "Seiten behandeln laut Embedding-Vergleich fast dasselbe Thema, auch mit anderen Worten."
+why = "Seiten mit gleichem Thema können in der Suche miteinander konkurrieren, obwohl ihre Texte sich nicht gleichen."
+fix = "Öffne die Partnerseiten in den Duplikat-Details. Führe Seiten mit demselben Zweck zusammen oder grenze ihre Themen klar ab."
+
+[issues.content-low-relevance-content]
+what = "Der Inhalt der Seite liegt weit vom thematischen Mittelpunkt der Website entfernt."
+why = "Themenfremde Seiten können das Profil einer Website verwässern. Der Wert vergleicht nur Texte und bewertet keine Qualität."
+fix = "Prüfe, ob die Seite zur Website gehört. Schärfe ihr Thema, verlinke sie passend oder entferne sie. Impressum und Datenschutz stehen hier oft, ohne ein Problem zu sein."
+
 [issues.content-soft-404-pages]
 what = "Eine Seite mit Status 200 enthält eine konfigurierte Fehlerphrase."
 why = "Ein Erfolgsstatus kann eine fehlende Seite verdecken. Die Textprüfung kann auch Artikel über Fehler treffen."

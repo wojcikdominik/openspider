@@ -133,7 +133,7 @@ pub fn build(
     response_codes(file, cfg, false, &mut rows)?;
     tab_filters(&counts, &mut rows);
     crawl_depth(file, &mut rows)?;
-    issue_rows(&counts, &mut rows);
+    issue_rows(cfg, &counts, &mut rows);
     Ok(Overview {
         rows,
         pending_analysis: super::prereq::pending_analysis_filters(&counts),
@@ -281,6 +281,14 @@ fn summary(file: &CrawlFile, rows: &mut Vec<OverviewRow>) -> Result<(), ExportEr
             S,
             item,
             Cell::Int(counter(file, key)?),
+            None,
+        ));
+    }
+    if os_store::position_rules::relevant(file)? {
+        rows.push(OverviewRow::new(
+            S,
+            os_store::position_rules::COUNTER,
+            Cell::Int(db(os_store::position_rules::total(file.conn()))?),
             None,
         ));
     }
@@ -517,9 +525,9 @@ fn crawl_depth(file: &CrawlFile, rows: &mut Vec<OverviewRow>) -> Result<(), Expo
 // ---------------------------------------------------------------------------------------------
 // 7 Issues
 
-fn issue_rows(counts: &[FilterCount], rows: &mut Vec<OverviewRow>) {
+fn issue_rows(cfg: &CrawlConfig, counts: &[FilterCount], rows: &mut Vec<OverviewRow>) {
     const S: &str = "Issues";
-    let issue_rows = issues::issues_from_counts(counts);
+    let issue_rows = issues::Issues::new(cfg).from_counts(counts);
     for (ty, plural) in [
         (IssueType::Issue, "Issues"),
         (IssueType::Warning, "Warnings"),

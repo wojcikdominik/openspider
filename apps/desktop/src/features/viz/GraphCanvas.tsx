@@ -2,7 +2,7 @@
 // Zoom per Rad/Pinch um den Mauszeiger (0,05× … 8×), Verschieben auf freier Fläche, Knoten ziehen (nur Graph),
 // Tooltip nach 300 ms Verweilen. Zoom/Verschiebung laufen ohne React-Neuzeichnen direkt auf dem Canvas.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
-import { drawScene, toSvg, type RenderStyle } from "./model/render";
+import { drawScene, toSvg, type RenderState, type RenderStyle } from "./model/render";
 import { HitIndex, type Scene, type SceneOverlay } from "./model/scene";
 import { toWorld, wheelFactor, zoomAt, type Transform } from "./model/viewport";
 
@@ -22,8 +22,17 @@ export interface GraphCanvasHandle {
   png(factor: 1 | 2): Promise<Blob | null>;
 }
 
+/** Eigene Darstellung einer Szene (Cluster-Diagramm); `file` = Ausgabe in eine Datei statt auf den Bildschirm. */
+export interface ScenePainter {
+  draw(ctx: CanvasRenderingContext2D, scene: Scene, state: RenderState, style: RenderStyle, dpr: number, file: boolean): void;
+  svg(scene: Scene, state: RenderState, style: RenderStyle): string;
+}
+
+const GRAPH_PAINTER: ScenePainter = { draw: drawScene, svg: toSvg };
+
 export interface GraphCanvasProps {
   scene: Scene;
+  painter?: ScenePainter;
   /** Erhöhen, wenn sich die Szene geändert hat (Treffertest neu aufbauen, neu zeichnen). */
   version: number;
   style: RenderStyle;
@@ -41,6 +50,8 @@ export interface GraphCanvasProps {
   onNodeDragEnd?: (id: number) => void;
   onContextTarget?: (id: number | null) => void;
   onKeyTarget?: () => void;
+  /** Bild ab/Bild auf: nächster bzw. voriger Punkt. */
+  onStepPoint?: (dir: 1 | -1) => void;
   onFirstFrame?: () => void;
   tooltip?: (id: number) => ReactNode;
 }
@@ -88,7 +99,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     const c = canvas.current;
     const ctx = c?.getContext("2d");
     if (!c || !ctx || size.current.width === 0) return;
-    drawScene(ctx, live.current.scene, state(), live.current.style, size.current.dpr);
+    (live.current.painter ?? GRAPH_PAINTER).draw(ctx, live.current.scene, state(), live.current.style, size.current.dpr, false);
     if (!first.current && live.current.scene.nodes.length > 0) {
       first.current = true;
       live.current.onFirstFrame?.();
@@ -134,7 +145,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       },
       size: () => ({ width: size.current.width, height: size.current.height }),
       redraw: schedule,
-      svg: () => toSvg(live.current.scene, state(), live.current.style),
+      svg: () => (live.current.painter ?? GRAPH_PAINTER).svg(live.current.scene, state(), live.current.style),
       png: (factor) =>
         new Promise((resolve) => {
           const off = document.createElement("canvas");
@@ -142,7 +153,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
           off.height = Math.max(1, Math.round(size.current.height * factor));
           const ctx = off.getContext("2d");
           if (!ctx) return resolve(null);
-          drawScene(ctx, live.current.scene, state(), live.current.style, factor);
+          (live.current.painter ?? GRAPH_PAINTER).draw(ctx, live.current.scene, state(), live.current.style, factor, true);
           off.toBlob((b) => {
             off.width = 0;
             off.height = 0;
@@ -192,7 +203,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
   useEffect(() => {
     schedule();
-  }, [props.scene, props.version, props.style, props.highlights, props.current, props.overlay, hover, schedule]);
+  }, [props.scene, props.version, props.style, props.highlights, props.current, props.overlay, props.painter, hover, schedule]);
 
   useEffect(
     () => () => {
@@ -293,6 +304,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     else if (e.key === "ArrowRight") setTransform({ ...tr, x: tr.x - PAN_STEP });
     else if (e.key === "ArrowUp") setTransform({ ...tr, y: tr.y + PAN_STEP });
     else if (e.key === "ArrowDown") setTransform({ ...tr, y: tr.y - PAN_STEP });
+    else if ((e.key === "PageDown" || e.key === "PageUp") && live.current.onStepPoint) live.current.onStepPoint(e.key === "PageDown" ? 1 : -1);
     else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
       live.current.onKeyTarget?.();
       return;

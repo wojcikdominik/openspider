@@ -546,16 +546,27 @@ impl Comparison {
         Ok(rows)
     }
 
+    /// Übernimmt die Issue-Anpassungen, die seit dem Öffnen in die Crawl-Dateien geschrieben wurden (UI-151): Sie wirken
+    /// auch in einem offenen Vergleich sofort. Zähler hängen nicht daran.
+    pub fn refresh_issue_overrides(&mut self) -> Result<(), CompareError> {
+        for side in &mut self.sides {
+            side.config.issues.overrides = side.file.config()?.issues.overrides;
+        }
+        Ok(())
+    }
+
     /// Issues im Vergleich (OUT-143): jeder Filter mit Katalogeintrag, der in mindestens einem Crawl Treffer hat;
     /// fehlt das Issue in einem Crawl, steht dort 0. Reihenfolge wie die Issues-Liste (Typ, Priorität, Name).
     pub fn issues(&mut self, cancel: &CancelToken) -> Result<Vec<IssueComparison>, CompareError> {
+        let catalog = crate::issues::Issues::new(&self.current().config);
         let mut rows: Vec<IssueComparison> = self
             .overview(cancel)?
             .into_iter()
             .filter(|f| f.current.unwrap_or(0) > 0 || f.previous.unwrap_or(0) > 0)
             .filter_map(|f| {
-                let entry = crate::issues::entry_for(&f.tab, &f.filter)
-                    .or_else(|| crate::issues::entry_for(&f.tab, &f.label))?;
+                let entry = catalog
+                    .entry_for(&f.tab, &f.filter)
+                    .or_else(|| catalog.entry_for(&f.tab, &f.label))?;
                 Some(IssueComparison {
                     id: entry.id.clone(),
                     issue_type: entry.issue_type,

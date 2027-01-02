@@ -4,16 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Features for technical SEO | OpenSpider</title>
-<meta name="description" content="Crawling, analysis tabs, exports, crawl comparison, CLI and MCP: OpenSpider features for people and AI agents.">
+<meta name="description" content="Crawling, analysis tabs, exports, crawl comparison, Google data, AI with your own account, CLI and MCP: OpenSpider features for people and AI agents.">
 <link rel="canonical" href="https://openspider.de/en/features/">
 <link rel="alternate" hreflang="de" href="https://openspider.de/funktionen/">
 <link rel="alternate" hreflang="en" href="https://openspider.de/en/features/">
 <link rel="alternate" hreflang="x-default" href="https://openspider.de/funktionen/">
-<link rel="stylesheet" href="/assets/site.css?v=20261104">
+<link rel="preload" href="/assets/schrift/inter-4.1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/openspider.css?v=202612287">
+<link rel="stylesheet" href="/assets/seiten.css?v=202612287">
+<script src="/assets/faden.js?v=202612287" defer></script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenSpider">
 <meta property="og:title" content="Features for technical SEO | OpenSpider">
-<meta property="og:description" content="Crawling, analysis tabs, exports, crawl comparison, CLI and MCP: OpenSpider features for people and AI agents.">
+<meta property="og:description" content="Crawling, analysis tabs, exports, crawl comparison, Google data, AI with your own account, CLI and MCP: OpenSpider features for people and AI agents.">
 <meta property="og:url" content="https://openspider.de/en/features/">
 <meta property="og:locale" content="en_GB">
 <meta property="og:locale:alternate" content="de_DE">
@@ -23,7 +26,7 @@
 <meta property="og:image:alt" content="OpenSpider – The crawler for the agentic era.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Features for technical SEO | OpenSpider">
-<meta name="twitter:description" content="Crawling, analysis tabs, exports, crawl comparison, CLI and MCP: OpenSpider features for people and AI agents.">
+<meta name="twitter:description" content="Crawling, analysis tabs, exports, crawl comparison, Google data, AI with your own account, CLI and MCP: OpenSpider features for people and AI agents.">
 <meta name="twitter:image" content="https://openspider.de/assets/og.png">
 <meta name="twitter:image:alt" content="OpenSpider logo">
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
@@ -32,33 +35,216 @@
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "OpenSpider", "url": "https://openspider.de/", "description": "Understand websites. Find technical SEO issues. Work with people and AI agents. OpenSpider brings crawling and analysis together with open data on your own computer.", "applicationCategory": "DeveloperApplication", "operatingSystem": "macOS 13+; Windows 10 1809+ / Windows 11 x64; Windows on ARM (x64 emulation); Linux x86_64 (core and CLI only)", "license": "https://github.com/wojcikdominik/openspider/blob/main/LICENSE", "isAccessibleForFree": true, "inLanguage": "en", "sameAs": "https://github.com/wojcikdominik/openspider"}</script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
-<div class="wrap">
-<header class="site-header">
-<a class="brand" href="/en/" aria-label="OpenSpider · Home"><img src="/assets/brand/openspider-mark.svg" width="40" height="40" alt="">OpenSpider</a>
-<nav aria-label="Main navigation"><a href="/en/features/" aria-current="page">Features</a><a href="/en/download/">Download</a><a href="/en/faq/">FAQ</a><a class="language" href="/funktionen/" lang="de" hreflang="de" aria-label="Auf Deutsch lesen">DE</a></nav>
+<a class="sprung" href="#main">Skip to content</a>
+<!-- bau:kopf -->
+<header class="kopf">
+<a class="marke" href="/en/" aria-label="OpenSpider, home"><img src="/assets/brand/openspider-mark.svg" width="36" height="36" alt="">OpenSpider</a>
+<nav aria-label="Main navigation"><a href="/en/features/" aria-current="page">Features</a><a href="/en/manual/">Manual</a><a href="/en/blog/">Blog</a><a href="/en/teams/">Teams</a><a href="/en/enterprise/">Enterprise</a></nav>
+<div class="kopf-rechts"><a href="/funktionen/" lang="de" hreflang="de" aria-label="Auf Deutsch lesen">DE</a><a class="kopf-laden" href="/en/download/">Download</a></div>
 </header>
+<!-- /bau:kopf -->
 <main id="main" tabindex="-1">
-<section class="page-intro"><p class="eyebrow">OpenSpider</p><h1>Features for technical SEO</h1><p class="lead">A tool for investigating your website, from URLs and content to repeatable audits.</p></section><p class="notice">OpenSpider is under active development. This overview describes the documented feature scope; the scope of a beta build is set out in its release notes.</p><div class="details"><section><h2>Crawling &amp; analysis tabs</h2><p>Explore websites in spider mode or from a URL list. Tabs and filters organise internal and external URLs, response codes, content, images and links. Technical analysis covers indexability, robots.txt, sitemaps, canonicals and hreflang.</p></section><section><h2>Content &amp; technical signals</h2><p>Check titles, meta descriptions and headings; investigate duplicates and thin content. Inspect redirect chains and conflicting indexability signals alongside the affected URLs.</p></section><section><h2>Exports &amp; open data</h2><p>Export selected tabs and filters as CSV or XLSX. Bulk exports and reports support further analysis. Every crawl is a versioned SQLite file with an .ospider extension.</p></section><section><h2>Comparison &amp; Change Detection</h2><p>Compare two saved crawls: inspect new and missing URLs and changes in filters and issues. Change Detection tracks page element changes such as titles, status codes and canonicals.</p></section><section><h2>CLI &amp; scheduled tasks</h2><p>The command line supports headless crawls, loading saved crawls and exports. Task scheduling is designed for recurring crawls with a configuration and export selection.</p></section><section id="mcp"><h2>MCP for AI agents</h2><p>List saved crawls, query overviews and issues, and read URL details. MCP supports STDIO and authenticated local HTTP. Only read tools are enabled by default; crawl and write tools require explicit permission.</p><h3 id="mcp-in-2-minutes">MCP in 2 minutes</h3><p><strong>In the app</strong> (Claude Code, Codex, Cursor, Claude Desktop):</p><ol><li>In the “MCP” menu choose “Connect Claude Code…”, “Connect Codex…”, “Connect Cursor…” or “Connect Claude Desktop…”.</li><li>Keep “Agent may start crawls” ticked if the agent should crawl by itself. Reading is always allowed.</li><li>Click “Connect”. OpenSpider backs up the configuration file and adds only its own <code>openspider</code> entry; every other line stays unchanged.</li><li>Start a new session in the program. In Cursor, reload the MCP servers or restart Cursor.</li></ol><p><strong>Without the app:</strong> the CLI prints the matching entry with the absolute program path. <code>--allow read,crawl</code> also lets the agent start crawls; without the flag the permission saved in the app applies (read-only by default).</p><pre><code>openspider mcp --print-config claude-code --allow read,crawl
-openspider mcp --print-config codex --allow read,crawl
-openspider mcp --print-config cursor --allow read,crawl</code></pre><p>Add the entry: Claude Code in <code>~/.claude.json</code> under <code>mcpServers</code>, Codex as a table at the end of <code>~/.codex/config.toml</code>, Cursor in <code>~/.cursor/mcp.json</code> (global) or <code>.cursor/mcp.json</code> (project) under <code>mcpServers</code>. Then start a new session, or reload the MCP servers in Cursor. CLI paths and further notes are in the <a href="/en/manual/#mcp">user guide</a>.</p></section><section id="ai"><h2>AI with your own account</h2><p>From version 1.1, OpenSpider classifies the pages of a crawl with AI. You connect your own account with Anthropic, OpenAI or OpenRouter, or a local Ollama server. Without an account and without your consent, nothing goes to an AI provider.</p><ul><li><strong>AI questions:</strong> five bundled questions (page type, search intent, soft 404, title or meta description matches the content) and your own questions as JSON, with import and export.</li><li><strong>Title and meta description suggestions:</strong> several candidates per URL, checked automatically for length, pixel width, duplicates and language, with a SERP preview; accept, edit or reject them and export the accepted values for your CMS.</li><li><strong>Results in the “AI Decisions” tab:</strong> columns and filters per question, thresholds without new requests, export in long format; start and stop runs and retry failed entries.</li><li><strong>Cost under control:</strong> cost estimate before the run, a hard budget per crawl, your own prices per model and the AI Log with every request and its cost.</li><li><strong>Privacy:</strong> consent per provider, task and set of fields, an overview of the data flow, redaction of personal data before sending; keys in the system keychain.</li><li><strong>AI Search:</strong> evaluate AI crawler access in robots.txt and check llms.txt, without an AI account.</li></ul><p>The “AI” switch under Settings → General hides all of it; OpenSpider then sends no AI request, not via the CLI or MCP either. Step by step: <a href="/en/manual/ki/">AI user guide</a>.</p></section></div><section class="section" id="different" aria-labelledby="different-title">
-<h2 id="different-title">What OpenSpider does differently</h2>
-<div class="grid">
-<article class="card"><h3>Open instead of licence keys</h3><p>Open source (Apache 2.0) and free – no URL limit, no sign-up, no subscription. You can read, audit and build the code yourself. No feature can be taken away from you later.</p></article>
-<article class="card"><h3>Built for AI agents</h3><p>A built-in MCP server, usable without the desktop app. Claude, Codex, Cursor &amp; co. query crawls, compare them and dig deeper with read-only SQL. Read-only by default; content from crawled pages is treated as untrusted. A skill and a Claude Code plugin are included.</p></article>
-<article class="card"><h3>Your crawls belong to you</h3><p>Every crawl is a single SQLite file with documented, stable query views. Open it with Python, DuckDB, Excel Power Query or your BI tool – no export and no OpenSpider required. Internals may change; the views stay the same within a major version.</p></article>
-<article class="card"><h3>Nothing leaves your computer without you</h3><p>No telemetry. The only connection the app makes on its own is the update check – and you can turn it off. Updates are signed and verified before installation. Feedback is only sent when you send it yourself. AI requests only go to the provider you chose, with a connected account and your consent.</p></article>
-<article class="card"><h3>Made for automation</h3><p>Crawl, export, generate reports, schedule runs: everything is also available from the command line. Desktop app for macOS and Windows; on Linux, the command line and MCP server run without a desktop app.</p></article>
-</div>
-<h3 class="next">What comes next</h3>
-<p class="section-intro">Planned after version 1.0:</p>
-<ul>
-<li><strong>More suggestions:</strong> alt texts and redirect mapping for relaunches.</li>
-<li><strong>Crawls meet search data:</strong> rankings, backlinks and citations in AI overviews per URL – for example “not indexable, but ranking” or “in the AI overview, but not cited”.</li>
-</ul>
+<section class="seite-auftakt funktionen" aria-labelledby="funktionen-titel">
+<h1 id="funktionen-titel">What OpenSpider does.</h1>
+<p class="gross">Shown on our own website.</p>
+<figure class="breitwand">
+<!-- bau:bild-uebersicht -->
+<picture><source media="(max-width: 599px)" srcset="/assets/app/handy-uebersicht-en-778.webp" width="778" height="1068"><img src="/assets/app/uebersicht-en-1320.webp" srcset="/assets/app/uebersicht-en-1320.webp 1320w, /assets/app/uebersicht-en-2620.webp 2620w" sizes="91vw" width="2620" height="1064" alt="OpenSpider after crawling openspider.de: 44 URLs encountered, 36 crawled, status distribution and top issues" loading="lazy" decoding="async"></picture>
+<!-- /bau:bild-uebersicht -->
+<figcaption>The overview after our crawl on 9 December 2026: 44 addresses found, 36 fetched.</figcaption>
+</figure>
 </section>
-<section class="beta panel" id="beta" aria-labelledby="beta-title"><div><span class="eyebrow">VERSION 1.0</span><h2 id="beta-title">OpenSpider 1.0 is out</h2><p>Download OpenSpider for free for macOS or Windows and tell us what you notice. Test tasks and the feedback form are on the feedback page.</p></div><div class="actions"><a class="button primary" href="/en/download/">Go to download</a><a href="/en/beta/">Send feedback</a><a href="https://github.com/wojcikdominik/openspider/releases">View GitHub Releases ↗</a></div></section></main>
-<footer><div><strong>OpenSpider</strong><p>For people and AI agents.</p><small>Code: Apache-2.0</small></div><nav aria-label="More links"><a href="/en/manual/">User guide</a><a href="/en/changelog/">What's new</a><a href="/en/legal/">Legal notice</a><a href="/en/privacy/">Privacy</a><a href="https://github.com/wojcikdominik/openspider">GitHub ↗</a></nav></footer>
+
+<section class="teil" aria-labelledby="crawl-titel">
+<!-- bau:bogen-n-l -->
+<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M72 0C72 45 2.3 30 2.3 75V100"/><path class="schmal" d="M11 0C11 45 3.6 30 3.6 75V100"/></svg>
+<!-- /bau:bogen-n-l -->
+<div class="am-faden paar">
+<div>
+<h2 id="crawl-titel">A whole website, or just a list.</h2>
+<figure class="app im-text">
+<!-- bau:bild-links -->
+<img src="/assets/app/links-en-482.webp" srcset="/assets/app/links-en-482.webp 482w, /assets/app/links-en-964.webp 964w" sizes="(max-width: 899px) 86vw, 40vw" width="964" height="511" alt="The first eight of 13 inlinks of the page /funktionen/ in OpenSpider, with anchor text" loading="lazy" decoding="async">
+<!-- /bau:bild-links -->
+<figcaption>Every address shows who links to it, and with which words. These are the first eight of 13 links to our German features page on 9 December 2026.</figcaption>
+</figure>
 </div>
+<div>
+<p class="gross">OpenSpider follows links from a start address. Or it checks exactly the addresses you hand it, after a migration for instance. Response codes, content, images, canonicals and hreflang then sit in tabs of their own.</p>
+<p class="gross" id="switch-on">JavaScript rendering, structured data and the search for similar pages take more time or storage, so they are off at first. <a href="/en/manual/#switch-on">Where to switch them on</a></p>
+</div>
+</div>
+</section>
+
+<section class="teil" aria-labelledby="befunde-titel">
+<!-- bau:bogen-l-r -->
+<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M2.3 0C2.3 45 97.7 30 97.7 75V100"/><path class="schmal" d="M3.6 0V100"/></svg>
+<!-- /bau:bogen-l-r -->
+<div class="am-faden rechts erklaert">
+<figure>
+<!-- bau:bild-erklaerung -->
+<img src="/assets/app/erklaerung-en-531.webp" srcset="/assets/app/erklaerung-en-531.webp 531w, /assets/app/erklaerung-en-1059.webp 1059w" sizes="(max-width: 899px) 86vw, 38vw" width="1059" height="790" alt="Issues list in OpenSpider explaining what an overlong meta description means, why it matters and how to fix it" loading="lazy" decoding="async">
+<!-- /bau:bild-erklaerung -->
+</figure>
+<div>
+<h2 id="befunde-titel">Every finding tells you what to do.</h2>
+<p class="gross">What it means, why it matters and how to fix it. The picture shows our own overlong description, which we have since cut.</p>
+<p class="gross">It checks titles, meta descriptions and headings, duplicates and thin content, redirect chains and indexing signals that contradict each other.</p>
+</div>
+</div>
+</section>
+
+<section class="teil" aria-labelledby="export-titel">
+<!-- bau:bogen-r-l -->
+<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M97.7 0C97.7 45 2.3 30 2.3 75V100"/><path class="schmal" d="M3.6 0V100"/></svg>
+<!-- /bau:bogen-r-l -->
+<div class="am-faden paar">
+<div>
+<h2 id="export-titel">CSV, Excel, or straight to the database.</h2>
+<p class="gross">Export tabs and filters as CSV or XLSX, or use bulk exports and ready-made reports. Every crawl is also a SQLite file that you can query directly, with or without OpenSpider.</p>
+</div>
+<div>
+<pre class="sql" tabindex="0" aria-label="SQL query"><code><b>SELECT</b> address, unique_inlinks
+<b>FROM</b> q_urls
+<b>WHERE</b> status_code &gt;= 300 <b>OR</b> status_code = 0;</code></pre>
+<table class="ergebnis"><thead><tr><th scope="col">address</th><th scope="col">unique_inlinks</th></tr></thead><tbody><tr><td>https://github.com/<wbr>wojcikdominik/<wbr>openspider/<wbr>releases/<wbr>latest</td><td>4</td></tr></tbody></table>
+<p class="randnotiz">Our links that do not arrive directly. There is one, and it is intentional. <a href="/en/blog/your-crawl-is-a-file/">More queries like this on the blog</a></p>
+</div>
+</div>
+</section>
+
+<section class="teil" aria-labelledby="vergleich-titel">
+<!-- bau:bogen-l-r -->
+<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M2.3 0C2.3 45 97.7 30 97.7 75V100"/><path class="schmal" d="M3.6 0V100"/></svg>
+<!-- /bau:bogen-l-r -->
+<div class="am-faden rechts paar">
+<figure class="app im-text">
+<!-- bau:bild-vergleich-schmal -->
+<img src="/assets/app/vergleich-schmal-en-441.webp" srcset="/assets/app/vergleich-schmal-en-441.webp 441w, /assets/app/vergleich-schmal-en-882.webp 882w" sizes="(max-width: 899px) 86vw, 40vw" width="882" height="623" alt="Comparison of two crawls in OpenSpider, showing ten addresses: /beta/, /handbuch/ and /neuigkeiten/ are new" loading="lazy" decoding="async">
+<!-- /bau:bild-vergleich-schmal -->
+<figcaption>Part of the list: our website on 29 October and on 9 December 2026. “Unchanged” only means that the address already existed.</figcaption>
+</figure>
+<div>
+<h2 id="vergleich-titel">Since the last crawl</h2>
+<p class="gross">Six pages were added, three in German and three in English. A comparison shows new and missing URLs, plus changed titles, status codes and canonicals. That is also how you <a href="/en/manual/#deployment">check a deployment</a>.</p>
+</div>
+</div>
+</section>
+
+<section class="teil" aria-labelledby="cli-titel">
+<!-- bau:bogen-r-l -->
+<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M97.7 0C97.7 45 2.3 30 2.3 75V100"/><path class="schmal" d="M3.6 0V100"/></svg>
+<!-- /bau:bogen-r-l -->
+<div class="am-faden paar">
+<div>
+<h2 id="cli-titel">Runs without a window, even at night.</h2>
+<p class="gross">From the command line you crawl, export and compare in cron or a CI pipeline. The app schedules recurring crawls. Your computer has to be on for those.</p>
+</div>
+<div>
+<!-- bau:kommandozeile -->
+<pre tabindex="0"><code>openspider --crawl https://openspider.de \
+  --headless --output-folder ./out \
+  --export-tabs "Internal:All" --save-crawl</code></pre>
+<p class="randnotiz">This starts one. Our crawl on 28 December covered 44 addresses in 2.94 seconds.</p>
+<!-- /bau:kommandozeile -->
+</div>
+</div>
+</section>
+
+<div class="uebergang"><!-- bau:bogen-l-r -->
+<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M2.3 0C2.3 45 97.7 30 97.7 75V100"/><path class="schmal" d="M3.6 0V100"/></svg>
+<!-- /bau:bogen-l-r -->
+</div>
+<div class="flaeche mit-faden">
+<section class="halb" id="mcp" aria-labelledby="mcp-titel">
+<div>
+<h2 id="mcp-titel">Your agent reads along.</h2>
+<p class="gross">Through MCP, Claude, Codex or Cursor query your crawls, findings and single URLs. Out of the box they may only read. Anything beyond that needs your permission.</p>
+<p id="mcp-in-2-minutes"><a class="textlink" href="/en/manual/#mcp">Set up MCP in four steps</a></p>
+</div>
+<div class="aufruf">
+<pre class="sql" tabindex="0" aria-label="The agent’s call"><code><b>query_urls</b>
+tab:    "Meta Description"
+filter: "Over 155 Characters"</code></pre>
+<table class="ergebnis"><thead><tr><th scope="col">Address</th><th scope="col">Meta Description 1 Length</th></tr></thead><tbody><tr><td>/handbuch/ki/</td><td>182</td></tr><tr><td>/</td><td>177</td></tr><tr><td>/en/</td><td>165</td></tr><tr><td>/en/manual/ki/</td><td>160</td></tr></tbody></table>
+<p class="randnotiz">The answer from our crawl on 28 December.</p>
+</div>
+</section>
+<section class="ki halb" id="ai" aria-labelledby="ki-titel">
+<div>
+<h2 id="ki-titel">AI with your own account</h2>
+<p class="gross">A model you pick answers questions about every page and suggests titles and descriptions, through Anthropic, OpenAI, OpenRouter or Ollama. Without an account and your consent, nothing is sent.</p>
+<p><a class="textlink" href="/en/manual/ki/">Questions, cost and privacy in the manual</a></p>
+</div>
+<div>
+<p class="schwarz">“Write to <code>[EMAIL]</code> or call <code>[PHONE]</code>.”</p>
+<p class="randnotiz">What the model receives when a sentence contains contact details and you have not changed the settings.</p>
+</div>
+</section>
+</div>
+
+<section class="teil" id="integrations" aria-labelledby="integrationen-titel">
+<!-- bau:bogen-r-l -->
+<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M97.7 0C97.7 45 2.3 30 2.3 75V100"/><path class="schmal" d="M3.6 0V100"/></svg>
+<!-- /bau:bogen-r-l -->
+<div class="am-faden paar">
+<div>
+<h2 id="integrationen-titel">Google data next to every URL</h2>
+<p class="gross">You connect these services with your own credentials. Otherwise OpenSpider leaves them alone. <a href="/en/manual/#integrations">What you need</a></p>
+</div>
+<div class="tafel" tabindex="0"><table>
+<thead><tr><th scope="col">Service</th><th scope="col">What you get per URL</th></tr></thead>
+<tbody>
+<tr><th scope="row">Search Console</th><td>clicks, impressions, CTR and position, plus details from URL Inspection if you want them</td></tr>
+<tr><th scope="row">Analytics 4</th><td>sessions, engagement rate and page views, for example</td></tr>
+<tr><th scope="row">PageSpeed</th><td>Lighthouse values and Core Web Vitals from real users (CrUX)</td></tr>
+<tr><th scope="row">Link metrics</th><td>backlinks and referring domains, for example</td></tr>
+</tbody>
+</table></div>
+</div>
+</section>
+
+<section class="teil schluss" id="beta" aria-labelledby="beta-title">
+<!-- bau:bogen-l-e -->
+<svg class="bogen" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="breit" d="M2.3 0C2.3 45 86 30 86 75V100"/><path class="schmal" d="M3.6 0C3.6 45 86 30 86 75V100"/></svg>
+<!-- /bau:bogen-l-e -->
+<div class="abseilen" aria-hidden="true">
+<!-- bau:spinne -->
+<svg viewBox="0 0 96 96" aria-hidden="true" focusable="false"><g stroke-linecap="round" stroke-linejoin="round">
+<g fill="none" stroke="#3184F5" stroke-width="7">
+<path class="bein-l" d="M30 37 Q18 15 12 33 L8 47 M26 46 Q9 33 7 50 L5 62 M25 56 Q9 49 10 68 L13 77 M31 65 Q18 63 23 80 L29 89"/>
+<path class="bein-r" d="M66 37 Q78 15 84 33 L88 47 M70 46 Q87 33 89 50 L91 62 M71 56 Q87 49 86 68 L83 77 M65 65 Q78 63 73 80 L67 89"/>
+</g>
+<ellipse cx="48" cy="34" rx="26" ry="26" fill="#30394E" stroke="#77AEFF" stroke-width="2"/>
+<path d="M28 23 Q34 12 45 13" fill="none" stroke="#596781" stroke-width="3"/>
+<path d="M22 46 Q23 35 35 33 L39 27 L44 32 L49 25 L52 32 L60 29 L62 35 Q76 39 76 56 Q76 79 48 80 Q20 79 20 57Z" fill="#404A61" stroke="#86B6FF" stroke-width="1.6"/>
+<ellipse cx="35" cy="52" rx="12" ry="15" fill="#F8FBFF" transform="rotate(-10 35 52)"/>
+<ellipse cx="61" cy="52" rx="12" ry="15" fill="#F8FBFF" transform="rotate(10 61 52)"/>
+<g class="pupillen"><ellipse cx="38" cy="54" rx="8.4" ry="11.3" fill="#287CF0"/>
+<ellipse cx="58" cy="54" rx="8.4" ry="11.3" fill="#287CF0"/>
+<ellipse cx="38" cy="52" rx="6.5" ry="8.6" fill="#10182C"/>
+<ellipse cx="58" cy="52" rx="6.5" ry="8.6" fill="#10182C"/>
+<circle cx="40" cy="47" r="3.5" fill="white"/><circle cx="60" cy="47" r="3.5" fill="white"/></g>
+<path d="M40 68 Q48 73 56 68 Q54 78 48 77 Q42 77 40 68Z" fill="#111A2D"/>
+<path d="M44 75 Q48 71 52 75 Q48 78 44 75Z" fill="#FA819D"/>
+</g></svg>
+<!-- /bau:spinne -->
+</div>
+<h2 id="beta-title">Crawl your website.</h2>
+<p class="gross" id="different">OpenSpider <span data-release="version">1.1.4</span> for macOS and Windows, and as a command line on Linux. Free, Apache 2.0, no sign-up.</p>
+<p class="taten"><a class="knopf" href="/en/download/">Go to download</a><a class="textlink" href="https://github.com/wojcikdominik/openspider/releases">All versions on GitHub</a></p>
+<p class="randnotiz" id="different-title">URL limit, outside connections, plans: <a href="/en/faq/">FAQ</a>. What each version changed: <a href="/en/changelog/">What’s new</a>.</p>
+</section>
+</main>
+<!-- bau:fuss -->
+<footer class="fuss">
+<p>OpenSpider<br>Open source, Apache-2.0</p>
+<nav aria-label="More links">
+<ul><li><a href="/en/features/" aria-current="page">Features</a></li><li><a href="/en/download/">Download</a></li><li><a href="/en/teams/">Teams</a></li><li><a href="/en/enterprise/">Enterprise</a></li></ul>
+<ul><li><a href="/en/manual/">Manual</a></li><li><a href="/en/faq/">FAQ</a></li><li><a href="/en/changelog/">What’s new</a></li><li><a href="/en/blog/">Blog</a></li><li><a href="/en/beta/">Feedback</a></li></ul>
+<ul><li><a href="https://github.com/wojcikdominik/openspider">GitHub</a></li><li><a href="/en/legal/">Legal notice</a></li><li><a href="/en/privacy/">Privacy</a></li></ul>
+</nav>
+</footer>
+<!-- /bau:fuss -->
 </body>
 </html>

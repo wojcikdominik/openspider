@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use super::cache::{self, CacheRow};
 use super::requests::{self, RequestDetails, RequestRecord};
 use crate::error::StoreError;
+use crate::owner::immediate;
 
 /// Tabellenname (stabil über Paketübergaben).
 pub const TABLE: &str = "ai_answers";
@@ -127,18 +128,113 @@ fn write_row(conn: &Connection, row: &AnswerRow) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// SQL-Funktion `os_declared_language(wert)`: Primärsprache einer Angabe aus `<html lang>` bzw. hreflang, sonst NULL (08
+/// AI-057). Spalten, Filter und Export finden damit die Antwort zur aktuell deklarierten Sprache.
+pub(crate) fn register_functions(conn: &Connection) -> Result<(), StoreError> {
+    use rusqlite::functions::FunctionFlags;
+    let flags = FunctionFlags::SQLITE_UTF8
+        | FunctionFlags::SQLITE_DETERMINISTIC
+        | FunctionFlags::SQLITE_INNOCUOUS;
+    conn.create_scalar_function("os_declared_language", 1, flags, |ctx| {
+        Ok(ctx
+            .get::<Option<String>>(0)?
+            .and_then(|v| os_model::ai::language::declared_language(&v)))
+    })?;
+    Ok(())
+}
+
+/// Löscht die Einträge einer Frage zu anderen Parameterwerten als den aktuellen (`current`: URL, `params_hash`), z. B. die
+/// Antwort zur früheren Sprache nach einem Neu-Crawlen (08 AI-057). Rückgabe: Zahl der gelöschten Zeilen.
+pub fn delete_superseded(
+    conn: &Connection,
+    question_id: &str,
+    current: &[(i64, String)],
+) -> Result<usize, StoreError> {
+    let tx = immediate(conn)?;
+    let mut changed = Vec::new();
+    let mut deleted = 0;
+    {
+        let mut stmt = tx.prepare_cached(
+            "DELETE FROM ai_answers WHERE url_id = ?1 AND question_id = ?2 AND params_hash <> ?3",
+        )?;
+        for (url_id, hash) in current {
+            let n = stmt.execute(params![url_id, question_id, hash])?;
+            if n > 0 {
+                deleted += n;
+                changed.push(*url_id);
+            }
+        }
+    }
+    if !changed.is_empty() {
+        super::suggestions::mark_changed(&tx, &changed)?;
+    }
+    tx.commit()?;
+    Ok(deleted)
+}
+
 /// Schreibt mehrere Zeilen in einer Transaktion; der Änderungsfeed steigt dabei einmal ([`mark_answered`]).
 pub fn upsert_all(conn: &Connection, rows: &[AnswerRow]) -> Result<(), StoreError> {
     if rows.is_empty() {
         return Ok(());
     }
-    let tx = conn.unchecked_transaction()?;
+    let tx = immediate(conn)?;
     for row in rows {
         write_row(&tx, row)?;
     }
     mark_answered(&tx, rows)?;
     tx.commit()?;
     Ok(())
+}
+
+/// Wie [`upsert_all`] mit Detailgrund je Zeile (`status_detail`, 08 AI-020, Nachtrag 22.12.2026: warum ein Bild nicht
+/// abrufbar war). Jeder andere Schreibweg leert den Detailgrund der Zeile.
+pub fn upsert_with_details(
+    conn: &Connection,
+    rows: &[AnswerRow],
+    detail: Option<&str>,
+) -> Result<(), StoreError> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let tx = immediate(conn)?;
+    for row in rows {
+        write_row(&tx, row)?;
+        tx.prepare_cached(
+            "UPDATE ai_answers SET status_detail = ?5 WHERE url_id = ?1 AND question_id = ?2 \
+             AND question_version = ?3 AND params_hash = ?4",
+        )?
+        .execute(params![
+            row.url_id,
+            row.question_id,
+            row.question_version,
+            row.params_hash,
+            detail
+        ])?;
+    }
+    mark_answered(&tx, rows)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Detailgrund einer Zeile ([`upsert_with_details`]).
+pub fn status_detail(
+    conn: &Connection,
+    url_id: i64,
+    question_id: &str,
+    question_version: &str,
+    params_hash: &str,
+) -> Result<Option<String>, StoreError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT status_detail FROM ai_answers WHERE url_id = ?1 AND question_id = ?2 \
+             AND question_version = ?3 AND params_hash = ?4",
+        )?
+        .query_row(
+            params![url_id, question_id, question_version, params_hash],
+            |r| r.get::<_, Option<String>>(0),
+        )
+        .optional()?
+        .flatten())
 }
 
 /// Liest eine Zeile.
@@ -225,7 +321,7 @@ pub fn commit_response(
     commit: &ResponseCommit<'_>,
     before_commit: &dyn Fn() -> Result<(), StoreError>,
 ) -> Result<Option<i64>, StoreError> {
-    let tx = conn.unchecked_transaction()?;
+    let tx = immediate(conn)?;
     let mut request_id = None;
     for (record, details) in commit.requests {
         request_id = Some(requests::insert_with_details(&tx, record, details)?);

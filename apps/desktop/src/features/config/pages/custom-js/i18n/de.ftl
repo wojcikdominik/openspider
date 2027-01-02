@@ -1,0 +1,22 @@
+## Mitgelieferte Vorlagen für Snippets (04 INTEG-069)
+snippet-lib-open = Aus Bibliothek hinzufügen …
+snippet-lib-title = Vorlagen für Snippets
+snippet-lib-close = Schließen
+snippet-lib-add = Hinzufügen
+snippet-lib-add-named = { $name } hinzufügen
+snippet-lib-code = Code ansehen
+snippet-lib-hint = Trage nach dem Hinzufügen deinen API-Schlüssel im Code ein. Er steht dort im Klartext und wird mit der Konfiguration gespeichert. Jede Seite kostet Geld beim Anbieter und zählt nicht zum KI-Budget.
+snippet-lib-llm-alt-text-openai = Alternativtexte (OpenAI)
+snippet-lib-llm-alt-text-openai-hint = Schreibt Alternativtexte für Bilder ohne alt-Attribut, höchstens fünf je Seite.
+snippet-lib-llm-alt-text-gemini = Alternativtexte (Gemini)
+snippet-lib-llm-alt-text-gemini-hint = Schreibt Alternativtexte für Bilder ohne alt-Attribut, höchstens fünf je Seite.
+snippet-lib-llm-sentiment-intent-language-openai = Stimmung, Suchintention, Sprache (OpenAI)
+snippet-lib-llm-sentiment-intent-language-openai-hint = Ordnet den Seitentext ein und schreibt drei Werte in drei Spalten.
+snippet-lib-llm-sentiment-intent-language-gemini = Stimmung, Suchintention, Sprache (Gemini)
+snippet-lib-llm-sentiment-intent-language-gemini-hint = Ordnet den Seitentext ein und schreibt drei Werte in drei Spalten.
+snippet-lib-page-embedding-openai = Vektor der Seite (OpenAI)
+snippet-lib-page-embedding-openai-hint = Berechnet einen Vektor aus dem Seitentext.
+snippet-lib-page-embedding-gemini = Vektor der Seite (Gemini)
+snippet-lib-page-embedding-gemini-hint = Berechnet einen Vektor aus dem Seitentext.
+snippet-lib-passage-embeddings = Vektoren der Passagen
+snippet-lib-passage-embeddings-hint = Zerlegt den Hauptinhalt in Passagen und berechnet je Passage einen Vektor.

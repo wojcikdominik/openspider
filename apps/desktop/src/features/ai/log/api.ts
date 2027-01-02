@@ -18,6 +18,9 @@ export const NO_FILTER: LogFilter = { task: "", model: "", status: "", from: "",
 export interface LogTotals {
   task: string;
   model: string;
+  provider?: string;
+  /** Zeilen ohne bekannten Preis (AI-013, Nachtrag 22.12.2026). */
+  priceUnknown?: number;
   requests: number;
   inputTokens: number;
   cachedInputTokens: number;
@@ -91,6 +94,9 @@ export function filterArgs(f: LogFilter, offsetFor: OffsetFor = localOffset): Re
   }
   return out;
 }
+
+/** `Provider` eines Requests an ein Modell in Ollamas Cloud (Kern: `bulk_ai_request_log::OLLAMA_CLOUD`); sein Preis ist unbekannt. */
+export const OLLAMA_CLOUD = "Ollama Cloud";
 
 /** Kanonischer Name des Exports der Ansicht (08 AI-014, Nachtrag 28.11.2026; den Export baut M4-N01). */
 export const REQUEST_LOG_EXPORT = "AI:Request Log";

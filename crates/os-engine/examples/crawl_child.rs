@@ -10,7 +10,8 @@
 //!             [--resume]                        # vorhandene Datei fortsetzen statt neu anlegen
 //!             [--ca-cert <datei.pem>]           # zusätzliche Test-CA für https
 //!             [--pause-after <n>]               # nach n Abrufen pausieren; ein Leser hält dabei einen Stand
-//!             [--slow-sink-ms <n>]              # jeden Batch n ms vor dem Festschreiben zurückhalten (Prüfsenke)
+//!             [--hold-sink-after <n>]           # ab n gespeicherten Seiten nichts mehr festschreiben (Prüfsenke)
+//!             [--slow-sink-ms <n>]              # jeder Commit dauert n ms länger (langsame Platte)
 //! ```
 //!
 //! Ausgabe (eine Zeile je Ereignis, sofort geleert):
@@ -20,9 +21,11 @@
 //! * `DONE state=<Completed|Paused|…> end_reason=<…|-> crawled=<n>` – regulärer Abschluss oder Pause.
 //! * `HOLDING wal=<bytes>` – nur mit `--pause-after`: die Pause ist quittiert, der Leser hält das WAL fest, der
 //!   Prozess wartet auf den harten Abbruch (CRAWL-126).
-//! * `STORED pages=<n> batches=<n>` – nur mit `--slow-sink-ms`: ein Batch ist festgeschrieben (Summe der Seiten
-//!   und Batches bis hier). Der nächste Commit folgt frühestens `--slow-sink-ms` später; ein Abbruch direkt nach
-//!   dieser Zeile trifft also einen bekannten gespeicherten Stand und eine große ungeschriebene Lücke (K-49).
+//! * `STORED pages=<n> batches=<n>` – nur mit `--hold-sink-after`: ein Batch ist festgeschrieben (Summe der Seiten
+//!   und Batches bis hier). Ab der ersten Zeile mit `pages` ≥ `--hold-sink-after` folgt kein Commit mehr: Die Senke
+//!   verwirft noch [`DROPPED_BEFORE_HOLD`] Seiten und hält dann an, der Crawl endet also nicht von selbst; ein Abbruch
+//!   danach trifft einen bekannten gespeicherten Stand und eine große ungeschriebene Lücke (K-49), unabhängig vom
+//!   Tempo des Rechners.
 //!
 //! Exit-Code: 0 bei Abschluss oder Pause, 130 nach Strg+C (der Crawl wird zuvor pausiert), 1 bei einem Fehler
 //! (Meldung auf stderr). Ein harter Abbruch hinterlässt eine Datei im Zustand „Unterbrochen“ (Heartbeat).
@@ -52,7 +55,8 @@ struct Args {
     ca_cert: Option<PathBuf>,
     resume: bool,
     pause_after: Option<u64>,
-    slow_sink_ms: Option<u64>,
+    hold_sink_after: Option<u64>,
+    slow_sink: Option<Duration>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -67,7 +71,8 @@ fn parse_args() -> Result<Args, String> {
         ca_cert: None,
         resume: false,
         pause_after: None,
-        slow_sink_ms: None,
+        hold_sink_after: None,
+        slow_sink: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -110,12 +115,19 @@ fn parse_args() -> Result<Args, String> {
                         .map_err(|e| format!("--pause-after: {e}"))?,
                 )
             }
+            "--hold-sink-after" => {
+                args.hold_sink_after = Some(
+                    value("--hold-sink-after")?
+                        .parse()
+                        .map_err(|e| format!("--hold-sink-after: {e}"))?,
+                )
+            }
             "--slow-sink-ms" => {
-                args.slow_sink_ms = Some(
+                args.slow_sink = Some(Duration::from_millis(
                     value("--slow-sink-ms")?
                         .parse()
                         .map_err(|e| format!("--slow-sink-ms: {e}"))?,
-                )
+                ))
             }
             other => return Err(format!("unbekannter Schalter {other}")),
         }
@@ -135,20 +147,35 @@ fn say(line: &str) {
     let _ = out.flush();
 }
 
-/// Prüfsenke für `--slow-sink-ms` (nach dem Muster von `SlowSink` in os-loadtest, PERF-003): hält jeden Batch
-/// `delay` zurück, schreibt ihn dann in die echte `SqliteSink` und meldet den Stand mit `STORED`. Der Writer-Thread
-/// ist ein Betriebssystem-Thread; das Schlafen blockiert nur ihn, die Worker füllen derweil den Kanal (Rückstau).
-struct SlowSink {
+/// Seiten, die die Prüfsenke nach dem letzten Commit verwirft, bevor sie anhält. Ohne sie bliebe die Lücke auf langsamen
+/// Rechnern klein: Bei einer stehenden Senke beginnen nach `UNWRITTEN_MAX_AGE` keine neuen Abrufe mehr (CRAWL-125).
+/// Mehr als die Lücke, auf die `lifecycle_crash.rs` wartet, und deutlich weniger als die Seiten der Test-Site.
+const DROPPED_BEFORE_HOLD: u64 = 400;
+
+/// Prüfsenke für `--hold-sink-after`: schreibt jeden Batch in die echte `SqliteSink` und meldet den Stand mit
+/// `STORED`; sind mindestens `hold_after` Seiten gespeichert, erreicht nichts mehr die Datei: Sie verwirft
+/// [`DROPPED_BEFORE_HOLD`] Seiten und hält danach jeden weiteren Batch fest, bis der Prozess beendet wird. Der
+/// Writer-Thread ist ein Betriebssystem-Thread; das Warten blockiert nur ihn.
+struct HoldingSink {
     inner: Box<dyn CrawlSink>,
-    delay: Duration,
+    hold_after: u64,
     pages: u64,
+    dropped: u64,
     batches: u64,
 }
 
-impl CrawlSink for SlowSink {
+impl CrawlSink for HoldingSink {
     fn write(&mut self, batch: WriteBatch) -> Result<(), StoreError> {
-        std::thread::sleep(self.delay);
         let pages = batch.pages.len() as u64;
+        if self.pages >= self.hold_after {
+            if self.dropped < DROPPED_BEFORE_HOLD {
+                self.dropped += pages;
+                return Ok(());
+            }
+            loop {
+                std::thread::sleep(Duration::from_secs(3600));
+            }
+        }
         self.inner.write(batch)?;
         self.pages += pages;
         self.batches += 1;
@@ -168,27 +195,60 @@ impl CrawlSink for SlowSink {
     }
 }
 
+/// Prüfsenke für `--slow-sink-ms`: die echte `SqliteSink`, jeder Commit dauert um `delay` länger.
+struct SlowSink {
+    inner: Box<dyn CrawlSink>,
+    delay: Duration,
+}
+
+impl CrawlSink for SlowSink {
+    fn write(&mut self, batch: WriteBatch) -> Result<(), StoreError> {
+        std::thread::sleep(self.delay);
+        self.inner.write(batch)
+    }
+
+    fn checkpoint(&mut self) -> Result<(), StoreError> {
+        self.inner.checkpoint()
+    }
+
+    fn durable(&mut self) -> Result<(), StoreError> {
+        self.inner.durable()
+    }
+}
+
 fn slow_sink_factory(delay: Duration, clock: Arc<dyn Clock>) -> SinkFactory {
     Arc::new(move |path: &Path, profile: StorageProfile| {
+        let inner = Box::new(SqliteSink::open(path, profile)?.with_clock(clock.clone()));
+        Ok(Box::new(SlowSink { inner, delay }) as Box<dyn CrawlSink>)
+    })
+}
+
+fn holding_sink_factory(hold_after: u64, clock: Arc<dyn Clock>) -> SinkFactory {
+    Arc::new(move |path: &Path, profile: StorageProfile| {
         let sqlite = SqliteSink::open(path, profile)?.with_clock(clock.clone());
-        let sink: Box<dyn CrawlSink> = Box::new(SlowSink {
+        let sink: Box<dyn CrawlSink> = Box::new(HoldingSink {
             inner: Box::new(sqlite),
-            delay,
+            hold_after,
             pages: 0,
+            dropped: 0,
             batches: 0,
         });
         Ok(sink)
     })
 }
 
-fn deps(slow_sink_ms: Option<u64>) -> EngineDeps {
+fn deps(hold_sink_after: Option<u64>, slow_sink: Option<Duration>) -> EngineDeps {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     EngineDeps {
         clock: clock.clone(),
         ids: Arc::new(RandomIds),
         profile: StorageProfile::Balanced,
         secrets: Arc::new(MemorySecretStore::new()),
-        sink_factory: slow_sink_ms.map(|ms| slow_sink_factory(Duration::from_millis(ms), clock)),
+        sink_factory: match (hold_sink_after, slow_sink) {
+            (Some(pages), _) => Some(holding_sink_factory(pages, clock)),
+            (None, Some(delay)) => Some(slow_sink_factory(delay, clock)),
+            (None, None) => None,
+        },
         on_finished: None,
         owner_kind: "cli",
         renderer: None,
@@ -229,7 +289,7 @@ async fn run(args: Args) -> Result<i32, String> {
     if let Some(d) = args.max_depth {
         cfg.limits.max_depth = Some(d);
     }
-    let deps = deps(args.slow_sink_ms);
+    let deps = deps(args.hold_sink_after, args.slow_sink);
     let mut fetch_cfg = FetchConfig::from_crawl_config(&cfg, &*deps.secrets, deps.clock.clone())
         .map_err(|e| e.to_string())?;
     if let Some(p) = &args.ca_cert {
@@ -356,7 +416,7 @@ async fn main() {
         },
         Err(msg) => {
             eprintln!("{msg}");
-            eprintln!("Aufruf: crawl_child --file <datei> --start <url> [--resolve h=ip:port]... [--threads n] [--resume] [--slow-sink-ms n]");
+            eprintln!("Aufruf: crawl_child --file <datei> --start <url> [--resolve h=ip:port]... [--threads n] [--resume] [--hold-sink-after n] [--slow-sink-ms n]");
             1
         }
     };

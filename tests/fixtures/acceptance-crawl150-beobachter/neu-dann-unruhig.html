@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Neu geladen, dann unruhig</title>
+<script>function da(name){const p=document.createElement("p");p.id="da-"+name;p.dataset.zeit=+new Date();p.dataset.beginn=Math.ceil(performance.timeOrigin);document.body.append(p)}</script></head>
+<body><h1>Neu geladen, dann unruhig</h1>
+<p id="takt"></p>
+<script>
+  // Lädt sich 2,5 s nach load neu (bis dahin und danach endlos unruhig).
+  const zweite = sessionStorage.getItem("zweite");
+  if (zweite) da("zweite");
+  setInterval(() => { document.getElementById("takt").textContent = performance.now(); }, 100);
+  addEventListener("load", () => {
+    if (!zweite) setTimeout(() => { sessionStorage.setItem("zweite", "1"); location.reload(); }, 2500);
+  });
+</script>
+</body></html>

@@ -4,31 +4,235 @@
 
 - Frühe Beta für SEO-Agenturen in Vorbereitung. Plattform-Smoke, Archiv-Kompatibilität und noch offene M2-Parität bleiben vor der Freigabe zu prüfen.
 
-## [1.2.0-beta.1] - 2026-12-23
+## [1.2.0-beta.1] - 2027-01-02
 
-OpenSpider 1.2.0-beta.1 lays the groundwork for using the command line as a crawler on a server and fixes the rendering of pages in a private network. In the app you will notice little of it: crawling, analysis and exports otherwise work as in 1.1.1.
+This is the beta of OpenSpider 1.2, for everyone who wants to try the new version early.
 
-- Before you try the beta: crawl files get a new internal version (schema 9). When you open a crawl file from an earlier version, OpenSpider converts it and first saves a copy next to it, for files from 1.1 with the ending ".v6.bak.ospider". OpenSpider 1.1 cannot open a converted file, but it can open the copy. If you use both versions side by side, work with copies.
-- Target protection on the command line: with "--private-targets block", OpenSpider rejects every target of a crawl that resolves to localhost, a private network, a link-local address or a similar address, and opens no connection to it. This covers the start URL, links, redirects, robots.txt, sitemaps, resources and all requests of the browser during JavaScript rendering. Rejected URLs appear with the status "Blocked (private target)". The default is unchanged ("allow").
-- Exceptions: "--allow-private-host" exempts a single host name, for example a website of your own on the same server. Both settings are also available as environment variables: OPENSPIDER_PRIVATE_TARGETS and OPENSPIDER_ALLOW_PRIVATE_HOSTS. Target protection cannot be combined with a proxy; OpenSpider then refuses to start the crawl.
-- Resuming protected crawls: a crawl started with target protection stays protected when it is resumed, also in the app and via MCP. The app declines to resume it if the crawl had a list of allowed hosts, because the app does not know this list.
-- Crawls started by AI agents via MCP: the existing protection against private targets now also covers IPv6 addresses that contain a private IPv4 address, and further reserved address ranges.
-- Reading crawl files: two new views, "q_page_html" and "q_response_headers", give other programs access to the stored page source and the response headers. They contain data only if storing it was switched on for the crawl. Values of headers with credentials are redacted, and "Set-Cookie" is left out.
-- Completeness of a crawl: the manifest of a crawl file now states how many internal URLs were not crawled and for what reason, for example because of the crawl depth or the URL length. The key "restricted" sums up whether a limit left gaps.
-- Fixed: with JavaScript rendering, the browser loaded no external scripts, stylesheets or data for pages on localhost or in a private network, and gave no error message. Such pages are now rendered completely. For this, the browser requests the page itself once more, in addition to OpenSpider's own request. For pages on public addresses, nothing changes.
+OpenSpider 1.2 makes crawls more robust when a server stops responding, adds new checks and exports, and extends the AI features from single pages to the whole website: similar pages, internal links, redirects and an action plan. The AI features still need your own account with an AI provider or a local model, and nothing is sent before you have given your consent. Please also read "What changes for you" below, because some defaults behave differently from 1.1.
+
+New for crawling:
+
+- Hosts that stop responding: if a host gives no response for 60 seconds and at least 5 requests in a row have failed, the crawl pauses this host and keeps its URLs waiting instead of saving them all as "no response". Other hosts continue. OpenSpider checks the host again, first after 30 seconds and then at growing intervals, and continues by itself. After 30 minutes it gives up on the host. A banner offers "Check Now", "Resume" and "Give Up on Host". 4xx and 5xx responses count as a response and do not trigger the pause. The settings are under Configuration → Speed → "Hosts that do not respond".
+- Recheck errors: Crawl Analysis → "Recheck Errors…" fetches the 4xx, 5xx and "no response" URLs of a finished or paused crawl again, if you like together with the pages that link to them. The result shows what is fixed, what is no longer linked and what still fails.
+- Do not follow certain links: under Configuration → Link positions, "Do not follow" excludes links by their position, for example the footer or a filter navigation, or by a part of their link path. A pattern can name exceptions. A preview shows what a rule matches, and a filter lists the links that were not followed.
+- Wait until the page is quiet: with JavaScript rendering, "Wait after load" can now be set to "Until the page is quiet (network idle)" instead of a fixed time. The JavaScript tab shows how long OpenSpider waited per page and which pages reached the limit.
+- XML sitemaps: the crawl configuration now has fields for sitemaps, among them "Crawl these sitemaps". Relative entries such as /sitemap.xml are allowed, and a preview shows the address that will be fetched.
+
+New for analysis and exports:
+
+- "Social" tab: Open Graph and X card data of every page, with checks for missing or incomplete tags and for the preview images (status, format, dimensions, file size). "All Social Images" exports the images with their pages.
+- Adjust issues: under Configuration → Issues you change the type and priority of an issue or turn it off. This applies at once, without a new crawl, and also in exports, on the command line and over MCP. The issues list in the sidebar has the same actions in its context menu and shows all issues or only those turned off on request.
+- Pages as Markdown: the "Source" detail tab shows a page as Markdown, to copy or to save as .md, on request only the content area. The bulk export "All Page Markdown" writes one file per page and an index. Both need stored HTML.
+- New checks: hreflang with a self reference only, hreflang language that differs from the HTML lang, links with empty anchor tags, and images without a title attribute (off by default).
+- Finding things faster: the overview in the sidebar has a search field for filters, and comparison columns say clearly whether a value is current, previous or the change. Help → "What’s new" shows the changes of the installed version.
+
+New with AI (only with your own account or a local model, and after your consent):
+
+- Similar and off-topic pages: "Compute embeddings" in the Content tab finds pages with very similar meaning and pages that do not fit the rest of the website. In addition there is a semantic search in the sidebar and the diagram "Content clusters". This is off by default and needs "Store AI inputs" or stored HTML. The text of the pages goes to the provider you choose.
+- Internal link suggestions: View → "Internal link suggestions…" proposes links between pages that belong together, with source, target, anchor text and the sentence. You accept or reject them and export the list. This needs embeddings.
+- Redirect mapping: View → "Redirect mapping…" assigns the URLs of an old website to those of the new one for a relaunch, from a crawl file or a TXT or CSV list. "Map without AI" works with rules only. You review uncertain matches; before the export, OpenSpider looks for chains and loops. The export is an Apache .htaccess file, an nginx configuration or CSV.
+- Ask the crawl: in this sidebar panel you ask a question about the crawl in your own words. The AI writes a database query that you can read and change; it runs on your computer. You open the result as a filter view, save it as a segment, export it or keep the query for later. Example values from the crawl are sent only if you allow it.
+- Audit and action plan: View → "Audit and action plan…" creates a report in English or German as HTML, PDF, Word or Markdown, with your logo and color. The numbers come from the crawl; the AI writes only the texts.
+- Your own prompts: under Configuration → "AI prompts" you run prompts on the page text, the HTML, extracted values or an image, each with its own column in the new "AI" tab. A library contains templates for alt texts, page language, search intent, meta descriptions and more. You can test prompts first and exchange them as a file.
+- AI questions: you now create your own questions in a form; JSON is still possible. "Test question…" tries a question on single URLs, and answers can become segments. New in the library: content quality, sensitive topics such as health and finance (YMYL), page language compared with HTML lang and with hreflang, and whether an alt text describes its image.
+- AI suggestions: in addition to titles and meta descriptions, OpenSpider now proposes H1 headings and alt texts. For alt texts the AI sees the image; OpenSpider fetches it for this purpose and does not store it. "Check implementation…" compares accepted suggestions with a later crawl.
+- Providers: new are Google Gemini and up to five endpoints of your own with an OpenAI-compatible interface, for example Azure OpenAI or LM Studio.
+- Cost and budget: if the price of a model is unknown, the cost is shown as unknown and not as 0. Answers that were paid for but could not be saved count towards the budget, and a run stops after three of them in a row, with a message.
+
+New for automation:
+
+- AI on the command line and in scheduled tasks: the CLI and tasks run AI questions, suggestions, prompts and embeddings with a budget. "--ai-consent" gives the consent on computers without the app, so AI questions now also work on Linux and in Docker.
+- AI agents over MCP: "diagnose_crawl" examines a crawl and explains why pages are missing or a crawl ended early; it only reads. With AI turned on, four more tools run AI questions, suggestions, redirect mapping and link suggestions. They first return a cost estimate, and consent can only be given in the app.
+- Pause from the app: you can pause and resume crawls that another process runs, for example a scheduled task or the command line. A run paused for more than 24 hours is ended; you can change this time.
+- Manage crawls on the command line: list, rename, move and delete crawls and projects, with JSON output on request. In the app you can now delete a project.
+- Configuration as JSON: configuration profiles can be loaded and saved as JSON as well as TOML, and "--convert-config" converts between the two. Comments are lost in the conversion.
+- Protection of internal addresses: with "--private-targets block" the command line never opens a connection to localhost, private networks or similar addresses while crawling. "--allow-private-host" names exceptions. The default is unchanged ("allow"). This cannot be combined with a proxy.
+- Limits for very large websites: a configuration file or "--set" can limit the number of URLs per address pattern, external URLs and images, scripts and stylesheets, and detect endless URL spaces. All these limits are off by default, and there are no fields for them in the app yet.
+
+New: Cloud Crawl with evnxt (optional):
+
+- Send a crawl to evnxt: if you have an account with the evnxt service, you connect it with an API key under Configuration → API access. After that, "Send to the cloud…" in "Manage crawls…" transfers a finished crawl. The crawl itself always runs on your computer, and without your action nothing is sent. Scheduled tasks send only if you turn this on for the task.
+- What is sent: before the first transfer, a dialog lists the recipient, what is sent and what is not. A cleaned copy is sent with results, page source and selected response headers. Cookies, access data, the link table, screenshots and AI results are not included. The crawl must have been run with stored HTML and response headers. List crawls cannot be sent.
+- OpenSpider works completely without this account. Without a connection, all you see of it is the entry under API access.
+
+What changes for you:
+
+- Your own HTTP headers: until now OpenSpider also sent your own headers and the language setting to other hosts in some cases, for example with their robots.txt, their sitemaps and canonicals to other domains. They now go only to the website you crawl, and in list mode to the hosts of the list. With JavaScript rendering, the language setting still goes to every host the page loads. Every redirect is checked separately. If another host needs a header, for example a CDN, enter it under "Treat these CDNs as internal" in the configuration.
+- Lighthouse on your computer: your own headers are no longer passed on by default, because Lighthouse sends them to every host a page loads. If a staging website needs them, turn on "Send your own headers to Lighthouse" under API access → PageSpeed Insights. Logins from the authentication profiles are not passed on; for Basic Auth you need your own "Authorization" header.
+- User name and password in the start URL: with an address like https://user:password@example.com, OpenSpider removes the access data before the start and tells you once. Please enter logins under Configuration → Authentication.
+- More requests: the crawl now fetches the preview images named in Open Graph and X card tags, each image once, also from other hosts. They do not count as crawled URLs. You turn this off with "Check social images" under Configuration → Extraction.
+- Different issue numbers: because of the new checks, the number of issues can be higher than in 1.1, even if the website has not changed.
+- Ollama cloud models: models that Ollama runs in its cloud no longer count as local. They need their own consent, and their cost is shown as unknown because Ollama bills it.
+- Crawl files and going back to 1.1: when the app opens a crawl file from 1.1, it converts the file and first saves a copy next to it with the ending ".v6.bak.ospider". OpenSpider 1.1 cannot open the converted file, but it can open the copy. The copy needs as much space as the original and is not shown in "Manage crawls…". The command line leaves the original unchanged with "--load-crawl". If you use both versions side by side, work with copies.
+
+This version also fixes the following errors:
+
+- AI results were lost if another step wrote to the crawl file at the same time. OpenSpider now waits for the file.
+- The overview appears much faster for large crawls with around 100,000 URLs.
+- A copied crawl file could not be opened after the original.
+- At the end of a crawl, the status bar now says "Finishing crawl" while only the last data is being written.
+- Issues with a size limit show the limit in MB instead of bytes.
+- Crawl files of pages with very many image variants, for example in shops, are smaller, because the list of resources per page is no longer stored twice. This applies to new crawls. The exports for mixed content and protocol-relative links are much faster for such pages.
+
+Known limitations:
+
+- Stopping crawls of another process: crawls that another process runs can be paused and resumed in the app, but not stopped.
+- PDF of the action plan: this format needs the Chromium browser that is also used for JavaScript rendering. The other formats do not.
+- AI on the command line: the cheaper batch processing of the providers ("--ai-batch on") is not supported yet.
 
 ### Deutsch
 
-OpenSpider 1.2.0-beta.1 legt die Grundlagen, um die Kommandozeile als Crawler auf einem Server zu nutzen, und behebt das Rendering von Seiten im privaten Netz. In der App merken Sie davon wenig: Crawlen, Analyse und Exporte arbeiten sonst wie in 1.1.1.
+Das ist die Beta von OpenSpider 1.2, für alle, die die neue Version vorab ausprobieren möchten.
 
-- Bevor Sie die Beta ausprobieren: Crawl-Dateien bekommen eine neue interne Version (Schema 9). Öffnen Sie eine Crawl-Datei aus einer früheren Version, wandelt OpenSpider sie um und legt vorher eine Kopie daneben, bei Dateien aus 1.1 mit der Endung „.v6.bak.ospider“. OpenSpider 1.1 kann eine umgewandelte Datei nicht öffnen, die Kopie aber schon. Wenn Sie beide Versionen nebeneinander nutzen, arbeiten Sie mit Kopien.
-- Zielschutz in der Kommandozeile: Mit „--private-targets block“ lehnt OpenSpider jedes Ziel eines Crawls ab, das auf localhost, ein privates Netz, eine Link-local-Adresse oder eine ähnliche Adresse auflöst, und baut keine Verbindung dorthin auf. Das gilt für Start-URL, Links, Weiterleitungen, robots.txt, Sitemaps, Ressourcen und alle Anfragen des Browsers beim JavaScript-Rendering. Abgelehnte URLs erscheinen mit dem Status „Blocked (private target)“. Die Vorgabe bleibt unverändert („allow“).
-- Ausnahmen: „--allow-private-host“ nimmt einen einzelnen Hostnamen aus, zum Beispiel eine eigene Website auf demselben Server. Beides geht auch über Umgebungsvariablen: OPENSPIDER_PRIVATE_TARGETS und OPENSPIDER_ALLOW_PRIVATE_HOSTS. Zusammen mit einem Proxy funktioniert der Zielschutz nicht; OpenSpider startet den Crawl dann nicht.
-- Geschützte Crawls fortsetzen: Ein mit Zielschutz gestarteter Crawl bleibt beim Fortsetzen geschützt, auch in der App und über MCP. Galt für den Crawl eine Liste erlaubter Hosts, lehnt die App das Fortsetzen ab, weil sie diese Liste nicht kennt.
-- Crawls, die KI-Agenten über MCP starten: Der vorhandene Schutz vor privaten Zielen erfasst jetzt auch IPv6-Adressen, in denen eine private IPv4-Adresse steckt, und weitere reservierte Adressbereiche.
-- Crawl-Dateien auslesen: Zwei neue Sichten, „q_page_html“ und „q_response_headers“, geben anderen Programmen Zugriff auf den gespeicherten Quelltext und die Antwort-Header. Sie enthalten nur Daten, wenn das Speichern für den Crawl eingeschaltet war. Werte von Headern mit Zugangsdaten sind geschwärzt, „Set-Cookie“ fehlt.
-- Vollständigkeit eines Crawls: Das Manifest einer Crawl-Datei nennt jetzt, wie viele interne URLs aus welchem Grund nicht gecrawlt wurden, zum Beispiel wegen der Crawl-Tiefe oder der URL-Länge. Der Schlüssel „restricted“ fasst zusammen, ob eine Grenze Lücken hinterlassen hat.
-- Behoben: Mit JavaScript-Rendering lud der Browser bei Seiten auf localhost oder in einem privaten Netz keine externen Skripte, Stylesheets oder Daten und meldete keinen Fehler. Solche Seiten werden jetzt vollständig gerendert. Dafür ruft der Browser die Seite einmal selbst ab, zusätzlich zum Abruf durch OpenSpider. Bei Seiten auf öffentlichen Adressen ändert sich nichts.
+OpenSpider 1.2 macht Crawls robuster, wenn ein Server nicht mehr antwortet, bringt neue Prüfungen und Exporte und erweitert die KI-Funktionen von der einzelnen Seite auf die ganze Website: ähnliche Seiten, interne Links, Weiterleitungen und ein Maßnahmenplan. Die KI-Funktionen brauchen weiterhin Ihr eigenes Konto bei einem KI-Anbieter oder ein lokales Modell, und ohne Ihre Einwilligung geht nichts hinaus. Bitte lesen Sie auch „Was sich für Sie ändert“ weiter unten, denn einiges verhält sich ab Werk anders als in 1.1.
+
+Neu beim Crawlen:
+
+- Hosts, die nicht mehr antworten: Antwortet ein Host 60 Sekunden lang nicht und sind mindestens 5 Abrufe in Folge gescheitert, pausiert der Crawl diesen Host. Dessen URLs warten dann, statt alle als „keine Antwort“ gespeichert zu werden. Andere Hosts laufen weiter. OpenSpider prüft den Host erneut, zuerst nach 30 Sekunden, dann in wachsenden Abständen, und macht von selbst weiter. Nach 30 Minuten gibt der Crawl den Host auf. Ein Banner bietet „Jetzt prüfen“, „Fortsetzen“ und „Host aufgeben“. 4xx- und 5xx-Antworten gelten als Antwort und lösen keine Pause aus. Die Einstellungen stehen unter Konfiguration → Geschwindigkeit → „Nicht antwortende Hosts“.
+- Fehler erneut prüfen: Crawl-Analyse → „Fehler erneut prüfen…“ ruft die URLs mit 4xx, 5xx und „keine Antwort“ eines beendeten oder pausierten Crawls noch einmal ab, auf Wunsch samt den Seiten, die auf sie verlinken. Das Ergebnis zeigt, was behoben ist, was nicht mehr verlinkt ist und was weiterhin Fehler liefert.
+- Bestimmten Links nicht folgen: Unter Konfiguration → Linkpositionen schließt „Nicht verfolgen“ Links nach ihrer Position aus, zum Beispiel im Footer oder in einer Filternavigation, oder nach einem Teil ihres Linkpfads. Ein Muster kann Ausnahmen nennen. Eine Vorschau zeigt die Treffer einer Regel, und ein Filter listet die nicht verfolgten Links.
+- Warten, bis die Seite ruhig ist: Beim JavaScript-Rendering lässt sich „Warten nach dem Laden“ jetzt auf „Bis die Seite ruhig ist (Netzwerkruhe)“ stellen statt auf eine feste Zeit. Der Tab „JavaScript“ zeigt je Seite, wie lange OpenSpider gewartet hat und welche Seiten die Grenze erreicht haben.
+- XML-Sitemaps: Die Crawl-Konfiguration hat jetzt Felder für Sitemaps, darunter „Diese Sitemaps crawlen“. Relative Angaben wie /sitemap.xml sind erlaubt, und eine Vorschau zeigt die Adresse, die abgerufen wird.
+
+Neu bei Auswertung und Export:
+
+- Tab „Social“: Open-Graph- und X-Card-Daten jeder Seite, mit Prüfungen auf fehlende oder unvollständige Angaben und für die Vorschaubilder (Status, Format, Maße, Dateigröße). „Alle Vorschaubilder“ exportiert die Bilder mit ihren Seiten.
+- Befunde anpassen: Unter Konfiguration → Befunde ändern Sie Typ und Priorität eines Befunds oder schalten ihn ab. Das wirkt sofort, ohne neuen Crawl, auch in Exporten, auf der Kommandozeile und über MCP. Die Befundliste in der Seitenleiste bietet dieselben Aktionen im Kontextmenü und zeigt auf Wunsch alle oder nur die abgeschalteten Befunde.
+- Seiten als Markdown: Der Detail-Tab „Quelltext“ zeigt eine Seite als Markdown, zum Kopieren oder Speichern als .md, auf Wunsch nur den Inhaltsbereich. Der Bulk-Export „Alle Seiten als Markdown“ schreibt je Seite eine Datei und dazu ein Verzeichnis. Beides braucht gespeichertes HTML.
+- Neue Prüfungen: Hreflang nur mit Selbstreferenz, Hreflang-Sprache weicht von HTML-lang ab, leere Link-Elemente und Bilder ohne Title-Attribut (ab Werk aus).
+- Schneller finden: Die Übersicht in der Seitenleiste hat ein Suchfeld für Filter, und Vergleichsspalten sagen eindeutig, ob ein Wert aktuell, vorher oder die Änderung ist. Hilfe → „Neuigkeiten“ zeigt die Änderungen der installierten Version.
+
+Neu mit KI (nur mit eigenem Konto oder lokalem Modell und nach Ihrer Einwilligung):
+
+- Ähnliche und themenfremde Seiten: „Embeddings berechnen“ im Tab „Inhalt“ findet Seiten mit sehr ähnlicher Bedeutung und Seiten, die nicht zum Rest der Website passen. Dazu kommen eine semantische Suche in der Seitenleiste und das Diagramm „Content-Cluster“. Das ist ab Werk aus und braucht „KI-Eingaben speichern“ oder gespeichertes HTML. Der Text der Seiten geht an den Anbieter, den Sie wählen.
+- Interne Linkvorschläge: Ansicht → „Interne Linkvorschläge…“ schlägt Links zwischen Seiten vor, die zusammengehören, mit Quelle, Ziel, Linktext und Satz. Sie übernehmen oder verwerfen die Vorschläge und exportieren die Liste. Dafür sind Embeddings nötig.
+- Redirect-Mapping: Ansicht → „Redirect-Mapping…“ ordnet für einen Relaunch den URLs der alten Website die der neuen zu, aus einer Crawl-Datei oder einer TXT- oder CSV-Liste. „Ohne KI zuordnen“ arbeitet nur mit Regeln. Unsichere Treffer prüfen Sie selbst; vor dem Export sucht OpenSpider nach Ketten und Schleifen. Der Export ist eine Apache-.htaccess-Datei, eine nginx-Konfiguration oder CSV.
+- Frag den Crawl: In diesem Bereich der Seitenleiste stellen Sie eine Frage zum Crawl in eigenen Worten. Die KI schreibt dazu eine Datenbankabfrage, die Sie lesen und ändern können; ausgeführt wird sie auf Ihrem Rechner. Das Ergebnis öffnen Sie als Filteransicht, speichern es als Segment, exportieren es oder heben die Abfrage auf. Beispielwerte aus dem Crawl gehen nur mit, wenn Sie es erlauben.
+- Audit und Maßnahmenplan: Ansicht → „Audit und Maßnahmenplan…“ erstellt einen Bericht auf Deutsch oder Englisch als HTML, PDF, Word oder Markdown, mit Ihrem Logo und Ihrer Farbe. Die Zahlen stammen aus dem Crawl, die KI schreibt nur die Texte.
+- Eigene Prompts: Unter Konfiguration → „KI-Prompts“ wenden Sie Prompts auf den Seitentext, das HTML, extrahierte Werte oder ein Bild an, jeder mit eigener Spalte im neuen Tab „KI“. Eine Bibliothek enthält Vorlagen für Alt-Texte, Seitensprache, Suchintention, Meta Descriptions und mehr. Prompts lassen sich vorher testen und als Datei austauschen.
+- KI-Fragen: Eigene Fragen legen Sie jetzt in einem Formular an; JSON geht weiterhin. „Frage testen…“ probiert eine Frage an einzelnen URLs aus, und aus Antworten können Segmente werden. Neu in der Bibliothek: Inhaltsqualität, heikle Themen wie Gesundheit und Finanzen (YMYL), Seitensprache im Vergleich mit HTML-lang und mit Hreflang, und ob ein Alt-Text sein Bild beschreibt.
+- KI-Vorschläge: Neben Titles und Meta Descriptions schlägt OpenSpider jetzt auch H1-Überschriften und Alt-Texte vor. Für Alt-Texte sieht die KI das Bild; OpenSpider ruft es dafür ab und speichert es nicht. „Umsetzung prüfen…“ vergleicht übernommene Vorschläge mit einem späteren Crawl.
+- Anbieter: Neu sind Google Gemini und bis zu fünf eigene Endpunkte mit OpenAI-kompatibler Schnittstelle, zum Beispiel Azure OpenAI oder LM Studio.
+- Kosten und Budget: Ist der Preis eines Modells unbekannt, steht dort „unbekannt“ und nicht 0. Bezahlte Antworten, die sich nicht speichern ließen, zählen zum Budget, und nach drei solchen Antworten in Folge endet ein Lauf mit einer Meldung.
+
+Neu für die Automatisierung:
+
+- KI auf der Kommandozeile und in geplanten Aufgaben: CLI und Aufgaben führen KI-Fragen, Vorschläge, Prompts und Embeddings mit einem Budget aus. „--ai-consent“ erteilt die Einwilligung auf Rechnern ohne App; damit funktionieren KI-Fragen jetzt auch unter Linux und in Docker.
+- KI-Agenten über MCP: „diagnose_crawl“ untersucht einen Crawl und erklärt, warum Seiten fehlen oder ein Crawl früh endete; das Werkzeug liest nur. Ist die KI eingeschaltet, kommen vier Werkzeuge für KI-Fragen, Vorschläge, Redirect-Mapping und Linkvorschläge dazu. Sie nennen zuerst die erwarteten Kosten, und die Einwilligung geht nur in der App.
+- Aus der App pausieren: Crawls, die ein anderer Prozess führt, zum Beispiel eine geplante Aufgabe oder die Kommandozeile, lassen sich pausieren und fortsetzen. Ein länger als 24 Stunden pausierter Lauf wird beendet; die Zeit ist einstellbar.
+- Crawls auf der Kommandozeile verwalten: Crawls und Projekte auflisten, umbenennen, verschieben und löschen, auf Wunsch mit JSON-Ausgabe. In der App lässt sich jetzt auch ein Projekt löschen.
+- Konfiguration als JSON: Konfigurationsprofile lassen sich außer als TOML auch als JSON laden und speichern, „--convert-config“ wandelt zwischen beiden um. Kommentare gehen dabei verloren.
+- Schutz interner Adressen: Mit „--private-targets block“ öffnet die Kommandozeile beim Crawlen keine Verbindung zu localhost, privaten Netzen und ähnlichen Adressen. „--allow-private-host“ nennt Ausnahmen. Der Standard bleibt gleich („allow“). Mit einem Proxy geht das nicht zusammen.
+- Grenzen für sehr große Websites: Eine Konfigurationsdatei oder „--set“ kann die Zahl der URLs je Adressmuster, der externen URLs und der Bilder, Skripte und Stylesheets begrenzen und endlose URL-Räume erkennen. Alle diese Grenzen sind ab Werk aus, und in der App gibt es dafür noch keine Felder.
+
+Neu: Cloud Crawl mit evnxt (freiwillig):
+
+- Einen Crawl an evnxt senden: Haben Sie ein Konto beim Dienst evnxt, verbinden Sie es mit einem API-Schlüssel unter Konfiguration → API-Zugänge. Danach überträgt „An die Cloud senden…“ in „Crawls verwalten…“ einen fertigen Crawl. Der Crawl selbst läuft immer auf Ihrem Rechner, und ohne Ihr Zutun wird nichts gesendet. Geplante Aufgaben senden nur, wenn Sie das bei der Aufgabe einschalten.
+- Was gesendet wird: Vor der ersten Übertragung nennt ein Dialog den Empfänger und was gesendet wird und was nicht. Übertragen wird eine bereinigte Kopie mit Ergebnissen, Quelltext und ausgewählten Antwort-Headern. Cookies, Zugangsdaten, die Linktabelle, Screenshots und KI-Ergebnisse sind nicht enthalten. Der Crawl muss mit gespeichertem HTML und gespeicherten Antwort-Headern gelaufen sein. Listen-Crawls lassen sich nicht senden.
+- OpenSpider funktioniert vollständig ohne dieses Konto. Ohne Verbindung sehen Sie davon nur den Eintrag unter API-Zugänge.
+
+Was sich für Sie ändert:
+
+- Eigene HTTP-Header: Bisher schickte OpenSpider Ihre eigenen Header und die Spracheinstellung in einigen Fällen auch an andere Hosts, zum Beispiel mit deren robots.txt, deren Sitemaps und bei Canonicals auf andere Domains. Jetzt gehen sie nur noch an die gecrawlte Website, im Listenmodus an die Hosts der Liste. Beim JavaScript-Rendering geht die Spracheinstellung weiter an alle Hosts, von denen die Seite etwas lädt. Jede Weiterleitung wird einzeln geprüft. Braucht ein anderer Host einen Header, etwa ein CDN, tragen Sie ihn in der Konfiguration unter „Diese CDNs als intern behandeln“ ein.
+- Lighthouse auf dem eigenen Rechner: Eigene Header werden ab Werk nicht mehr weitergegeben, weil Lighthouse sie an jeden Host schickt, von dem eine Seite etwas lädt. Braucht eine Staging-Website sie, schalten Sie unter API-Zugänge → PageSpeed Insights „Eigene Header an Lighthouse senden“ ein. Anmeldungen aus den Authentifizierungsprofilen gehen nicht mit; für Basic Auth brauchen Sie einen eigenen Header „Authorization“.
+- Benutzername und Kennwort in der Start-URL: Bei einer Adresse wie https://user:password@example.com entfernt OpenSpider die Zugangsdaten vor dem Start und weist einmal darauf hin. Bitte tragen Sie Anmeldungen unter Konfiguration → Authentifizierung ein.
+- Mehr Abrufe: Der Crawl ruft jetzt die Vorschaubilder ab, die in Open-Graph- und X-Card-Angaben stehen, jedes Bild einmal, auch von anderen Hosts. Sie zählen nicht als gecrawlte URLs. Mit „Social-Bilder prüfen“ unter Konfiguration → Extraktion schalten Sie das ab.
+- Andere Befundzahlen: Durch die neuen Prüfungen kann die Zahl der Befunde höher sein als in 1.1, auch wenn sich die Website nicht geändert hat.
+- Cloud-Modelle von Ollama: Modelle, die Ollama in seiner Cloud ausführt, gelten nicht mehr als lokal. Sie brauchen eine eigene Einwilligung, und ihre Kosten stehen als unbekannt da, weil Ollama sie abrechnet.
+- Crawl-Dateien und zurück zu 1.1: Öffnet die App eine Crawl-Datei aus 1.1, wandelt sie die Datei um und legt vorher eine Kopie mit der Endung „.v6.bak.ospider“ daneben. OpenSpider 1.1 kann die umgewandelte Datei nicht öffnen, die Kopie aber schon. Die Kopie braucht so viel Platz wie das Original und erscheint nicht in „Crawls verwalten…“. Die Kommandozeile lässt das Original bei „--load-crawl“ unverändert. Nutzen Sie beide Versionen nebeneinander, arbeiten Sie mit Kopien.
+
+Außerdem behebt diese Version folgende Fehler:
+
+- KI-Ergebnisse gingen verloren, wenn gleichzeitig ein anderer Schritt in die Crawl-Datei schrieb. OpenSpider wartet jetzt auf die Datei.
+- Die Übersicht erscheint bei großen Crawls mit rund 100.000 URLs deutlich schneller.
+- Eine kopierte Crawl-Datei ließ sich nach dem Original nicht öffnen.
+- Am Ende eines Crawls steht in der Statusleiste jetzt „Crawl wird abgeschlossen“, solange nur noch die letzten Daten geschrieben werden.
+- Befunde mit einer Größengrenze nennen die Grenze in MB statt in Bytes.
+- Crawl-Dateien von Seiten mit sehr vielen Bildvarianten, zum Beispiel in Shops, sind kleiner, weil die Liste der Ressourcen je Seite nicht mehr doppelt gespeichert wird. Das gilt für neue Crawls. Die Exporte zu Mixed Content und protokollrelativen Links sind bei solchen Seiten deutlich schneller.
+
+Bekannte Einschränkungen:
+
+- Crawls eines anderen Prozesses stoppen: Solche Crawls lassen sich in der App pausieren und fortsetzen, aber nicht stoppen.
+- PDF des Maßnahmenplans: Dieses Format braucht den Browser Chromium, den auch das JavaScript-Rendering nutzt. Die anderen Formate brauchen ihn nicht.
+- KI auf der Kommandozeile: Die günstigere Stapelverarbeitung der Anbieter („--ai-batch on“) wird noch nicht unterstützt.
+
+## [1.1.4] - 2026-12-28
+
+OpenSpider 1.1.4 fixes problems with AI runs after a restart, with "Re-crawl", with large tables and with slow drives. It contains no new features.
+
+- AI after a restart: OpenSpider knew the models of Anthropic, OpenRouter and Ollama only after you had clicked "Connect". After every restart, AI questions were therefore skipped with "Skipped (no capable model)". The list of models is now loaded before an AI run if it is missing, but only for providers you have allowed for this task. If loading fails, the pages show the reason.
+- Local models through Ollama: questions and suggestions were skipped, even right after "Connect", because OpenSpider knew no price for local models. They now run, and the cost is always 0, even if you have entered a price yourself.
+- Prices from OpenRouter: if a price becomes known only when the list is loaded and the cost is above your threshold, OpenSpider asks again before it sends anything.
+- AI budget: if a model gave an invalid answer, the second attempt was not reserved in the budget. The run could then stop with "Budget exceeded" although plenty of budget was left, or go slightly over the budget. Every attempt now has its own reservation.
+- "Re-crawl" of pages that no longer respond: the retries set in the configuration were not carried out, and the old data stayed in the table without a message. The retries now run, and the last result is saved, even if there is no response.
+- Large tables: while a large table was being built, deleting, opening, starting and continuing a crawl and quitting the app were blocked. This is no longer the case.
+- Slow drives: if a drive wrote very slowly, OpenSpider kept fetching pages, and a crash could then cost more than the last two seconds. It now waits with new requests until the pages already fetched have been saved.
+
+### Deutsch
+
+OpenSpider 1.1.4 behebt Probleme bei KI-Läufen nach einem Neustart, bei „Neu crawlen“, bei großen Tabellen und auf langsamen Laufwerken. Neue Funktionen enthält die Version nicht.
+
+- KI nach einem Neustart: OpenSpider kannte die Modelle von Anthropic, OpenRouter und Ollama erst, nachdem Sie auf „Verbinden“ geklickt hatten. Nach jedem Neustart wurden KI-Fragen deshalb mit „Skipped (no capable model)“ übersprungen. Fehlt die Modellliste, wird sie jetzt vor dem KI-Lauf geladen, aber nur bei Anbietern, denen Sie für diese Aufgabe zugestimmt haben. Schlägt das Laden fehl, steht der Grund bei den Seiten.
+- Lokale Modelle über Ollama: Fragen und Vorschläge wurden übersprungen, auch direkt nach „Verbinden“, weil OpenSpider für lokale Modelle keinen Preis kannte. Jetzt laufen sie, und die Kosten sind immer 0, auch wenn Sie selbst einen Preis eingetragen haben.
+- Preise von OpenRouter: Wird ein Preis erst mit der Liste bekannt und liegen die Kosten über Ihrer Schwelle, fragt OpenSpider noch einmal nach, bevor etwas gesendet wird.
+- KI-Budget: Gab ein Modell eine ungültige Antwort, war der zweite Versuch nicht im Budget reserviert. Der Lauf konnte dann mit „Budget exceeded“ enden, obwohl noch viel Budget übrig war, oder das Budget leicht überschreiten. Jetzt hat jeder Versuch seine eigene Reservierung.
+- „Neu crawlen“ bei Seiten, die nicht mehr antworten: Die in der Konfiguration eingestellten Wiederholungen liefen nicht, und die alten Daten blieben ohne Hinweis in der Tabelle. Jetzt laufen die Wiederholungen, und das letzte Ergebnis wird gespeichert, auch wenn keine Antwort kommt.
+- Große Tabellen: Während eine große Tabelle aufgebaut wurde, waren Löschen, Öffnen, Starten und Fortsetzen eines Crawls sowie das Beenden der App gesperrt. Das ist nicht mehr so.
+- Langsame Laufwerke: Schrieb ein Laufwerk sehr langsam, rief OpenSpider trotzdem weiter Seiten ab; ein Absturz konnte dann mehr als die letzten zwei Sekunden kosten. Jetzt warten neue Abrufe, bis die schon abgerufenen Seiten gespeichert sind.
+
+## [1.1.3] - 2026-12-25
+
+OpenSpider 1.1.3 fixes problems with selected pages in the table, in AI runs and in the size of files. It contains no new features.
+
+- Instruction to the AI: content and the language setting of a crawled page could become part of the instruction to the AI; page content is now sent only as data, and the language only as a checked code.
+- API keys in AI answers: if a provider repeated your API key in an answer that did not have the expected format, the key could appear in the error message; it is now masked there.
+- "Remove" and "Re-crawl": both now act on exactly the pages that were selected when you started them; after a jump from a visualization, a different page could be removed before.
+- Sorting the table: if several pages are selected, all of them now stay selected when you change the sort order.
+- AI suggestions for selected pages: with "Select all", and rarely also with individually selected pages, the dialog received only one page; all selected pages now count.
+- "Re-crawl" and AI: open and new questions and suggestions now use the new text of the page instead of the text from the first crawl; existing answers stay as they are.
+- Confirmation of AI costs: during a crawl, the threshold was checked for each part of the AI run separately, so the total could exceed it without a question; it now counts the whole crawl.
+- Error messages from AI providers: they could repeat long passages of the page text that had been sent; they are now one line of at most 300 characters without this text.
+- Size of CSS, JavaScript, PDF and other files: "Size (bytes)" always showed 0 unless HTTP headers were stored; the size now appears with the default settings too.
+- Clearing a crawl while a table was still loading: OpenSpider could keep the crawl file open, and Windows then refused to delete the file; the file is now released.
+
+### Deutsch
+
+OpenSpider 1.1.3 behebt Probleme mit markierten Seiten in der Tabelle, bei KI-Läufen und bei der Größe von Dateien. Neue Funktionen enthält die Version nicht.
+
+- Anweisung an die KI: Inhalte und die Sprachangabe einer gecrawlten Seite konnten Teil der Anweisung an die KI werden; Seiteninhalte gehen jetzt nur noch als Daten hinaus, die Sprache nur als geprüfter Code.
+- API-Schlüssel in KI-Antworten: Wiederholte ein Anbieter Ihren API-Schlüssel in einer Antwort, die nicht das erwartete Format hatte, konnte der Schlüssel in der Fehlermeldung stehen; dort ist er jetzt geschwärzt.
+- „Entfernen“ und „Neu crawlen“: Beides wirkt jetzt genau auf die Seiten, die beim Auslösen markiert waren; nach einem Sprung aus einer Visualisierung konnte vorher eine andere Seite entfernt werden.
+- Tabelle sortieren: Sind mehrere Seiten markiert, bleiben beim Umsortieren jetzt alle markiert.
+- KI-Vorschläge für markierte Seiten: Bei „Alles markieren“, selten auch bei einzeln markierten Seiten, bekam der Dialog nur eine Seite; jetzt gelten alle markierten.
+- „Neu crawlen“ und KI: Offene und neue Fragen sowie Vorschläge arbeiten jetzt mit dem neuen Text der Seite statt mit dem Text des ersten Crawls; vorhandene Antworten bleiben, wie sie sind.
+- Bestätigung von KI-Kosten: Während eines Crawls wurde die Schwelle für jeden Teil des KI-Laufs einzeln geprüft, die Summe konnte sie also ohne Nachfrage überschreiten; jetzt zählt der ganze Crawl.
+- Fehlermeldungen der KI-Anbieter: Sie konnten lange Passagen des gesendeten Seitentexts wiederholen; jetzt sind sie einzeilig, höchstens 300 Zeichen lang und ohne diesen Text.
+- Größe von CSS, JavaScript, PDF und anderen Dateien: „Größe (Bytes)“ zeigte immer 0, wenn keine HTTP-Header gespeichert wurden; die Größe erscheint jetzt auch mit den Standardeinstellungen.
+- Crawl leeren, während eine Tabelle noch lädt: OpenSpider konnte die Crawl-Datei geöffnet halten, unter Windows ließ sie sich dann nicht löschen; jetzt wird die Datei freigegeben.
+
+## [1.1.2] - 2026-12-23
+
+OpenSpider 1.1.2 fixes problems in AI runs, in subfolder crawls, in JavaScript rendering of pages in the local network and in the protection of crawls started over MCP. It contains no new features. Crawl files keep their format, and your settings stay as they are.
+
+- Requests to AI providers and redirects: if the server of an AI provider answered with a redirect, OpenSpider followed it. The content of the request, and with some providers the API key, could have reached a different server that way. We know of no case in which this was misused. OpenSpider no longer follows redirects when it talks to AI providers; such an answer appears as an error with the status code and is not repeated. If you use Ollama behind an address that redirects, for example from http to https, enter the address it redirects to under Settings → AI → Accounts → Ollama, "Server URL".
+- Protection of crawls started over MCP: these crawls do not open private or local addresses unless you allow it. The check did not recognise a private address inside certain IPv6 addresses (IPv4-compatible, NAT64, 6to4) and missed some reserved ranges, such as 192.0.0.0/24. These addresses are now blocked as well. Crawls you start in the app or on the command line are not affected.
+- JavaScript rendering of pages on localhost and in the local network: current versions of the browser refused to load scripts, style sheets and other files for such pages, without a message. The rendered page could therefore be incomplete. These files are now loaded. To make this possible, the browser requests the page itself once more, so your server sees one additional request per rendered page. Pages on public addresses are rendered as before and still cannot reach addresses in your network through the browser. If you have entered a proxy manually, or if the crawl was started over MCP, rendering also works as before.
+- "Concurrent requests" per AI provider: in the "Advanced" tab of the AI settings, the value could be saved only for Ollama. For Anthropic, OpenAI and OpenRouter it was lost without a message. It is now saved for every provider, and if saving fails, a message appears next to the field. In addition, the value for OpenAI limited every AI run, regardless of the provider. A run now follows the value of the provider it sends requests to.
+- Cost of AI answers without usage figures: if a provider did not report how many tokens an answer used, the AI log showed a cost of 0, and the budget did not count the request. OpenSpider now uses its own estimate in this case and marks it as an estimate. If the provider reports the cost but no token numbers, the reported cost applies. Existing log entries do not change.
+- Stopping an AI run or pausing its crawl: if a provider had asked OpenSpider to wait, for example after too many requests, the run ended only after this waiting time, and a further request could still be sent. The waiting time now ends at once, and no retry is sent. Requests already on their way are completed. Pages that were waiting stay open and are requested again when you resume the crawl or start the AI run again.
+- Crawls limited to a subfolder: links that lead out of the start folder are only checked for their status code. After pausing and resuming, after "Re-crawl" and in crawls with a very long queue, OpenSpider evaluated these pages like pages of the folder and also requested their links. The crawl could therefore cover far more than the folder. Such pages are now only checked in these cases as well. This also applies when you resume a crawl that was paused with an earlier version. Pages that were already crawled by mistake stay in the file; a new crawl gives a clean result.
+
+### Deutsch
+
+OpenSpider 1.1.2 behebt Probleme bei KI-Läufen, bei Ordner-Crawls, beim JavaScript-Rendering von Seiten im lokalen Netz und beim Schutz von Crawls, die über MCP gestartet werden. Neue Funktionen enthält die Version nicht. Das Format der Crawl-Dateien und Ihre Einstellungen bleiben, wie sie sind.
+
+- Anfragen an KI-Anbieter und Weiterleitungen: Antwortete der Server eines KI-Anbieters mit einer Weiterleitung, folgte OpenSpider ihr. Der Inhalt der Anfrage und bei manchen Anbietern auch der API-Schlüssel hätten so einen anderen Server erreichen können. Uns ist kein Fall bekannt, in dem das missbraucht wurde. OpenSpider folgt bei KI-Anbietern jetzt keiner Weiterleitung mehr; eine solche Antwort erscheint als Fehler mit dem Statuscode und wird nicht wiederholt. Wenn Sie Ollama hinter einer Adresse nutzen, die umleitet, zum Beispiel von http auf https, tragen Sie unter Einstellungen → KI → Konten → Ollama bei „Server-URL“ die Adresse ein, auf die sie umleitet.
+- Schutz von Crawls, die über MCP gestartet werden: Diese Crawls rufen private und lokale Adressen nur ab, wenn Sie es erlauben. Die Prüfung erkannte eine private Adresse in bestimmten IPv6-Adressen nicht (IPv4-kompatibel, NAT64, 6to4) und ließ einige reservierte Bereiche aus, etwa 192.0.0.0/24. Diese Adressen sind jetzt ebenfalls gesperrt. Crawls, die Sie in der App oder auf der Kommandozeile starten, sind nicht betroffen.
+- JavaScript-Rendering von Seiten auf localhost und im lokalen Netz: Aktuelle Versionen des Browsers luden für solche Seiten keine Skripte, Stylesheets und anderen Dateien, und das ohne Meldung. Die gerenderte Seite konnte deshalb unvollständig sein. Diese Dateien werden jetzt geladen. Dafür ruft der Browser die Seite selbst noch einmal ab; Ihr Server sieht also je gerenderter Seite eine zusätzliche Anfrage. Seiten auf öffentlichen Adressen werden wie bisher gerendert und erreichen über den Browser weiterhin keine Adressen in Ihrem Netz. Haben Sie einen Proxy manuell eingetragen oder wurde der Crawl über MCP gestartet, arbeitet das Rendering ebenfalls wie bisher.
+- „Gleichzeitige Anfragen“ je KI-Anbieter: Im Reiter „Erweitert“ der KI-Einstellungen ließ sich der Wert nur für Ollama speichern. Für Anthropic, OpenAI und OpenRouter ging er ohne Meldung verloren. Er wird jetzt für jeden Anbieter gespeichert, und wenn das Speichern scheitert, steht das am Feld. Außerdem begrenzte der Wert für OpenAI jeden KI-Lauf, egal welcher Anbieter verwendet wurde. Jetzt gilt der Wert des Anbieters, an den der Lauf seine Anfragen sendet.
+- Kosten von KI-Antworten ohne Verbrauchsangabe: Meldete ein Anbieter nicht, wie viele Tokens eine Antwort verbraucht hat, stand die Anfrage mit Kosten 0 im KI-Protokoll, und das Budget zählte sie nicht mit. OpenSpider verwendet in diesem Fall jetzt die eigene Schätzung und kennzeichnet sie als Schätzung. Meldet der Anbieter die Kosten, aber keine Tokenzahlen, gelten die gemeldeten Kosten. Vorhandene Protokolleinträge ändern sich nicht.
+- KI-Lauf stoppen oder seinen Crawl pausieren: Hatte ein Anbieter OpenSpider zum Warten aufgefordert, etwa nach zu vielen Anfragen, endete der Lauf erst nach dieser Wartezeit, und es konnte noch eine weitere Anfrage hinausgehen. Die Wartezeit endet jetzt sofort, und es geht keine Wiederholung mehr hinaus. Anfragen, die schon unterwegs sind, werden zu Ende geführt. Seiten, die gewartet haben, bleiben offen und werden erneut angefragt, wenn Sie den Crawl fortsetzen oder den KI-Lauf neu starten.
+- Crawls, die auf einen Unterordner beschränkt sind: Von Links, die aus dem Startordner hinausführen, wird nur der Statuscode geprüft. Nach Pausieren und Fortsetzen, nach „Neu crawlen“ und in Crawls mit sehr langer Warteschlange wertete OpenSpider diese Seiten wie Seiten des Ordners aus und rief auch ihre Links ab. Der Crawl konnte deshalb weit über den Ordner hinausgehen. Solche Seiten werden jetzt auch in diesen Fällen nur geprüft. Das gilt auch, wenn Sie einen Crawl fortsetzen, der mit einer früheren Version pausiert wurde. Seiten, die schon versehentlich gecrawlt wurden, bleiben in der Datei; ein neuer Crawl liefert ein sauberes Ergebnis.
 
 ## [1.1.1] - 2026-12-10
 

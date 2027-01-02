@@ -1,0 +1,260 @@
+{
+ "d03bt-other": {
+  "language_matches_html_lang": {
+   "type": "predicate",
+   "probability": 0.05
+  },
+  "language_matches_hreflang": {
+   "type": "predicate",
+   "probability": 0.04
+  }
+ },
+ "d03bt-same": {
+  "language_matches_html_lang": {
+   "type": "predicate",
+   "probability": 0.95
+  },
+  "language_matches_hreflang": {
+   "type": "predicate",
+   "probability": 0.96
+  }
+ },
+ "d03bt-refusal": {
+  "language_matches_html_lang": {
+   "type": "refusal"
+  },
+  "language_matches_hreflang": {
+   "type": "predicate",
+   "probability": 0.9
+  },
+  "ymyl": {
+   "type": "refusal"
+  },
+  "content_quality": {
+   "type": "score",
+   "score": 0.0,
+   "probabilities": [
+    {
+     "value": 0,
+     "label": "unhelpful",
+     "probability": 1
+    },
+    {
+     "value": 1,
+     "label": "thin",
+     "probability": 0
+    },
+    {
+     "value": 2,
+     "label": "adequate",
+     "probability": 0
+    },
+    {
+     "value": 3,
+     "label": "good",
+     "probability": 0
+    },
+    {
+     "value": 4,
+     "label": "excellent",
+     "probability": 0
+    }
+   ],
+   "confidence": 1
+  }
+ },
+ "d03bt-quality-0": {
+  "content_quality": {
+   "type": "score",
+   "score": 0.0,
+   "probabilities": [
+    {
+     "value": 0,
+     "label": "unhelpful",
+     "probability": 1
+    },
+    {
+     "value": 1,
+     "label": "thin",
+     "probability": 0
+    },
+    {
+     "value": 2,
+     "label": "adequate",
+     "probability": 0
+    },
+    {
+     "value": 3,
+     "label": "good",
+     "probability": 0
+    },
+    {
+     "value": 4,
+     "label": "excellent",
+     "probability": 0
+    }
+   ],
+   "confidence": 1
+  },
+  "ymyl": {
+   "type": "predicate",
+   "probability": 0.02
+  }
+ },
+ "d03bt-quality-4": {
+  "content_quality": {
+   "type": "score",
+   "score": 4.0,
+   "probabilities": [
+    {
+     "value": 0,
+     "label": "unhelpful",
+     "probability": 0
+    },
+    {
+     "value": 1,
+     "label": "thin",
+     "probability": 0
+    },
+    {
+     "value": 2,
+     "label": "adequate",
+     "probability": 0
+    },
+    {
+     "value": 3,
+     "label": "good",
+     "probability": 0
+    },
+    {
+     "value": 4,
+     "label": "excellent",
+     "probability": 1
+    }
+   ],
+   "confidence": 1
+  },
+  "ymyl": {
+   "type": "predicate",
+   "probability": 0.02
+  }
+ },
+ "d03bt-quality-over": {
+  "content_quality": {
+   "type": "score",
+   "score": 4.01,
+   "probabilities": [
+    {
+     "value": 0,
+     "label": "unhelpful",
+     "probability": 0
+    },
+    {
+     "value": 1,
+     "label": "thin",
+     "probability": 0
+    },
+    {
+     "value": 2,
+     "label": "adequate",
+     "probability": 0
+    },
+    {
+     "value": 3,
+     "label": "good",
+     "probability": 0
+    },
+    {
+     "value": 4,
+     "label": "excellent",
+     "probability": 1
+    }
+   ],
+   "confidence": 1
+  }
+ },
+ "d03bt-quality-under": {
+  "content_quality": {
+   "type": "score",
+   "score": -0.01,
+   "probabilities": [
+    {
+     "value": 0,
+     "label": "unhelpful",
+     "probability": 1
+    },
+    {
+     "value": 1,
+     "label": "thin",
+     "probability": 0
+    },
+    {
+     "value": 2,
+     "label": "adequate",
+     "probability": 0
+    },
+    {
+     "value": 3,
+     "label": "good",
+     "probability": 0
+    },
+    {
+     "value": 4,
+     "label": "excellent",
+     "probability": 0
+    }
+   ],
+   "confidence": 1
+  }
+ },
+ "d03bt-ymyl-over": {
+  "ymyl": {
+   "type": "predicate",
+   "probability": 1.5
+  }
+ },
+ "d03bt-health": {
+  "content_quality": {
+   "type": "score",
+   "score": 1.2,
+   "probabilities": [
+    {
+     "value": 0,
+     "label": "unhelpful",
+     "probability": 0
+    },
+    {
+     "value": 1,
+     "label": "thin",
+     "probability": 0.8
+    },
+    {
+     "value": 2,
+     "label": "adequate",
+     "probability": 0.2
+    },
+    {
+     "value": 3,
+     "label": "good",
+     "probability": 0
+    },
+    {
+     "value": 4,
+     "label": "excellent",
+     "probability": 0
+    }
+   ],
+   "confidence": 0.8
+  },
+  "ymyl": {
+   "type": "predicate",
+   "probability": 0.97
+  }
+ },
+ "d03bt-copy": {
+  "language_matches_html_lang_custom": {
+   "type": "predicate",
+   "probability": 0.07
+  }
+ }
+}

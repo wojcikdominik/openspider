@@ -19,16 +19,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Katalognamen der ausgeblendeten Bulk-Exporte und Berichte (Kennung im Katalog nachgeschlagen).
-const HIDDEN_BULK: [&str; 3] = [
-    "AI:Embeddings",
-    "AI:All Generated Images",
-    "AI:All Generated Audio",
-];
-const HIDDEN_REPORTS: [&str; 3] = [
-    "AI:Action Plan",
-    "AI:AI Crawler Accessibility",
-    "AI:AI Search Readiness",
-];
+const HIDDEN_BULK: [&str; 2] = ["AI:All Generated Images", "AI:All Generated Audio"];
+/// Seit 1.2 gebaut (INTEG-174, OUT-069, OUT-194): bei Schalter an gelistet, bei Schalter aus nicht.
+const BUILT_SINCE_1_2: [&str; 4] = ["AI:Embeddings", "AI:All", "AI:Errors", "AI:Action Plan"];
+const HIDDEN_REPORTS: [&str; 2] = ["AI:AI Crawler Accessibility", "AI:AI Search Readiness"];
 /// Die neun Filter von „AI Search“ ohne Auswertung in 1.1 (AI-122, AI-125, AI-126).
 const HIDDEN_SEARCH_FILTERS: [&str; 9] = [
     "Blocked For AI Search Bots",
@@ -123,7 +117,7 @@ impl Iso {
     }
 }
 
-/// Ein Name, der einen der sechs ausgeblendeten Exporte/Berichte meint – auch in anderer Schreibweise.
+/// Ein Name, der einen der fünf ausgeblendeten Exporte/Berichte meint – auch in anderer Schreibweise.
 fn is_hidden_export(name: &str) -> bool {
     let n = name.to_lowercase();
     HIDDEN_BULK
@@ -131,28 +125,22 @@ fn is_hidden_export(name: &str) -> bool {
         .chain(HIDDEN_REPORTS.iter())
         .any(|h| h.to_lowercase() == n)
         || [
-            "embedding",
             "generated image",
             "generated audio",
-            "action plan",
             "crawler accessibility",
             "search readiness",
-            "maßnahmenplan",
             "zugänglichkeit",
         ]
         .iter()
         .any(|k| n.contains(k))
 }
 
-/// Ein Name des ausgeblendeten Tabs „AI“ (`AI:All`, `AI:Errors`) oder eines der neun Filter von „AI Search“.
+/// Einer der neun ausgeblendeten Filter von „AI Search“.
 fn is_hidden_tab_name(name: &str) -> bool {
     let n = name.trim();
-    n == "AI"
-        || n.starts_with("AI:All")
-        || n.starts_with("AI:Errors")
-        || HIDDEN_SEARCH_FILTERS
-            .iter()
-            .any(|f| n.eq_ignore_ascii_case(&format!("AI Search:{f}")))
+    HIDDEN_SEARCH_FILTERS
+        .iter()
+        .any(|f| n.eq_ignore_ascii_case(&format!("AI Search:{f}")))
 }
 
 /// Interne Kennungen in einem Hilfetext: Spec-IDs (`OUT-240`), Meilenstein-/Paketkennungen (`M4-C01`, `K4-106`),
@@ -232,11 +220,15 @@ fn files_in(dir: &Path) -> Vec<PathBuf> {
 // spec: UI-004 [M4]
 // spec: AI-022 [M4]
 // acceptance: independent
+// Seit 1.2 (Nachtrag 02.12.2026) nennt die Hilfe mit Schalter an die KI-Optionen; die Prüfung gilt für den Schalter aus,
+// die Marken für beide Stellungen.
 // `openspider --help`: keine Überschrift „KI“/„AI“, keine KI-Option aus AI-022/AI-023, keine Marke `STUB` und keine
 // Meilenstein- oder Paketkennung (`M4-…`, `M3-…`, `K4-…`).
 #[test]
 fn general_help_has_no_ai_heading_no_ai_option_and_no_stub_marks() {
     let iso = Iso::new();
+    let on = iso.run(&["--help"]);
+    iso.switch_off();
     let run = iso.run(&["--help"]);
     assert_eq!(run.code, 0, "{}", run.dump());
     let text = &run.stdout;
@@ -256,6 +248,7 @@ fn general_help_has_no_ai_heading_no_ai_option_and_no_stub_marks() {
     }
     let marks: Vec<String> = text
         .lines()
+        .chain(on.stdout.lines())
         .filter(|l| {
             l.contains("STUB")
                 || ["M1-", "M2-", "M3-", "M4-", "M5-", "K4-"]
@@ -282,7 +275,6 @@ fn help_texts_name_no_internal_identifier() {
         for line in internal_ids(&run.stdout) {
             found.push(format!("{args:?}: {}", line.trim()));
         }
-        assert_eq!(ai_headings(&run.stdout), Vec::<String>::new(), "{args:?}");
     }
     assert!(
         found.is_empty(),
@@ -295,19 +287,22 @@ fn help_texts_name_no_internal_identifier() {
 // spec: AI-022 [M4]
 // spec: OUT-203
 // acceptance: independent
+// Seit 1.2 (Nachtrag 02.12.2026) sind die Optionen gebaut; ausgeblendet und abgelehnt sind sie nur mit Schalter aus, mit
+// einem Hinweis auf den Schalter statt „noch nicht unterstützt“.
 // Jede ausgeblendete KI-Option wird weiter erkannt (keine „unbekannte Option“, kein Vorschlag) und mit der bisherigen
 // Meldung „… wird in dieser Version noch nicht unterstützt“ abgelehnt (Exit 2, vor jedem Netzzugriff); ebenso
 // `--ai-consent x` (Kriterium 2): erkannt, abgelehnt, nicht als unbekannte Option.
 #[test]
 fn hidden_ai_options_are_recognised_and_rejected_with_the_previous_message() {
     let iso = Iso::new();
+    iso.switch_off();
     for (opt, value) in AI_OPTIONS {
         let mut args = vec!["--crawl", "http://k4106.invalid/", "--headless", opt];
         args.extend(value);
         let run = iso.run(&args);
         assert_eq!(run.code, 2, "{opt}: {}", run.dump());
         assert!(
-            run.stderr.contains(opt) && run.stderr.contains("noch nicht unterstützt"),
+            run.stderr.contains(opt) && run.stderr.contains("ausgeschaltet"),
             "{opt}: Meldung {}",
             run.dump()
         );
@@ -344,9 +339,9 @@ fn hidden_ai_options_are_recognised_and_rejected_with_the_previous_message() {
 // spec: OUT-203
 // acceptance: independent
 // Namenslisten der Kommandozeile mit Schalter an (Standard) und aus: `--help bulk-export`, `--help save-report`,
-// `--help export-tabs`, `--help export-custom-summary`, `--list-reports`, `--list-exports` nennen keinen der sechs
-// Exporte/Berichte, keinen Namen des Tabs „AI“ und keinen der neun Filter von „AI Search“; mit Schalter an nennt
-// `--list-reports` weiter „AI Crawler Access“.
+// `--help export-tabs`, `--help export-custom-summary`, `--list-reports`, `--list-exports` nennen keinen der fünf
+// Exporte/Berichte und keinen der neun Filter von „AI Search“; mit Schalter an nennen sie die Namen des Tabs „AI“ und
+// „AI:Embeddings“ (seit 1.2) und `--list-reports` weiter „AI Crawler Access“, mit Schalter aus nicht.
 #[test]
 fn name_lists_name_no_hidden_entry() {
     for off in [false, true] {
@@ -356,6 +351,7 @@ fn name_lists_name_no_hidden_entry() {
         }
         let mut leaked = Vec::new();
         let mut reports = String::new();
+        let mut names = Vec::new();
         for args in [
             &["--help", "bulk-export"][..],
             &["--help", "save-report"][..],
@@ -371,6 +367,7 @@ fn name_lists_name_no_hidden_entry() {
                 reports = run.stdout.clone();
             }
             for line in run.stdout.lines() {
+                names.push(line.trim().to_string());
                 if is_hidden_export(line) || is_hidden_tab_name(line) {
                     leaked.push(format!("{args:?}: {line}"));
                 }
@@ -382,6 +379,9 @@ fn name_lists_name_no_hidden_entry() {
             if off { "aus" } else { "an" },
             leaked.join("\n")
         );
+        for name in BUILT_SINCE_1_2 {
+            assert_eq!(names.iter().any(|n| n == name), !off, "{name}, aus = {off}");
+        }
         if !off {
             assert!(
                 reports
@@ -431,7 +431,6 @@ async fn exporting_a_hidden_name_fails_like_an_unknown_name_and_writes_no_file()
         (
             "--export-tabs",
             vec![
-                "AI:All",
                 "AI Search:Blocked For AI Search Bots",
                 "AI Search:Low Content Without JavaScript",
                 "AI Search:Blocked For AI Crawlers By Server",

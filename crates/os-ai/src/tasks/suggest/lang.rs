@@ -7,6 +7,8 @@ use whatlang::Lang;
 
 /// Kandidaten unter dieser Länge (Zeichen) werden nicht geprüft.
 pub const MIN_CHARS: usize = 20;
+/// Unter dieser Länge (Zeichen, Leerraum zusammengefasst) bestätigt die lokale Vorprüfung nie (AI-057, Nachtrag 27.12.2026).
+pub const MIN_CLEAR_CHARS: usize = 200;
 /// Mindestkonfidenz für einen Verstoß.
 pub const MIN_CONFIDENCE: f64 = 0.95;
 
@@ -111,6 +113,31 @@ fn code_of(lang: Lang) -> String {
 pub fn detect(text: &str, min_confidence: f64) -> Option<String> {
     let info = whatlang::detect(text)?;
     (info.confidence() >= min_confidence).then(|| code_of(info.lang()))
+}
+
+/// Ob der Detektor im Text die Sprache `code` mit Konfidenz ≥ `min_confidence` erkennt (AI-057, lokale Vorprüfung).
+pub fn confirms(text: &str, code: &str, min_confidence: f64) -> bool {
+    lang_of(code).is_some_and(|declared| {
+        whatlang::detect(text)
+            .is_some_and(|i| i.lang() == declared && i.confidence() >= min_confidence)
+    })
+}
+
+/// Ob der Text eindeutig in der Sprache `code` geschrieben ist (AI-057, lokale Vorprüfung; Nachtrag 27.12.2026): mindestens
+/// [`MIN_CLEAR_CHARS`] Zeichen, im Ganzen mit Konfidenz ≥ `min_confidence` erkannt, und beide Hälften ergeben dieselbe
+/// Sprache. Für die Hälften gilt keine Mindestkonfidenz: Sie sinkt mit der Textlänge, nicht nur bei gemischtem Text.
+pub fn clearly(text: &str, code: &str, min_confidence: f64) -> bool {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let chars = text.chars().count();
+    if chars < MIN_CLEAR_CHARS || !confirms(&text, code, min_confidence) {
+        return false;
+    }
+    let middle = text
+        .char_indices()
+        .nth(chars / 2)
+        .map_or(text.len(), |(i, _)| i);
+    let (first, second) = text.split_at(middle);
+    confirms(first, code, 0.0) && confirms(second, code, 0.0)
 }
 
 /// Verstoß `language:<erkannt>` nach AI-075 (5): nur bei mindestens [`MIN_CHARS`] Zeichen, bekannter Seitensprache

@@ -28,8 +28,10 @@ function endpointOf(view: SettingsView, provider: string): ProviderEndpointDto {
   };
 }
 
-async function patchEndpoint(view: SettingsView, provider: string, change: Partial<ProviderEndpointDto>) {
+/** Speichert Vorgaben eines Anbieters; `false`, wenn der Kern sie abgelehnt hat oder nicht schreiben konnte. */
+async function patchEndpoint(view: SettingsView, provider: string, change: Partial<ProviderEndpointDto>): Promise<boolean> {
   await usePrefs.getState().patch({ aiApp: { providerEndpoints: { [provider]: { ...endpointOf(view, provider), ...change } } } });
+  return usePrefs.getState().error === null;
 }
 
 function Threshold({ view, reload }: { view: SettingsView; reload: () => void }) {
@@ -107,6 +109,10 @@ function Redaction({ view, reload }: { view: SettingsView; reload: () => void })
   );
 }
 
+/** Bereich des Request-Timeouts in Sekunden (INTEG-179). */
+const TIMEOUT_MIN = 10;
+const TIMEOUT_MAX = 3600;
+
 function AdvancedProvider({ view, row, reload }: { view: SettingsView; row: AdvancedRow; reload: () => void }) {
   const t = useT();
   const [text, setText] = useState(String(row.concurrent));
@@ -118,7 +124,7 @@ function AdvancedProvider({ view, row, reload }: { view: SettingsView; row: Adva
       return;
     }
     setError(null);
-    await patchEndpoint(view, row.provider, { concurrentRequests: n });
+    if (!(await patchEndpoint(view, row.provider, { concurrentRequests: n }))) return setError(t("u14-save-error"));
     reload();
   };
   return (
@@ -136,12 +142,42 @@ function AdvancedProvider({ view, row, reload }: { view: SettingsView; row: Adva
   );
 }
 
+/** Request-Timeout eines Anbieters (INTEG-179). */
+function TimeoutRow({ view, row, reload }: { view: SettingsView; row: AdvancedRow; reload: () => void }) {
+  const t = useT();
+  const [text, setText] = useState(String(row.timeout));
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    const seconds = Number(text);
+    if (!/^\d+$/.test(text.trim()) || seconds < TIMEOUT_MIN || seconds > TIMEOUT_MAX) {
+      return setError(t("ai-settings-concurrency-invalid", { min: TIMEOUT_MIN, max: TIMEOUT_MAX }));
+    }
+    setError(null);
+    if (!(await patchEndpoint(view, row.provider, { timeoutSeconds: seconds }))) return setError(t("u14-save-error"));
+    reload();
+  };
+  return (
+    <div className="os-ai-row" data-provider={row.provider} data-ai-timeout-row>
+      <TextField
+        label={t("ai-settings-timeout", { provider: providerName(row.provider) })}
+        value={text}
+        onChange={setText}
+        inputMode="numeric"
+        error={error}
+        description={t("ai-settings-concurrency-hint", { standard: row.timeoutDefault, min: TIMEOUT_MIN, max: TIMEOUT_MAX })}
+      />
+      <Button onPress={() => void save()}>{t("ai-settings-apply")}</Button>
+    </div>
+  );
+}
+
 function Advanced({ view, reload }: { view: SettingsView; reload: () => void }) {
   const t = useT();
   return (
     <div data-ai-advanced>
       <p className="os-hint">{t("ai-settings-advanced-hint")}</p>
       {view.advanced.map((row) => <AdvancedProvider key={row.provider} view={view} row={row} reload={reload} />)}
+      {view.advanced.map((row) => <TimeoutRow key={row.provider} view={view} row={row} reload={reload} />)}
     </div>
   );
 }

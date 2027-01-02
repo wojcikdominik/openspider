@@ -9,3 +9,4 @@
 .os-dup ins { text-decoration:underline; background:var(--os-diff-add-bg); color:var(--os-text); }
 .os-dup del { text-decoration:line-through; background:var(--os-diff-del-bg); color:var(--os-text); }
 .os-dup-compare { min-height:var(--os-size-200); }
+.os-dup-sent { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }

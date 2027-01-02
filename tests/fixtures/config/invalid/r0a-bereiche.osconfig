@@ -1,0 +1,30 @@
+# Je Zeile ein Wert außerhalb des zulässigen Bereichs (docs/plan/M4.md 4.7.1).
+schema_version = 2
+
+[social]
+image_min_px = 0
+
+[dataforseo.market]
+language_code = ""
+
+[dataforseo.tasks]
+max_wait_minutes = 4
+
+[dataforseo.cache]
+reuse_from = "gestern"
+
+[dataforseo.labs]
+limit = 1001
+
+[dataforseo.backlinks]
+new_lost_days = 400
+
+[dataforseo.serp]
+depth = 15
+coordinate = "Berlin"
+os = "ios"
+keywords_per_page = 21
+
+[dataforseo.llm]
+max_pages = 99
+competitors = ["a.test", ""]

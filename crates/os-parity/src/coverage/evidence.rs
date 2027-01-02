@@ -351,7 +351,14 @@ pub fn filter_summary(root: &Path, parity: &Value) -> Result<Value, ParityError>
             for filter in tab["filters"].as_array().into_iter().flatten() {
                 let id = filter["id"].as_str().unwrap_or("");
                 let spec = filter["spec"].as_str().unwrap_or("");
-                if filter.get("extension").and_then(toml::Value::as_bool) == Some(true)
+                // SQ-01 misst den Umfang von M1 und M2. Filter bestehender Tabs, die erst M4 gebaut hat (Embeddings), stehen
+                // im selben Register, haben aber keinen Referenzexport.
+                let later = filter
+                    .get("package")
+                    .and_then(toml::Value::as_str)
+                    .is_some_and(|p| p.starts_with("M4-"));
+                if later
+                    || filter.get("extension").and_then(toml::Value::as_bool) == Some(true)
                     || id.contains('<')
                     || excluded_ids.contains(&spec)
                 {

@@ -48,7 +48,8 @@ pub fn statistics_with_tabs(
     // Hängt nicht vom Katalogeintrag ab: einmal je Aufruf statt je Eintrag (die Tab-Konfiguration liest die Datei und
     // baut alle Tabs; je Eintrag wiederholt war sie der größte Teil der Laufzeit von `sidebar.segments`).
     let tabs = visible(crate::tabs::configured_for_file(cfg, file));
-    for entry in crate::issues::catalog() {
+    let issues = crate::issues::Issues::new(cfg);
+    for entry in issues.enabled() {
         if cancel.is_cancelled() {
             return Err(SegmentError::Cancelled);
         }
@@ -63,7 +64,7 @@ pub fn statistics_with_tabs(
         {
             continue;
         }
-        let label = crate::issues::filter_label(entry, &(tab.params)(cfg));
+        let label = issues.label(entry, &(tab.params)(cfg));
         if crate::views::state_of_in(&tabs, file, cfg, &entry.tab, &label)?
             != os_model::FilterState::Ready
         {

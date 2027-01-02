@@ -276,7 +276,7 @@ pub struct TaskRun {
 
 fn config_path(paths: &AppPaths, reference: &str) -> PathBuf {
     let path = Path::new(reference);
-    if path.extension().is_some_and(|e| e == "osconfig") || path.components().count() > 1 {
+    if os_model::config::is_profile_file_name(path) || path.components().count() > 1 {
         path.to_path_buf()
     } else {
         ConfigProfiles::new(&paths.settings)
@@ -348,6 +348,7 @@ fn to_run_args(task: &Task, paths: &AppPaths, exports: &ExportPlan, export_dir: 
         .filter(|s| !s.trim().is_empty())
         .map(|profile| crate::auth::profile_path(paths, profile));
     args.compare_with_previous = task.execution.auto_compare;
+    args.max_pause_h = task.execution.max_pause_h;
     args.config = task
         .crawl
         .config
@@ -382,6 +383,26 @@ fn to_run_args(task: &Task, paths: &AppPaths, exports: &ExportPlan, export_dir: 
     );
     args.save_crawl = task.output.save_crawl;
     args.segment = task.output.segment.clone();
+    // CLOUD-015: Die Einwilligung der Aufgabe folgt am Plan, weil sie an Konto und Inhaltsliste gebunden ist.
+    if let Some(evnxt) = &task.output.evnxt {
+        args.send_evnxt = Some(evnxt.website.clone());
+        args.accept_publish_warning = evnxt.accept_publish_warning;
+    }
+    // AI-022: KI-Aufgaben nur mit der Einwilligung der Aufgabe.
+    if let Some(ai) = task.output.ai.as_ref().filter(|ai| ai.consent) {
+        let list = |items: &[String]| (!items.is_empty()).then(|| items.join(","));
+        args.ai_consent = true;
+        args.ai_tasks = list(&ai.tasks);
+        args.ai_questions = list(&ai.questions);
+        args.use_ai = ai.prompts;
+        args.use_embeddings = ai.embeddings;
+        args.api_budget = ai.api_budget.clone();
+        args.ai_budget = ai.ai_budget.clone();
+        args.ai_reuse_cache = ai.reuse_cache.clone();
+        args.ai_sample = ai.sample;
+        args.ai_sample_seed = ai.sample_seed;
+        args.ai_sample_by_segment = ai.sample_by_segment;
+    }
     let base = exports
         .dir
         .as_deref()
@@ -623,6 +644,11 @@ pub async fn run_in(
         rep.warn("another run of this task is active – writing to a timestamped folder instead of overwriting");
     }
     let args = to_run_args(&effective, &ctx.paths, &exports, &ctx.export_dir);
+    if task.output.ai.as_ref().is_some_and(|ai| !ai.consent) {
+        rep.warn(
+            "AI tasks skipped – the task has no consent to send page contents to AI providers",
+        );
+    }
     rep.phase("validate");
     let mut plan = match plan::build_for_task_with_clock(
         &args,
@@ -638,6 +664,9 @@ pub async fn run_in(
     plan.api_secrets = Some(os_integrations::crawl_glue::SecretSnapshot(
         ctx.secrets.clone(),
     ));
+    if let Some(request) = &mut plan.evnxt {
+        request.task_consent = task.output.evnxt.as_ref().and_then(|e| e.consent.clone());
+    }
     if let Some(profile) = task
         .crawl
         .auth_profile
@@ -684,36 +713,72 @@ pub async fn run_in(
             .timeout_min
             .map(|m| Duration::from_secs_f64(f64::from(m) * 60.0 * ctx.timeout_scale));
         let timed_out = Arc::clone(&timed_out);
+        let rep = Arc::clone(&rep);
+        let began = clock.monotonic();
         tokio::spawn(async move {
-            let began = tokio::time::Instant::now();
-            let mut last_beat = began;
+            let mut last_beat = tokio::time::Instant::now();
+            let mut over_limit = false;
             loop {
                 tokio::time::sleep(poll).await;
                 if history.cancel_requested(&task_id, &run_id) {
                     signals.request_stop();
                 }
                 if let Some(limit) = timeout {
-                    if began.elapsed() >= limit && !timed_out.swap(true, Ordering::SeqCst) {
+                    // OUT-286: Zeit in der Pause zählt nicht mit; dafür gibt es die Pause-Höchstdauer.
+                    let now = clock.monotonic();
+                    let active = now.saturating_sub(began + rep.paused_time(now));
+                    // Erst der zweite Durchgang in Folge zählt: Springt die Uhr, während eine Pause angenommen wird, kennt der
+                    // erste ihren Beginn vielleicht noch nicht.
+                    let before = std::mem::replace(&mut over_limit, active >= limit);
+                    if before && over_limit && !timed_out.swap(true, Ordering::SeqCst) {
                         signals.request_stop();
                     }
                 }
-                if last_beat.elapsed() >= beat {
+                // OUT-286: Zustand und Crawl des Laufs stehen in der Historie, damit die App ihn steuern kann.
+                let (crawl, paused) = rep.run_state();
+                let result = if paused {
+                    RunResult::Paused
+                } else {
+                    RunResult::Running
+                };
+                let before = live.snapshot();
+                let changed =
+                    before.result != result || (before.crawl_id.is_none() && crawl.is_some());
+                if changed || last_beat.elapsed() >= beat {
                     last_beat = tokio::time::Instant::now();
-                    live.update(|r| r.heartbeat_at = clock.now().to_db());
+                    live.update(|r| {
+                        r.heartbeat_at = clock.now().to_db();
+                        r.result = result;
+                        r.crawl_id = crawl.map(|id| id.to_string());
+                    });
                     live.write();
                 }
             }
         })
     };
 
-    let mut outcome =
-        exec::execute_with_clock(plan, Arc::clone(&rep), signals.clone(), ctx.clock.clone()).await;
+    let mut outcome = Box::pin(exec::execute_with_clock(
+        plan,
+        Arc::clone(&rep),
+        signals.clone(),
+        ctx.clock.clone(),
+    ))
+    .await;
     watcher.abort();
     let _ = watcher.await;
     let timeout_hit = timed_out.load(Ordering::SeqCst) && outcome.exit == Exit::Interrupted;
 
-    // Höchstlaufzeit erreicht (OUT-171 [P2]): Exporte des bisherigen Stands, Ergebnis mit Warnungen.
-    if timeout_hit {
+    // Höchstlaufzeit während des Sendens: Crawl und Exporte sind fertig, nur das Senden steht aus (CLOUD-015).
+    if let (true, Some(run)) = (timeout_hit, &outcome.evnxt) {
+        if let Some(id) = outcome.crawl_id.as_deref().and_then(|id| id.parse().ok()) {
+            crate::evnxt::keep_pending(&ctx.paths, &id, run);
+        }
+        rep.warn(format!(
+            "max runtime of {} min reached – sending to evnxt was stopped and is pending",
+            task.execution.timeout_min.unwrap_or(0)
+        ));
+    } else if timeout_hit {
+        // Höchstlaufzeit erreicht (OUT-171 [P2]): Exporte des bisherigen Stands, Ergebnis mit Warnungen.
         if let (Some(path), true) = (outcome.crawl_path.clone(), plan_exports_for_timeout.0) {
             let mut again = plan_exports_for_timeout.1.clone();
             again.crawl = None;
@@ -724,13 +789,27 @@ pub async fn run_in(
             again.overwrite = true;
             again.config = None;
             again.set.clear();
+            again.send_evnxt = None;
+            again.accept_publish_warning = false;
+            // Nach Ablauf der Zeit beginnt kein neuer KI-Lauf.
+            again.ai_consent = false;
+            again.ai_tasks = None;
+            again.ai_questions = None;
+            again.use_ai = false;
+            again.use_embeddings = false;
+            again.api_budget = None;
+            again.ai_budget = None;
+            again.ai_reuse_cache = None;
+            again.ai_sample = None;
+            again.ai_sample_seed = None;
+            again.ai_sample_by_segment = false;
             if let Ok(second) = plan::build_for_task(&again, ctx.paths.clone(), &rep, exports.batch)
             {
                 let crawled = outcome.crawled;
                 let crawl_id = outcome.crawl_id.clone();
                 let crawl_path = outcome.crawl_path.clone();
                 let signals2 = Signals::manual(CancelToken::new());
-                outcome = exec::execute(second, Arc::clone(&rep), signals2).await;
+                outcome = Box::pin(exec::execute(second, Arc::clone(&rep), signals2)).await;
                 outcome.crawled = outcome.crawled.or(crawled);
                 outcome.crawl_id = outcome.crawl_id.or(crawl_id);
                 outcome.crawl_path = outcome.crawl_path.or(crawl_path);
@@ -740,11 +819,15 @@ pub async fn run_in(
             "max runtime of {} min reached – exports reflect the crawl state so far",
             task.execution.timeout_min.unwrap_or(0)
         ));
+        if task.output.evnxt.is_some() {
+            rep.warn("not sent to evnxt: the crawl is not finished");
+        }
     }
 
     live.update(|r| {
         r.crawl_id = outcome.crawl_id.clone();
         r.urls_crawled = outcome.crawled;
+        r.evnxt = outcome.evnxt.clone();
     });
 
     let crawled_ok = matches!(outcome.exit, Exit::Ok | Exit::ExportFailed) || timeout_hit;

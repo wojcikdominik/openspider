@@ -83,12 +83,14 @@ config-page-segments = Segments
 config-page-analysis = Crawl analysis
 config-page-change-detection = Change detection
 config-page-profiles = Profiles
+config-page-issues = Issues
 
 config-msg-config-validation = { $detail }
 config-msg-config-pause-required = Pause the crawl to change this setting.
 config-msg-config-new-crawl-required = This setting can only be changed in a new crawl.
 config-msg-config-type = A value has the wrong type.
 config-msg-config-recompute = The changed settings could not be applied to the stored data.
+config-msg-regex = Invalid regular expression: { $detail }
 config-msg-rule-pattern = A regular expression is invalid.
 config-msg-robots-load = The robots.txt file could not be loaded. { $detail }
 config-msg-url = The URL is not valid. { $detail }

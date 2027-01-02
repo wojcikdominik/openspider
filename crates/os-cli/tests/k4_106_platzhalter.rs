@@ -3,16 +3,12 @@ mod common;
 
 use common::Env;
 
-/// Die in 1.1 nicht angebotenen KI-Platzhalter (Exporte, Berichte, Tab, Filter).
-const HIDDEN: [&str; 19] = [
-    "AI:Embeddings",
+/// Die nicht angebotenen KI-Platzhalter (Exporte, Berichte, Filter).
+const HIDDEN: [&str; 13] = [
     "AI:All Generated Images",
     "AI:All Generated Audio",
-    "AI:Action Plan",
     "AI:AI Crawler Accessibility",
     "AI:AI Search Readiness",
-    "AI:All",
-    "AI:Errors",
     "AI Search:Blocked For AI Search Bots",
     "AI Search:Blocked For AI User Fetchers",
     "AI Search:Blocked For AI Training Only",
@@ -22,9 +18,6 @@ const HIDDEN: [&str; 19] = [
     "AI Search:Links Only Via JavaScript",
     "AI Search:Headings Only Via JavaScript",
     "AI Search:Structured Data Only Via JavaScript",
-    // K4-106-N2: Element-Filter ohne Funktion in 1.1.
-    "AI Suggestions:H1",
-    "AI Suggestions:Alt Text",
 ];
 
 /// Datenordner mit Schalter „KI“ an (Standard ab 1.1), Sprache Englisch.
@@ -73,6 +66,13 @@ fn the_cli_lists_no_ai_placeholder_with_the_switch_on() {
         "AI Decisions:All Answers",
         "AI:AI Crawler Access",
         "AI Search:Missing llms.txt",
+        // Seit 1.2 gebaut (INTEG-174, OUT-069, AI-073, AI-074).
+        "AI:All",
+        "AI:Errors",
+        "AI:Embeddings",
+        "AI:Action Plan",
+        "AI Suggestions:H1",
+        "AI Suggestions:Alt Text",
     ] {
         assert!(all.iter().any(|l| l == name), "{name} fehlt");
     }
@@ -81,15 +81,15 @@ fn the_cli_lists_no_ai_placeholder_with_the_switch_on() {
 // spec: UI-004 [M4]
 // spec: AI-022
 // spec: AI-023
-// Nachtrag K4-106, zweites Kriterium: `openspider --help` enthält keine Überschrift „KI“ und keine interne Kennung (auch
-// mit Schalter an); eine ausgeblendete KI-Option wird weiter erkannt und mit der bisherigen Meldung abgelehnt.
+// Nachtrag K4-106, zweites Kriterium, seit 1.2 (Nachtrag 02.12.2026, AI-022): Mit Schalter an nennt `openspider --help` die
+// KI-Optionen unter „KI“, weiter ohne interne Kennung; mit Schalter aus fehlen sie und werden mit Hinweis abgelehnt.
 #[test]
-fn the_help_has_no_ai_heading_and_hidden_options_are_still_rejected() {
+fn the_help_lists_the_ai_options_only_with_the_switch_on() {
     let env = env_on();
     let run = env.run(&["--help"]);
     assert_eq!(run.code, 0, "{}", run.dump());
     assert!(
-        !run.stdout.lines().any(|l| l.trim_end() == "KI:"),
+        run.stdout.lines().any(|l| l.trim_end() == "KI:"),
         "{}",
         run.stdout
     );
@@ -101,13 +101,13 @@ fn the_help_has_no_ai_heading_and_hidden_options_are_still_rejected() {
         );
     }
     for flag in ["--use-ai", "--ai-consent", "--ai-budget", "--export-query"] {
-        assert!(!run.stdout.contains(flag), "{flag} in --help");
+        assert!(run.stdout.contains(flag), "{flag} fehlt in --help");
     }
-    let run = env.run(&["--crawl", "http://site.test/", "--ai-consent"]);
+    let off = Env::new();
+    let run = off.run(&["--crawl", "http://site.test/", "--ai-consent"]);
     assert_eq!(run.code, 2, "{}", run.dump());
     assert!(
-        run.stderr
-            .contains("--ai-consent wird in dieser Version noch nicht unterstützt"),
+        run.stderr.contains("--ai-consent: ") && run.stderr.contains("ausgeschaltet"),
         "{}",
         run.dump()
     );

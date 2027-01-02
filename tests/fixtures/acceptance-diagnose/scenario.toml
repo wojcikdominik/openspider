@@ -1,0 +1,531 @@
+# Unabhängige Abnahme AGENT-022 (Crawl-Diagnose), Zahlen aus dem Spec-Text der Testfixture hergeleitet.
+#
+#   a.diag.test  Startseite; robots.txt sperrt /intern/ (30 Links); 12 Ketten /kette/<n> -> /kette/<n>/b -> /ziel/<n>;
+#                eine Schleife /schleife/a <-> /schleife/b
+#   b.diag.test  40 Seiten: Startseite, 26 mit 200, 10 mit 500 (25 %), 3 antworten erst nach 30 s (Zeitüberschreitung)
+#   c.diag.test  4 Seiten, fest 429 (laut Klarstellung vom 29.12.2026 erlaubt)
+#
+# Die zwei Seiten mit abgebrochenem Rendering trägt der Test nach dem Crawl in die Datei ein (ohne Chromium).
+
+[[route]]
+host = "a.diag.test"
+path = "/robots.txt"
+content_type = "text/plain"
+body = '''User-agent: *
+Disallow: /intern/
+'''
+
+[[route]]
+host = "a.diag.test"
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Start</title></head><body><h1>Start</h1><a href="/intern/1">/intern/1</a> <a href="/intern/2">/intern/2</a> <a href="/intern/3">/intern/3</a> <a href="/intern/4">/intern/4</a> <a href="/intern/5">/intern/5</a> <a href="/intern/6">/intern/6</a> <a href="/intern/7">/intern/7</a> <a href="/intern/8">/intern/8</a> <a href="/intern/9">/intern/9</a> <a href="/intern/10">/intern/10</a> <a href="/intern/11">/intern/11</a> <a href="/intern/12">/intern/12</a> <a href="/intern/13">/intern/13</a> <a href="/intern/14">/intern/14</a> <a href="/intern/15">/intern/15</a> <a href="/intern/16">/intern/16</a> <a href="/intern/17">/intern/17</a> <a href="/intern/18">/intern/18</a> <a href="/intern/19">/intern/19</a> <a href="/intern/20">/intern/20</a> <a href="/intern/21">/intern/21</a> <a href="/intern/22">/intern/22</a> <a href="/intern/23">/intern/23</a> <a href="/intern/24">/intern/24</a> <a href="/intern/25">/intern/25</a> <a href="/intern/26">/intern/26</a> <a href="/intern/27">/intern/27</a> <a href="/intern/28">/intern/28</a> <a href="/intern/29">/intern/29</a> <a href="/intern/30">/intern/30</a> <a href="/kette/1">/kette/1</a> <a href="/kette/2">/kette/2</a> <a href="/kette/3">/kette/3</a> <a href="/kette/4">/kette/4</a> <a href="/kette/5">/kette/5</a> <a href="/kette/6">/kette/6</a> <a href="/kette/7">/kette/7</a> <a href="/kette/8">/kette/8</a> <a href="/kette/9">/kette/9</a> <a href="/kette/10">/kette/10</a> <a href="/kette/11">/kette/11</a> <a href="/kette/12">/kette/12</a> <a href="/schleife/a">/schleife/a</a> <a href="http://b.diag.test/">http://b.diag.test/</a> <a href="http://c.diag.test/1">http://c.diag.test/1</a> <a href="http://c.diag.test/2">http://c.diag.test/2</a> <a href="http://c.diag.test/3">http://c.diag.test/3</a> <a href="http://c.diag.test/4">http://c.diag.test/4</a></body></html>'''
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/1"
+status = 301
+location = "/kette/1/b"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/1/b"
+status = 301
+location = "/ziel/1"
+
+[[route]]
+host = "a.diag.test"
+path = "/ziel/1"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ziel 1</title></head><body><h1>Ziel 1</h1></body></html>'''
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/2"
+status = 301
+location = "/kette/2/b"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/2/b"
+status = 301
+location = "/ziel/2"
+
+[[route]]
+host = "a.diag.test"
+path = "/ziel/2"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ziel 2</title></head><body><h1>Ziel 2</h1></body></html>'''
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/3"
+status = 301
+location = "/kette/3/b"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/3/b"
+status = 301
+location = "/ziel/3"
+
+[[route]]
+host = "a.diag.test"
+path = "/ziel/3"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ziel 3</title></head><body><h1>Ziel 3</h1></body></html>'''
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/4"
+status = 301
+location = "/kette/4/b"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/4/b"
+status = 301
+location = "/ziel/4"
+
+[[route]]
+host = "a.diag.test"
+path = "/ziel/4"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ziel 4</title></head><body><h1>Ziel 4</h1></body></html>'''
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/5"
+status = 301
+location = "/kette/5/b"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/5/b"
+status = 301
+location = "/ziel/5"
+
+[[route]]
+host = "a.diag.test"
+path = "/ziel/5"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ziel 5</title></head><body><h1>Ziel 5</h1></body></html>'''
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/6"
+status = 301
+location = "/kette/6/b"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/6/b"
+status = 301
+location = "/ziel/6"
+
+[[route]]
+host = "a.diag.test"
+path = "/ziel/6"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ziel 6</title></head><body><h1>Ziel 6</h1></body></html>'''
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/7"
+status = 301
+location = "/kette/7/b"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/7/b"
+status = 301
+location = "/ziel/7"
+
+[[route]]
+host = "a.diag.test"
+path = "/ziel/7"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ziel 7</title></head><body><h1>Ziel 7</h1></body></html>'''
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/8"
+status = 301
+location = "/kette/8/b"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/8/b"
+status = 301
+location = "/ziel/8"
+
+[[route]]
+host = "a.diag.test"
+path = "/ziel/8"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ziel 8</title></head><body><h1>Ziel 8</h1></body></html>'''
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/9"
+status = 301
+location = "/kette/9/b"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/9/b"
+status = 301
+location = "/ziel/9"
+
+[[route]]
+host = "a.diag.test"
+path = "/ziel/9"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ziel 9</title></head><body><h1>Ziel 9</h1></body></html>'''
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/10"
+status = 301
+location = "/kette/10/b"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/10/b"
+status = 301
+location = "/ziel/10"
+
+[[route]]
+host = "a.diag.test"
+path = "/ziel/10"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ziel 10</title></head><body><h1>Ziel 10</h1></body></html>'''
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/11"
+status = 301
+location = "/kette/11/b"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/11/b"
+status = 301
+location = "/ziel/11"
+
+[[route]]
+host = "a.diag.test"
+path = "/ziel/11"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ziel 11</title></head><body><h1>Ziel 11</h1></body></html>'''
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/12"
+status = 301
+location = "/kette/12/b"
+
+[[route]]
+host = "a.diag.test"
+path = "/kette/12/b"
+status = 301
+location = "/ziel/12"
+
+[[route]]
+host = "a.diag.test"
+path = "/ziel/12"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ziel 12</title></head><body><h1>Ziel 12</h1></body></html>'''
+
+[[route]]
+host = "a.diag.test"
+path = "/schleife/a"
+status = 302
+location = "/schleife/b"
+
+[[route]]
+host = "a.diag.test"
+path = "/schleife/b"
+status = 302
+location = "/schleife/a"
+
+[[route]]
+host = "b.diag.test"
+path = "/"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>B</title></head><body><h1>B</h1><a href="/ok/1">/ok/1</a> <a href="/ok/2">/ok/2</a> <a href="/ok/3">/ok/3</a> <a href="/ok/4">/ok/4</a> <a href="/ok/5">/ok/5</a> <a href="/ok/6">/ok/6</a> <a href="/ok/7">/ok/7</a> <a href="/ok/8">/ok/8</a> <a href="/ok/9">/ok/9</a> <a href="/ok/10">/ok/10</a> <a href="/ok/11">/ok/11</a> <a href="/ok/12">/ok/12</a> <a href="/ok/13">/ok/13</a> <a href="/ok/14">/ok/14</a> <a href="/ok/15">/ok/15</a> <a href="/ok/16">/ok/16</a> <a href="/ok/17">/ok/17</a> <a href="/ok/18">/ok/18</a> <a href="/ok/19">/ok/19</a> <a href="/ok/20">/ok/20</a> <a href="/ok/21">/ok/21</a> <a href="/ok/22">/ok/22</a> <a href="/ok/23">/ok/23</a> <a href="/ok/24">/ok/24</a> <a href="/ok/25">/ok/25</a> <a href="/ok/26">/ok/26</a> <a href="/fehler/1">/fehler/1</a> <a href="/fehler/2">/fehler/2</a> <a href="/fehler/3">/fehler/3</a> <a href="/fehler/4">/fehler/4</a> <a href="/fehler/5">/fehler/5</a> <a href="/fehler/6">/fehler/6</a> <a href="/fehler/7">/fehler/7</a> <a href="/fehler/8">/fehler/8</a> <a href="/fehler/9">/fehler/9</a> <a href="/fehler/10">/fehler/10</a> <a href="/langsam/1">/langsam/1</a> <a href="/langsam/2">/langsam/2</a> <a href="/langsam/3">/langsam/3</a></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/1"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/1</title></head><body><h1>ok/1</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/2"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/2</title></head><body><h1>ok/2</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/3"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/3</title></head><body><h1>ok/3</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/4"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/4</title></head><body><h1>ok/4</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/5"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/5</title></head><body><h1>ok/5</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/6"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/6</title></head><body><h1>ok/6</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/7"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/7</title></head><body><h1>ok/7</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/8"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/8</title></head><body><h1>ok/8</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/9"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/9</title></head><body><h1>ok/9</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/10"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/10</title></head><body><h1>ok/10</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/11"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/11</title></head><body><h1>ok/11</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/12"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/12</title></head><body><h1>ok/12</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/13"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/13</title></head><body><h1>ok/13</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/14"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/14</title></head><body><h1>ok/14</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/15"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/15</title></head><body><h1>ok/15</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/16"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/16</title></head><body><h1>ok/16</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/17"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/17</title></head><body><h1>ok/17</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/18"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/18</title></head><body><h1>ok/18</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/19"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/19</title></head><body><h1>ok/19</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/20"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/20</title></head><body><h1>ok/20</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/21"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/21</title></head><body><h1>ok/21</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/22"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/22</title></head><body><h1>ok/22</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/23"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/23</title></head><body><h1>ok/23</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/24"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/24</title></head><body><h1>ok/24</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/25"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/25</title></head><body><h1>ok/25</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/ok/26"
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ok/26</title></head><body><h1>ok/26</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler/1"
+status = 500
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Error</title></head><body><h1>Error</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler/2"
+status = 500
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Error</title></head><body><h1>Error</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler/3"
+status = 500
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Error</title></head><body><h1>Error</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler/4"
+status = 500
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Error</title></head><body><h1>Error</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler/5"
+status = 500
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Error</title></head><body><h1>Error</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler/6"
+status = 500
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Error</title></head><body><h1>Error</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler/7"
+status = 500
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Error</title></head><body><h1>Error</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler/8"
+status = 500
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Error</title></head><body><h1>Error</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler/9"
+status = 500
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Error</title></head><body><h1>Error</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/fehler/10"
+status = 500
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Error</title></head><body><h1>Error</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/langsam/1"
+delay_ms = 30000
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>late</title></head><body><h1>late</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/langsam/2"
+delay_ms = 30000
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>late</title></head><body><h1>late</h1></body></html>'''
+
+[[route]]
+host = "b.diag.test"
+path = "/langsam/3"
+delay_ms = 30000
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>late</title></head><body><h1>late</h1></body></html>'''
+
+[[route]]
+host = "c.diag.test"
+path = "/1"
+status = 429
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Too many</title></head><body><h1>Too many</h1></body></html>'''
+
+[[route]]
+host = "c.diag.test"
+path = "/2"
+status = 429
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Too many</title></head><body><h1>Too many</h1></body></html>'''
+
+[[route]]
+host = "c.diag.test"
+path = "/3"
+status = 429
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Too many</title></head><body><h1>Too many</h1></body></html>'''
+
+[[route]]
+host = "c.diag.test"
+path = "/4"
+status = 429
+content_type = "text/html; charset=utf-8"
+body = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Too many</title></head><body><h1>Too many</h1></body></html>'''

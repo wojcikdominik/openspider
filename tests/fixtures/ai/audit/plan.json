@@ -1,0 +1,69 @@
+{
+  "input": {
+    "options": {"language": "de", "scope": "top20", "audience": "implementation", "segment": null, "examples": true},
+    "site": "https://www.example.com/",
+    "crawlDate": "2026-12-20",
+    "totalIssues": 3,
+    "facts": {
+      "issues": {
+        "page-titles-missing": {"count": 1237, "pct": 12.5, "indexable_count": 1200, "clicks": 4500},
+        "h1-missing": {"count": 12, "pct": null, "indexable_count": 9, "clicks": 0}
+      },
+      "overview": [
+        {"section": "Summary", "item": "Total URLs Crawled", "urls": 9896, "pct": 100.0},
+        {"section": "Summary", "item": "Total URLs Blocked", "urls": 0, "pct": 0.0},
+        {"section": "H1", "item": "Missing", "urls": 12, "pct": 0.12}
+      ],
+      "segments": [
+        {"name": "Shop | <b>*neu*</b>", "urls": 400, "indexable": 390, "issues": 37}
+      ]
+    },
+    "issues": [
+      {
+        "id": "page-titles-missing",
+        "name": "Page Titles: Missing",
+        "issueType": "Issue",
+        "priority": "High",
+        "description": "Seiten ohne Titel.",
+        "howToFix": "Titel ergänzen.",
+        "examples": [
+          "https://www.example.com/a?x=1&y=%22",
+          "https://www.example.org/`fremd`|x"
+        ]
+      },
+      {
+        "id": "h1-missing",
+        "name": "H1: Missing",
+        "issueType": "Issue",
+        "priority": "Medium",
+        "description": "Seiten ohne H1.",
+        "howToFix": "H1 ergänzen.",
+        "examples": []
+      }
+    ]
+  },
+  "summary": {"text": "Zuerst die Titel: {{count:page-titles-missing}} Seiten ({{pct:page-titles-missing}}) haben keinen.", "checked": true},
+  "actions": [
+    {
+      "issueIds": ["page-titles-missing", "h1-missing"],
+      "title": "Titel <script>alert(1)</script> ergänzen",
+      "rationale": "Ohne Titel fehlt [der Text](https://example.org) im Suchergebnis.",
+      "steps": ["Vorlage *prüfen*", "{{count:page-titles-missing}} Titel schreiben"],
+      "effort": "M",
+      "checked": true,
+      "ai": true
+    },
+    {
+      "issueIds": ["h1-missing"],
+      "title": "H1: Missing",
+      "rationale": "Seiten ohne H1.",
+      "steps": ["H1 ergänzen."],
+      "effort": null,
+      "checked": false,
+      "ai": false
+    }
+  ],
+  "model": "openai/gpt-6-luna",
+  "policy": "eu-only",
+  "createdAt": "2026-12-27T09:30:00.000Z"
+}

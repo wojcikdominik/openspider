@@ -1187,6 +1187,8 @@ Alle Filter dieses Abschnitts werden in der Crawl-Analyse berechnet (siehe Konve
 | `dfs_llm` | Domain-, Seiten-, Keyword- und Verlaufswerte; Erwähnungs-Details mit LLM-Fragen und -Antworten (Fremdinhalte, D4S-055) | (Abfragetyp, Ziel, Plattform, Markt); Fremdinhalte löschbar über „Erwähnungs-Details löschen“ |
 | `dfs_cost_log` | Kostenprotokoll DataForSEO (D4S-014) | Zeit, Modul, Endpunkt, Modus, Zweck, Ziele, Zeilen, Reservierung und Kosten in Mikro-USD, Status-Code, Herkunft, Task-ID; KI-Kosten stehen getrennt in `ai_requests` (08, AI-014) |
 
+**Nachtrag 22.12.2026:** Spalten, Schlüssel und Indizes stehen in `docs/plan/M4.md` 4.7.1 (Paket M4-R0a). Kennzahlen und Status je URL liegen in `api_values` und `api_status` mit `source = 'dataforseo'`.
+
 Zugangsdaten, Basic-Auth-Header und vollständige Request-Bodies werden nie in der Crawl-Datei gespeichert. URLs mit Query-String oder Userinfo erscheinen nur dann in `dfs_*`-Tabellen, wenn sie nach D4S-010 gesendet werden durften.
 
 ---

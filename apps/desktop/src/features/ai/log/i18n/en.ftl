@@ -49,3 +49,4 @@ ai-log-err-newer = The file comes from a newer OpenSpider version (schema { $fou
 ai-log-err-missing = The file was not found: { $path }
 ai-log-err-preview-off = AI is switched off.
 ai-log-err-other = Action failed ({ $code }).
+ai-log-cost-unknown = unknown

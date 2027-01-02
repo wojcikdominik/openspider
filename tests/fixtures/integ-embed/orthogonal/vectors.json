@@ -1,0 +1,12 @@
+{
+ "description": "5 nahezu gleiche und 1 orthogonaler Vektor (INTEG-182).",
+ "dimensions": 3,
+ "pages": [
+  {"address": "https://embed.test/nah-1", "vector": [1.0, -0.02, 0.0]},
+  {"address": "https://embed.test/nah-2", "vector": [1.0, -0.01, 0.0]},
+  {"address": "https://embed.test/nah-3", "vector": [1.0, 0.0, 0.0]},
+  {"address": "https://embed.test/nah-4", "vector": [1.0, 0.01, 0.0]},
+  {"address": "https://embed.test/nah-5", "vector": [1.0, 0.02, 0.0]},
+  {"address": "https://embed.test/fern", "vector": [0.0, 0.0, 1.0]}
+ ]
+}

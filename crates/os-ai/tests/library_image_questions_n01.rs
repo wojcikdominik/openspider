@@ -1,7 +1,6 @@
-//! M4-N01 C16 (a) (08 AI-030, Nachtrag 28.11.2026, N01 E17): In 1.1 weist die Benutzerbibliothek Bildfragen beim
-//! Speichern und beim Import ab – Fehler mit Feldangabe `subject` und dem Hinweis „Bildfragen werden in dieser Version
-//! nicht unterstützt“ (en „Image questions are not supported in this version“), nichts gespeichert. Fixture: gültige
-//! Bildfrage (`subject = image`, Eingaben `image`, `alt`, `image_context`) und eine Seitenfrage.
+//! Bildfragen in der Benutzerbibliothek (08 AI-030, Nachtrag 22.12.2026; hebt M4-N01 C16 (a) auf): Speichern und Import
+//! sind zulässig; ungültige Bildfragen werden weiter mit Feldangabe abgelehnt. Fixture: gültige Bildfrage
+//! (`subject = image`, Eingaben `image`, `alt`, `image_context`) und eine Seitenfrage.
 
 use os_ai::decisions::format::{parse, parse_value, FieldError, QuestionDef};
 use os_ai::decisions::library::{
@@ -35,17 +34,16 @@ fn page_question() -> QuestionDef {
     .unwrap()
 }
 
-fn assert_image_rejected(err: LibraryError) {
-    match err {
-        LibraryError::Invalid { errors, .. } => assert_eq!(
-            errors,
-            [FieldError::new(
-                IMAGE_UNSUPPORTED_FIELD,
-                IMAGE_UNSUPPORTED_EN
-            )]
-        ),
-        other => panic!("erwartet Feldfehler subject, erhalten {other:?}"),
-    }
+/// Eine Bildfrage ohne das Feld `image` bzw. mit einem Seitenfeld: weiter abgelehnt, mit Feldangabe `inputs`.
+fn broken_images() -> Vec<String> {
+    [json!(["alt"]), json!(["image", "page_text"])]
+        .into_iter()
+        .map(|inputs| {
+            let mut q = image_json("alt-broken");
+            q["inputs"] = inputs;
+            q.to_string()
+        })
+        .collect()
 }
 
 fn user_ids(lib: &Library) -> Vec<String> {
@@ -68,41 +66,48 @@ fn hint_texts_and_field_follow_the_spec() {
 }
 
 // spec: AI-030 [M4]
-// Die Bildfrage selbst ist gültig (Format und Prüfregeln bleiben gebaut); Speichern in der Benutzerbibliothek → Fehler mit
-// Feldangabe `subject`, die Bibliothek bleibt unverändert. Eine Seitenfrage wird weiter gespeichert.
+// Umgeschrieben auf das Verhalten ab 1.2 (08 AI-030, Nachtrag 22.12.2026): Ja des Nutzers vom 22.12.2026 (K2-63).
+// Speichern einer gültigen Bildfrage → in der Bibliothek, eine Änderung erhöht die Version wie bei Seitenfragen.
 #[test]
-fn saving_an_image_question_is_rejected_and_nothing_is_stored() {
+fn saving_an_image_question_stores_it_like_a_page_question() {
     let image = parse_value(&image_json("alt-fits")).expect("gültige Bildfrage");
     let mut lib = Library::new(vec![], vec![page_question()]).unwrap();
-    let before = user_ids(&lib);
-    assert_image_rejected(lib.save_user(image).unwrap_err());
-    assert_eq!(user_ids(&lib), before);
-    assert!(lib.get("alt-fits").is_none());
-    let mut changed = page_question();
-    changed.instructions = "The page reports that nothing was found.".into();
-    lib.save_user(changed)
-        .expect("Seitenfrage weiter speicherbar");
+    lib.save_user(image.clone()).expect("speicherbar");
+    assert_eq!(user_ids(&lib), ["alt-fits", "my-soft-404"]);
+    assert_eq!(lib.get("alt-fits").unwrap().1, &image);
+    let mut changed = image;
+    changed.instructions = "The alt text names what the image shows.".into();
+    assert!(lib.save_user(changed.clone()).unwrap().version > changed.version);
+    let mut page = page_question();
+    page.instructions = "The page reports that nothing was found.".into();
+    lib.save_user(page).expect("Seitenfrage weiter speicherbar");
 }
 
 // spec: AI-030 [M4]
-// Kriterium (a): Import einer gültigen Bildfrage im Bibliotheksdialog → Fehler mit Feldangabe `subject` und dem
-// Hinweis, die Benutzerbibliothek ist unverändert – auch wenn schon eine Benutzerfrage mit derselben `id` besteht (kein
-// Konfliktdialog).
+// Umgeschrieben auf das Verhalten ab 1.2 (08 AI-030, Nachtrag 22.12.2026): Ja des Nutzers vom 22.12.2026 (K2-63).
+// Import einer gültigen Bildfrage → aufgenommen; dieselbe `id` mit anderer Definition → Konflikt, nichts überschrieben;
+// eine ungültige Bildfrage → Fehler mit Feldangabe, die Bibliothek ist unverändert.
 #[test]
-fn importing_an_image_question_is_rejected_and_the_library_is_unchanged() {
+fn importing_an_image_question_adds_it_and_broken_ones_are_rejected() {
     let text = image_json("alt-fits").to_string();
-    assert!(parse(&text).is_ok(), "Datei ist eine gültige Bildfrage");
     let mut lib = Library::new(vec![], vec![page_question()]).unwrap();
+    assert!(matches!(lib.import(&text).unwrap(), Import::Added(_)));
+    assert_eq!(user_ids(&lib), ["alt-fits", "my-soft-404"]);
     let before: Vec<QuestionDef> = lib.user().cloned().collect();
-    assert_image_rejected(lib.import(&text).unwrap_err());
     let same_id = image_json("my-soft-404").to_string();
-    assert_image_rejected(lib.import(&same_id).unwrap_err());
+    assert!(!matches!(lib.import(&same_id).unwrap(), Import::Added(_)));
+    for broken in broken_images() {
+        assert!(parse(&broken).is_err());
+        match lib.import(&broken).unwrap_err() {
+            LibraryError::Invalid { errors, .. } => assert!(
+                errors
+                    .iter()
+                    .any(|e: &FieldError| e.field.starts_with("/inputs")),
+                "{errors:?}"
+            ),
+            other => panic!("erwartet Feldfehler inputs, erhalten {other:?}"),
+        }
+    }
     let after: Vec<QuestionDef> = lib.user().cloned().collect();
     assert_eq!(after, before);
-
-    // Gegenprobe: eine neue Seitenfrage wird importiert.
-    let mut page = page_question();
-    page.id = "my-other".into();
-    let page_text = serde_json::to_string(&page).unwrap();
-    assert!(matches!(lib.import(&page_text).unwrap(), Import::Added(_)));
 }

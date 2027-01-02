@@ -1,0 +1,16 @@
+{
+  "$schema": "https://raw.githubusercontent.com/wojcikdominik/openspider/main/docs/spec/schemas/osconfig.schema.json",
+  "schema_version": 2,
+  "limits": {
+    "pattern_rules": [
+      "/ok/.*",
+      "/(offen"
+    ],
+    "pattern_id_min_length": 4
+  },
+  "trap_guard": {
+    "evidence_pages": 1001,
+    "content_share": 0,
+    "level_factor": 1.0
+  }
+}

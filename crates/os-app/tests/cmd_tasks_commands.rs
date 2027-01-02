@@ -555,3 +555,40 @@ async fn aborting_a_scheduler_run_writes_the_marker() {
         .unwrap();
     assert_eq!(status.state, OpState::Cancelled);
 }
+
+// Neue Aufgaben speichern die Start-URL ohne Zugangsdaten; eine von früher bleibt als Datei gleich und zeigt sie nicht.
+// spec: CRAWL-001
+// spec: OUT-225
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_keeps_no_credentials_of_its_start_url() {
+    let s = setup();
+    let mut def = def_json(&s.dir.path().join("exports"));
+    def["crawl"]["source"] =
+        json!({ "kind": "spider", "url": "https://nutzer:geheim-001@site.test/a" });
+    let info = ok(&s.app, "tasks.save", json!({ "task": def })).await;
+    let id = info["id"].as_str().unwrap();
+    let got = ok(&s.app, "tasks.get", json!({ "id": id })).await;
+    assert_eq!(got["crawl"]["source"]["url"], "https://site.test/a");
+
+    let store = os_sched::tasks::TaskStore::in_settings(s.dir.path());
+    let mut task = store.get(id).unwrap();
+    let url = "https://nutzer:geheim-001@site.test/b".to_string();
+    task.crawl.source = os_sched::tasks::model::Source::Spider { url };
+    let stored = store.save(task).unwrap();
+    let got = ok(&s.app, "tasks.get", json!({ "id": id })).await;
+    assert_eq!(got["crawl"]["source"]["url"], "https://site.test/b");
+    assert_eq!(store.get(id).unwrap().crawl, stored.crawl);
+
+    let mut list = def.clone();
+    list["name"] = json!("Liste");
+    list["crawl"]["source"] = json!({
+        "kind": "list", "path": "https://nutzer:geheim-001@site.test/sitemap.xml"
+    });
+    let info = ok(&s.app, "tasks.save", json!({ "task": list })).await;
+    let source = store
+        .get(info["id"].as_str().unwrap())
+        .unwrap()
+        .crawl
+        .source;
+    assert_eq!(source.list_sources(), ["https://site.test/sitemap.xml"]);
+}

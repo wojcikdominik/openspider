@@ -192,6 +192,15 @@ impl RuleSet {
         }
     }
 
+    /// Text der ersten Include-Zeile, die auf die URL passt; die übrigen werden nicht ausgewertet (Vorrangregeln des
+    /// Musterschlüssels, CRAWL-152).
+    pub(crate) fn first_include(&self, url: &str) -> Option<&str> {
+        self.include
+            .iter()
+            .find(|rule| self.matches(rule, RuleKind::Include, url))
+            .map(|rule| rule.text.as_str())
+    }
+
     /// Trefferzähler je Include-Zeile (Zeilentext, Treffer), in Listenreihenfolge ohne leere Zeilen.
     pub fn hits(&self) -> Vec<(String, u64)> {
         self.include

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Verstellte Schnittstellen</title>
+<script>function da(name){const p=document.createElement("p");p.id="da-"+name;p.dataset.zeit=+new Date();p.dataset.beginn=Math.ceil(performance.timeOrigin);document.body.append(p)}</script></head>
+<body><h1>Verstellte Schnittstellen</h1>
+<script>
+  // Die Seite ersetzt alles, womit sich Ruhe messen lässt; ihr später Inhalt braucht davon nichts.
+  // Der Takt hält das DOM bis dahin in Bewegung.
+  const kaputt = function () { throw new Error("verstellt"); };
+  window.MutationObserver = window.PerformanceObserver = kaputt;
+  MutationObserver.prototype = {};
+  performance.now = () => 0;
+  Date.now = () => 0;
+  let n = 0;
+  addEventListener("load", () => {
+    const uhr = setInterval(() => {
+      document.body.dataset.n = ++n;
+      if (n === 10) { clearInterval(uhr); da("spaet"); }
+    }, 300);
+    window.setTimeout = window.setInterval = window.requestAnimationFrame = kaputt;
+  });
+</script>
+</body></html>

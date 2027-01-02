@@ -5,7 +5,10 @@ use std::sync::{Arc, OnceLock, Weak};
 use futures_util::future::BoxFuture;
 use os_fetch::Fetch;
 use os_model::{CrawlConfig, ExtKey, ExtractedLink, LinkOrigin, LinkType, ParsedPage, Value};
-pub use os_render::{RenderError, RenderOpts, RenderedPage};
+pub use os_render::{
+    api::{IdleOpts, WaitResult},
+    RenderError, RenderOpts, RenderedPage,
+};
 use url::Url;
 
 /// Linux exposes threads as processes in sysinfo by default. Summing their
@@ -455,7 +458,7 @@ impl<F: Fetch> os_render::api::ResourcePolicy for Policy<F> {
                 // OUT-275: own reason, not counted as a blocked resource (CRAWL-083, TECH-102).
                 return Some(PRIVATE_TARGET);
             }
-            let check = sh.gate.check(&*sh.fetcher, &target).await;
+            let check = crate::robots_glue::check_robots(&sh, &target).await;
             if let Some((result, write)) = check.robots_fetch {
                 if crate::robots_glue::record_robots(&sh, result, write)
                     .await
@@ -516,7 +519,7 @@ impl<F: Fetch> os_render::api::ResourcePolicy for Policy<F> {
             if sh.fetcher.target_denial(&url).await.is_some() {
                 return false;
             }
-            let check = sh.gate.check(&*sh.fetcher, &url).await;
+            let check = crate::robots_glue::check_robots(&sh, &url).await;
             if let Some((result, write)) = check.robots_fetch {
                 if crate::robots_glue::record_robots(&sh, result, write)
                     .await
@@ -566,16 +569,21 @@ impl<F: Fetch> os_render::api::RequestIdentity for Identity<F> {
             let sh = self.sh.upgrade()?;
             let target = Url::parse(url).ok()?;
             self.auth.rendering_credentials(&target)?;
+            // CRAWL-115: Zugangsdaten können auch für einen fremden Host hinterlegt sein; eigene Header bekommt er nicht.
+            let foreign = crate::robots_glue::foreign(&sh, &target);
             let fetched = sh
                 .fetcher
-                .fetch(os_fetch::FetchRequest {
-                    url: target,
-                    purpose: os_fetch::FetchPurpose::Resource,
-                    cookies: self.cookies.clone(),
-                    max_body_bytes: crate::worker::page_body_limit(&sh.cfg),
-                    attempt: 1,
-                    body_limit: Default::default(),
-                })
+                .fetch_scoped(
+                    os_fetch::FetchRequest {
+                        url: target,
+                        purpose: os_fetch::FetchPurpose::Resource,
+                        cookies: self.cookies.clone(),
+                        max_body_bytes: crate::worker::page_body_limit(&sh.cfg),
+                        attempt: 1,
+                        body_limit: Default::default(),
+                    },
+                    foreign,
+                )
                 .await;
             let os_fetch::FetchOutcome::Response(response) = fetched.outcome else {
                 return None;
@@ -651,6 +659,11 @@ pub(crate) fn options<F: Fetch>(
         mobile: r.viewport.mobile,
         touch: r.viewport.touch,
         ajax_timeout_ms: (r.ajax_timeout_s * 1000.0).round() as u32,
+        idle: (r.wait_strategy == os_model::RenderWaitStrategy::NetworkIdle).then(|| IdleOpts {
+            window_ms: r.idle_window_ms,
+            max_ms: r.idle_max_s.saturating_mul(1000),
+            ignore_open_ms: r.idle_ignore_open_s.saturating_mul(1000),
+        }),
         page_timeout_ms: r.page_timeout_s.saturating_mul(1000),
         response_timeout_ms: cfg.advanced.response_timeout_s.saturating_mul(1000),
         screenshots: r.screenshots.enabled,
@@ -943,6 +956,20 @@ pub(crate) fn comparison(raw: &ParsedPage, dom: &ParsedPage) -> Vec<(ExtKey, Val
         ));
     }
     facts
+}
+
+/// `Render Wait Result` (CRAWL-150). Die feste Wartezeit hinterlässt keinen Fakt, damit die Crawl-Datei ohne die
+/// Strategie „Netzwerkruhe“ gleich bleibt; der JavaScript-Tab zeigt dann `Fixed`.
+pub(crate) fn wait_fact(result: WaitResult) -> Option<(ExtKey, Value)> {
+    let text = match result {
+        WaitResult::Fixed => return None,
+        WaitResult::Idle => "Idle",
+        WaitResult::MaxReached => "Max Reached",
+    };
+    Some((
+        ExtKey::new("render", "wait_result").expect("static key"),
+        Value::Text(text.into()),
+    ))
 }
 
 /// OUT-275: a browser request the target protection refused, without a link in the DOM (`fetch`, XHR,

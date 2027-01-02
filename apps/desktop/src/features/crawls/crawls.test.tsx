@@ -546,3 +546,13 @@ it("titles a recent entry in the management dialog by crawl ID when its path spe
   fireEvent.click(known);
   await waitFor(() => expect((fixture.core.uiState.state as { recentCrawls: unknown[] }).recentCrawls[0]).toEqual({ path: alpha.file, crawlId: alpha.crawlId }));
 });
+
+// spec: CRAWL-127
+it("keeps title and path of a recent entry apart as words, also for a Windows path without a leading separator", async () => {
+  const path = "C:\\Users\\kim\\Crawls\\Beta.ospider";
+  fixture.setRows(fixture.rows().map(row => row.crawl.name === "Beta" ? { ...row, crawl: { ...row.crawl, file: path } } : row));
+  seedRecent([path]);
+  await mount();
+  const entry = await screen.findByRole("button", { name: /^Beta – .+, C:\\Users/ });
+  expect(entry.textContent).toMatch(/^Beta – .+ C:\\Users\\kim\\Crawls\\Beta\.ospider$/);
+});

@@ -1,7 +1,8 @@
 // Dialog „API-Zugriff“ (INTEG-001): alle Integrationen mit jederzeit sichtbarem Status; je Integration Konto/Verbindung,
 // Metriken und Erweitert. Verbinden/Trennen wirken sofort, Einstellungen erst mit OK (Rückfrage nach INTEG-010).
-// M4-U03 (K4-58): mit Schalter „KI (Vorschau)“ zusätzlich die Gruppe „KI“ mit Anthropic, OpenAI, OpenRouter und Ollama (1.1:
-// zehn Einträge, Gemini folgt mit 1.2); jeder KI-Eintrag zeigt dieselbe Komponente wie der Reiter „Konten“ der KI-Einstellungen.
+// M4-U03 (K4-58): mit Schalter „KI (Vorschau)“ zusätzlich die Gruppe „KI“ mit Anthropic, OpenAI, OpenRouter, Ollama und
+// Gemini (elf Einträge); jeder KI-Eintrag zeigt dieselbe Komponente wie der Reiter „Konten“ der KI-Einstellungen.
+// CLOUD-001: dahinter immer der Eintrag „evnxt“ der Gruppe „Konto“, der einzige Einstieg ohne verbundenes Konto (CLOUD-002).
 import { useEffect, useState } from "react";
 import { i18n, currentLanguage, useT } from "../../i18n";
 import { describeError, toCmdError } from "../../ipc/errors";
@@ -9,9 +10,10 @@ import type { CmdError } from "../../ipc/gen/CmdError";
 import type { JsonValue } from "../../ipc/gen/serde_json/JsonValue";
 import { Banner, Button, Dialog, DialogFooter, Tabs, type TabSpec } from "../../ui/primitives";
 import { useAiPreview } from "../ai/preview";
-import { PROVIDERS as AI_PROVIDERS, reloadAccounts, type Provider as AiProvider } from "../ai/settings/accounts/api";
-import { AiAccountEntry, useAccountStatus } from "../ai/settings/accounts/AiAccounts";
-import { PROVIDER_NAME as AI_PROVIDER_NAME } from "../ai/settings/accounts/status";
+import { PROVIDERS as AI_PROVIDERS, isCustom, reloadAccounts, useCustomAccounts, type AccountId as AiProvider } from "../ai/settings/accounts/api";
+import { AiAccountEntry, useAccountName, useAccountStatus } from "../ai/settings/accounts/AiAccounts";
+import { AddCustomEndpoint } from "../ai/settings/accounts/CustomEndpoint";
+import { EvnxtAccountPanel, EvnxtEntryLabel } from "../evnxt/AccountPanel";
 import { SourcePanel } from "./SourcePanel";
 import { DIALOG_KINDS, type DialogKind } from "./sources";
 import { loadSettings, saveSettings, setIn, type Values } from "./settings";
@@ -35,11 +37,12 @@ const isDialogKindId = (id: string): id is DialogKind => (DIALOG_KINDS as readon
 function AiEntryLabel({ provider }: { provider: AiProvider }) {
   const t = useT();
   const status = useAccountStatus(provider);
+  const name = useAccountName(provider);
   return (
     <span className="os-integ-entry" data-integ-group="ai">
       <span className="os-integ-entry-name">
-        <span className="os-ai-acc-group">{t("integ-group-ai")}</span>
-        {AI_PROVIDER_NAME[provider]}
+        <span className="os-ai-acc-group">{t(isCustom(provider) ? "integ-group-ai-custom" : "integ-group-ai")}</span>
+        {name}
       </span>
       <span className="os-integ-entry-status" data-testid={`integ-status-ai-${provider}`}>{status}</span>
     </span>
@@ -51,15 +54,17 @@ export function ApiAccessDialog() {
   return dialog ? <ApiAccessDialogBody initial={dialog.kind} /> : null;
 }
 
-function ApiAccessDialogBody({ initial }: { initial: DialogKind }) {
+function ApiAccessDialogBody({ initial }: { initial: DialogKind | "evnxt" }) {
   const t = useT();
   const conn = useApiSources();
-  const [kind, setKind] = useState<DialogKind | AiEntryId>(initial);
+  const [kind, setKind] = useState<DialogKind | AiEntryId | "evnxt">(initial);
   const aiOn = useAiPreview();
+  const customAccounts = useCustomAccounts();
+  const aiIds: AiProvider[] = [...AI_PROVIDERS, ...customAccounts.map((a) => a.provider)];
   // KI-Einträge nur mit Schalter (E-2 b): Stand der Konten laden; Ausschalten bei gewähltem KI-Eintrag wählt den ersten Eintrag.
   useEffect(() => {
     if (aiOn) void reloadAccounts();
-    else setKind((k) => (isDialogKindId(k) ? k : DIALOG_KINDS[0]));
+    else setKind((k) => (isDialogKindId(k) || k === "evnxt" ? k : DIALOG_KINDS[0]));
   }, [aiOn]);
   const [drafts, setDrafts] = useState<Partial<Record<DialogKind, Draft>>>({});
   const [failure, setFailure] = useState<CmdError | null>(null);
@@ -149,7 +154,7 @@ function ApiAccessDialogBody({ initial }: { initial: DialogKind }) {
         orientation="vertical"
         label={t("integ-list")}
         selected={kind}
-        onSelect={(id) => setKind(id as DialogKind | AiEntryId)}
+        onSelect={(id) => setKind(id as DialogKind | AiEntryId | "evnxt")}
         className="os-integ-layout"
         tabs={DIALOG_KINDS.map((k): TabSpec => ({
           id: k,
@@ -165,14 +170,16 @@ function ApiAccessDialogBody({ initial }: { initial: DialogKind }) {
             ) : null,
         })).concat(
           aiOn
-            ? AI_PROVIDERS.map((p): TabSpec => ({
+            ? aiIds.map((p): TabSpec => ({
                 id: aiEntryId(p),
                 label: <AiEntryLabel provider={p} />,
                 content: kind === aiEntryId(p) ? <AiAccountEntry provider={p} /> : null,
               }))
             : [],
+          { id: "evnxt", label: <EvnxtEntryLabel />, content: kind === "evnxt" ? <EvnxtAccountPanel /> : null },
         )}
       />
+      {aiOn && <AddCustomEndpoint count={customAccounts.length} onCreated={(id) => setKind(aiEntryId(id))} />}
     </Dialog>
   );
 }

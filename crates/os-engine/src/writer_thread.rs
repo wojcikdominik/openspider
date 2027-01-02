@@ -30,9 +30,15 @@
 //! Batch in der Senke und der sich füllende Batch sind nie gleichzeitig offen. Mit 8 Threads:
 //! 8 + 1 024 + 4 000 = 5 032 Seiten je Abbruch (vor B3-QUEUE 8 + 256 + 4 000 = 4 264).
 //!
+//! Braucht ein Commit lange (langsame Platte), wächst nicht die Zahl, sondern das **Alter** des Ungeschriebenen. Deshalb
+//! beginnt kein neuer Abruf, solange eine Nachricht älter als [`UNWRITTEN_MAX_AGE`] ungeschrieben ist, und der Writer
+//! sammelt dann nicht weiter: Solange der Crawl vorankommt, ist alles bis 2 s vor einem harten Abbruch in der Datei
+//! (CRAWL-125); steht ein einzelner Commit länger, steht auch der Crawl.
+//!
 //! Ein Fehler der Senke wird gemerkt; danach verwirft der Thread weitere Batches (die Worker blockieren
 //! nicht) und meldet den Fehler bei `flush`/`finish`. Die Engine bricht den Crawl dann ab.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -71,6 +77,11 @@ pub const IN_FLIGHT_BYTES: u64 = 3 * BATCH_BYTES;
 pub const BATCH_MAX_WAIT: Duration = Duration::from_millis(100);
 /// Längste Wartezeit beim Sammeln eines Gruppen-Commits (Rückstau).
 pub const BATCH_MAX_WAIT_BACKLOG: Duration = Duration::from_millis(500);
+/// Höchstes Alter der ältesten ungeschriebenen Nachricht, bei dem noch neue Abrufe beginnen (CRAWL-125: alles bis 2 s
+/// vor einem harten Abbruch ist gespeichert). 500 ms unter der Zusage, für die Abrufe, die beim Schließen noch laufen.
+/// Greift erst, wenn Warten und Schreiben zusammen länger dauern, also Commits ab etwa 0,5 s; darunter bestimmen wie
+/// bisher Kanal und [`IN_FLIGHT_BYTES`] den Gegendruck.
+pub const UNWRITTEN_MAX_AGE: Duration = Duration::from_millis(1_500);
 /// Höchstzahl der Nachrichten je Seite im Kanal: die Discovery-Nachricht (neue URLs, Warteschlange) vor der
 /// Seite (`worker.rs`). Eine Obergrenze, kein Normalfall: Sind alle Ziele schon bekannt, entfällt die
 /// Discovery-Nachricht. Zu Crawlbeginn kommen fast zwei Nachrichten je Seite an, im eingeschwungenen Crawl
@@ -152,13 +163,40 @@ struct Shared {
 struct ByteBudget {
     bytes: AtomicU64,
     changed: tokio::sync::Notify,
+    /// Übergebene, noch nicht geschriebene Nachrichten: Zeitpunkt der Übergabe und laufende Nummer.
+    unwritten: Mutex<BTreeSet<(Instant, u64)>>,
+    next: AtomicU64,
 }
 pub(crate) struct Charge {
     budget: Arc<ByteBudget>,
     bytes: u64,
     writer_stage: Option<diag::StageGuard>,
+    /// Eintrag in [`ByteBudget::unwritten`], sobald die Nachricht dem Writer übergeben ist.
+    unwritten: Option<(Instant, u64)>,
 }
 impl ByteBudget {
+    fn unwritten(&self) -> std::sync::MutexGuard<'_, BTreeSet<(Instant, u64)>> {
+        self.unwritten.lock().unwrap_or_else(|p| p.into_inner())
+    }
+    /// Alter der ältesten ungeschriebenen Nachricht (0, wenn alles geschrieben ist).
+    fn oldest_age(&self) -> Duration {
+        self.unwritten()
+            .first()
+            .map_or(Duration::ZERO, |(at, _)| at.elapsed())
+    }
+    /// Wartet, solange die älteste ungeschriebene Nachricht zu alt ist. Nur ein Commit öffnet wieder, und jeder Commit
+    /// weckt über [`Charge`]; der Writer schreibt unabhängig von den Wartenden weiter.
+    async fn fresh(&self) {
+        loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if self.oldest_age() < UNWRITTEN_MAX_AGE {
+                return;
+            }
+            changed.await;
+        }
+    }
     fn charge(self: &Arc<Self>, bytes: u64) -> Charge {
         let total = self.bytes.fetch_add(bytes, Ordering::SeqCst) + bytes;
         diag::peak(&diag::STATS.mem_in_flight_bytes_max, total);
@@ -166,6 +204,7 @@ impl ByteBudget {
             budget: self.clone(),
             bytes,
             writer_stage: None,
+            unwritten: None,
         }
     }
     async fn ready(&self) {
@@ -199,6 +238,12 @@ impl Charge {
         self.bytes = bytes;
     }
     fn writer(mut self) -> Self {
+        let entry = (
+            Instant::now(),
+            self.budget.next.fetch_add(1, Ordering::Relaxed),
+        );
+        self.budget.unwritten().insert(entry);
+        self.unwritten = Some(entry);
         self.writer_stage = Some(diag::StageGuard::new(
             &diag::STATS.mem_writer_backlog_entries,
             &diag::STATS.mem_writer_backlog_bytes,
@@ -212,6 +257,9 @@ impl Charge {
 impl Drop for Charge {
     fn drop(&mut self) {
         self.budget.bytes.fetch_sub(self.bytes, Ordering::SeqCst);
+        if let Some(entry) = self.unwritten.take() {
+            self.budget.unwritten().remove(&entry);
+        }
         self.budget.changed.notify_waiters();
     }
 }
@@ -256,6 +304,20 @@ impl WeakWriterSender {
         tx.try_send(Msg::Flush(ack)).ok()?;
         Some(async move { matches!(wait.await, Ok(true)) })
     }
+
+    /// Wartet auch bei Rückstau, bis alles bisher Gesendete geschrieben ist; `false`, sobald der Writer beendet ist.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) async fn settled(&self) -> bool {
+        let (ack, wait) = oneshot::channel();
+        let Some(tx) = self.tx.upgrade() else {
+            return false;
+        };
+        if tx.send(Msg::Flush(ack)).await.is_err() {
+            return false;
+        }
+        drop(tx);
+        matches!(wait.await, Ok(true))
+    }
 }
 
 /// Reservierter Platz im Kanal. Senden geht ohne Warten und ist damit unter einer Sperre möglich.
@@ -287,6 +349,8 @@ fn is_empty(b: &WriteBatch) -> bool {
         && b.events.is_empty()
         && b.counters.is_empty()
         && b.url_flags.is_empty()
+        && b.trap_evidence.is_empty()
+        && b.trap_rejections.is_empty()
         && b.ext.is_empty()
         && b.structured_data.is_empty()
         && b.sd_issues.is_empty()
@@ -299,6 +363,8 @@ fn is_empty(b: &WriteBatch) -> bool {
         && b.forms.is_empty()
         && b.minhash.is_empty()
         && b.api_values.is_empty()
+        && b.social_tags.is_empty()
+        && b.social_images.is_empty()
 }
 
 /// Der Writer-Thread samt Kanal.
@@ -364,14 +430,7 @@ impl WriterThread {
 
     /// Schreibt ausstehende Daten dauerhaft (WAL-Checkpoint).
     pub async fn checkpoint(&self) -> Result<(), WriterGone> {
-        let (ack, wait) = oneshot::channel();
-        if self.sender.tx.send(Msg::Checkpoint(ack)).await.is_err() {
-            return Err(WriterGone);
-        }
-        match wait.await {
-            Ok(true) => Ok(()),
-            _ => Err(WriterGone),
-        }
+        self.sender.checkpoint().await
     }
 
     /// Beendet den Thread: alle Absender müssen vorher freigegeben sein, sonst wartet `finish` auf sie.
@@ -448,6 +507,12 @@ impl WriterSender {
         diag::add(&diag::STATS.byte_wait_ns, at);
     }
 
+    /// Hält neue Abrufe zurück, solange Abgerufenes länger als [`UNWRITTEN_MAX_AGE`] ungeschrieben ist (CRAWL-125).
+    /// Nur vor neuer Arbeit aufrufen, nie in der Hauptschleife oder mit fertiger Seite; ohne Frontier-Sperre.
+    pub(crate) async fn wait_for_fresh(&self) {
+        self.shared.budget.fresh().await;
+    }
+
     pub(crate) fn fetched_bytes(&self, bytes: u64) -> Charge {
         self.shared.budget.charge(bytes)
     }
@@ -519,6 +584,19 @@ impl WriterSender {
         }
     }
 
+    /// Wie [`flush`](Self::flush), danach stehen die Daten dauerhaft in der Datei (WAL-Checkpoint). Anders als nach
+    /// `flush` sieht sie ein Leser auch dann, wenn die Senke bis zum Checkpoint sammelt.
+    pub async fn checkpoint(&self) -> Result<(), WriterGone> {
+        let (ack, wait) = oneshot::channel();
+        if self.tx.send(Msg::Checkpoint(ack)).await.is_err() {
+            return Err(WriterGone);
+        }
+        match wait.await {
+            Ok(true) => Ok(()),
+            _ => Err(WriterGone),
+        }
+    }
+
     /// Schwache Schreibseite: hält den Kanal nicht offen, [`WriterThread::finish`] endet wie bisher.
     pub fn downgrade(&self) -> WeakWriterSender {
         WeakWriterSender {
@@ -555,6 +633,8 @@ pub(crate) fn merge(into: &mut WriteBatch, from: WriteBatch) {
     into.events.extend(from.events);
     into.counters.extend(from.counters);
     into.url_flags.extend(from.url_flags);
+    into.trap_evidence.extend(from.trap_evidence);
+    into.trap_rejections.extend(from.trap_rejections);
     into.ext.extend(from.ext);
     into.structured_data.extend(from.structured_data);
     into.sd_issues.extend(from.sd_issues);
@@ -567,6 +647,9 @@ pub(crate) fn merge(into: &mut WriteBatch, from: WriteBatch) {
     into.forms.extend(from.forms);
     into.minhash.extend(from.minhash);
     into.api_values.extend(from.api_values);
+    into.ai_inputs.extend(from.ai_inputs);
+    into.social_tags.extend(from.social_tags);
+    into.social_images.extend(from.social_images);
 }
 
 /// Schätzung der Batch-Nutzdaten: Vektorkapazitäten und die wesentlichen eigenen
@@ -587,6 +670,8 @@ pub(crate) fn estimate_bytes(b: &WriteBatch) -> u64 {
     bytes += b.events.capacity() * b.events.first().map_or(0, std::mem::size_of_val);
     bytes += b.counters.capacity() * b.counters.first().map_or(0, std::mem::size_of_val);
     bytes += b.url_flags.capacity() * b.url_flags.first().map_or(0, std::mem::size_of_val);
+    bytes += b.trap_evidence.capacity() * size_of::<os_model::TrapEvidenceWrite>();
+    bytes += b.trap_rejections.capacity() * size_of::<os_model::TrapRejection>();
     bytes += b.ext.capacity() * b.ext.first().map_or(0, std::mem::size_of_val);
     bytes +=
         b.structured_data.capacity() * b.structured_data.first().map_or(0, std::mem::size_of_val);
@@ -601,6 +686,21 @@ pub(crate) fn estimate_bytes(b: &WriteBatch) -> u64 {
     bytes += b.forms.capacity() * b.forms.first().map_or(0, std::mem::size_of_val);
     bytes += b.minhash.capacity() * b.minhash.first().map_or(0, std::mem::size_of_val);
     bytes += b.api_values.capacity() * b.api_values.first().map_or(0, std::mem::size_of_val);
+    bytes += b.ai_inputs.capacity() * b.ai_inputs.first().map_or(0, std::mem::size_of_val);
+    bytes += b.social_tags.capacity() * size_of::<os_model::SocialTagsWrite>();
+    for page in &b.social_tags {
+        bytes += page.tags.capacity() * size_of::<os_model::SocialTag>();
+        for tag in &page.tags {
+            bytes += tag.property.capacity() + tag.content.capacity() + opt(&tag.url);
+        }
+    }
+    bytes += b.social_images.capacity() * size_of::<os_model::SocialImageWrite>();
+    for page in &b.ai_inputs {
+        bytes += opt(&page.page_text) + page.h2.iter().map(String::capacity).sum::<usize>();
+        for image in &page.images {
+            bytes += image.src.capacity() + opt(&image.alt) + opt(&image.context);
+        }
+    }
     for u in &b.new_urls {
         bytes += u.url.capacity() + u.address.capacity() + u.origin.capacity();
     }
@@ -611,6 +711,19 @@ pub(crate) fn estimate_bytes(b: &WriteBatch) -> u64 {
         if let os_model::Value::Text(text) = &e.value {
             bytes += text.capacity();
         }
+    }
+    for e in &b.trap_evidence {
+        bytes += e.pattern.capacity() + e.examples.capacity() * size_of::<String>();
+        bytes += e.examples.iter().map(String::capacity).sum::<usize>();
+        // Die Messwerte eines Belegs sind wenige kurze Einträge; Textwerte zählen mit.
+        for (key, value) in &e.detail {
+            bytes += key.capacity()
+                + size_of::<serde_json::Value>()
+                + value.as_str().map_or(0, str::len);
+        }
+    }
+    for r in &b.trap_rejections {
+        bytes += r.pattern.capacity();
     }
     for (key, value) in &b.meta {
         bytes += key.capacity() + value.capacity();
@@ -793,7 +906,10 @@ fn writer_loop(
                     } else {
                         BATCH_MAX_WAIT
                     };
-                    let left = max_wait.saturating_sub(first.elapsed());
+                    // Der Kanal ist leer: Ist das Älteste schon zu alt, nicht weiter sammeln (CRAWL-125).
+                    let left = max_wait
+                        .saturating_sub(first.elapsed())
+                        .min(UNWRITTEN_MAX_AGE.saturating_sub(shared.budget.oldest_age()));
                     if left.is_zero() {
                         Next::Timeout
                     } else {
@@ -1040,6 +1156,40 @@ mod tests {
         }
         tx.flush().await.unwrap();
         assert_eq!(tx.shared.budget.bytes.load(Ordering::SeqCst), 0);
+        drop(tx);
+        assert_eq!(writer.finish().unwrap().pages, 1);
+    }
+
+    // Steht ein Commit, beginnt nach `UNWRITTEN_MAX_AGE` kein neuer Abruf; der Commit öffnet wieder.
+    // spec: CRAWL-125
+    #[tokio::test]
+    async fn no_new_fetch_starts_while_a_message_is_unwritten_for_too_long() {
+        use std::future::Future;
+        use std::task::{Context, Poll};
+        struct GatedSink(std::sync::mpsc::Receiver<()>);
+        impl CrawlSink for GatedSink {
+            fn write(&mut self, _: WriteBatch) -> Result<(), StoreError> {
+                self.0.recv().unwrap();
+                Ok(())
+            }
+            fn checkpoint(&mut self) -> Result<(), StoreError> {
+                Ok(())
+            }
+        }
+        let (release, block) = std::sync::mpsc::channel();
+        let writer = WriterThread::spawn(Box::new(GatedSink(block)));
+        let tx = writer.sender();
+        tx.wait_for_fresh().await;
+        tx.send(page_batch(1)).await.unwrap();
+        tokio::time::sleep(UNWRITTEN_MAX_AGE + Duration::from_millis(50)).await;
+        {
+            let mut fresh = std::pin::pin!(tx.wait_for_fresh());
+            let mut context = Context::from_waker(futures_util::task::noop_waker_ref());
+            assert_eq!(fresh.as_mut().poll(&mut context), Poll::Pending);
+            release.send(()).unwrap();
+            fresh.await;
+        }
+        assert_eq!(tx.shared.budget.oldest_age(), Duration::ZERO);
         drop(tx);
         assert_eq!(writer.finish().unwrap().pages, 1);
     }
@@ -1705,6 +1855,27 @@ mod w1_contracts {
             }
         );
         check!(
+            social_tags,
+            os_model::SocialTagsWrite {
+                url_id,
+                tags: vec![]
+            }
+        );
+        check!(
+            social_images,
+            os_model::SocialImageWrite {
+                url: "https://site.test/share.png".into(),
+                final_url: "https://site.test/share.png".into(),
+                status_code: 200,
+                status: "OK".into(),
+                content_type: None,
+                format: None,
+                size_bytes: None,
+                dimensions: None,
+                fetched_at: Timestamp::from_unix_millis(0)
+            }
+        );
+        check!(
             forms,
             FormWrite {
                 url_id,
@@ -1728,5 +1899,25 @@ mod w1_contracts {
             }
         );
         check!(meta, ("progress_snapshot".into(), "{}".into()));
+        // spec: CRAWL-153
+        check!(
+            trap_evidence,
+            TrapEvidenceWrite {
+                signal: TrapSignal::Cap,
+                pattern: "site.test/{n}".into(),
+                admitted: 1,
+                detail: serde_json::Map::new(),
+                examples: vec!["https://site.test/1".into()],
+                first_seen_at: Timestamp::UNIX_EPOCH
+            }
+        );
+        check!(
+            trap_rejections,
+            TrapRejection {
+                url: url_id,
+                signal: TrapSignal::Cap,
+                pattern: "site.test/{n}".into()
+            }
+        );
     }
 }

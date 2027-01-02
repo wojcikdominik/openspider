@@ -973,6 +973,8 @@ impl Bench {
             anthropic: has("anthropic").then_some(&self.anthropic),
             openrouter: has("openrouter").then_some(&self.openrouter),
             ollama: has("ollama").then_some(&self.ollama),
+            gemini: None,
+            custom: &[],
         }
     }
 

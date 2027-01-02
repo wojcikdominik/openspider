@@ -6,8 +6,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test, type Alpha } from "../alpha/fixture";
 
-// 05 UI-004, Nachtrag K4-106: in 1.1 drei KI-Tabs (vorher vier mit dem Platzhalter „AI“).
-const AI_TABS = ["AI Decisions", "AI Suggestions", "AI Search"];
+// 05 UI-004: vier KI-Tabs; „AI“ ist mit INTEG-174 gebaut (in 1.1 drei, K4-106).
+const AI_TABS = ["AI", "AI Decisions", "AI Suggestions", "AI Search"];
 const isAi = (name: string) => AI_TABS.some((tab) => name === tab || name.startsWith(`${tab}:`));
 
 interface ExportCatalog { bulk: { items: { name: string }[] }[]; reports: { items: { name: string }[] }[] }
@@ -86,6 +86,7 @@ test("ohne Schalter KI (Vorschau) erscheint keine KI-Oberfläche, eingeschaltet 
   await expect(page.getByText(/^Cost:/)).toHaveCount(0);
   const menuOff = await configMenu(page);
   expect(menuOff).not.toContain("AI");
+  expect(menuOff).not.toContain("AI prompts");
 
   const settings = await alpha.openSettings();
   const nav = settings.getByRole("tablist", { name: "Settings sections" });
@@ -112,10 +113,11 @@ test("ohne Schalter KI (Vorschau) erscheint keine KI-Oberfläche, eingeschaltet 
   expect(on.some((n) => n.startsWith("AI:"))).toBe(true);
   const labelsOn = await customGroupLabels(page);
   for (const label of AI_TABS) expect(labelsOn).toContain(label);
-  // Plan M4 3.3 (6): die KI-Seite steht mit Schalter auch im Menü „Konfiguration ▾“, alle bisherigen Einträge bleiben.
+  // Plan M4 3.3 (6): die KI-Seiten stehen mit Schalter auch im Menü „Konfiguration ▾“, alle bisherigen Einträge bleiben.
   const menuOn = await configMenu(page);
-  expect(menuOn).toContain("AI");
-  expect(menuOn.filter((e) => e !== "AI")).toEqual(menuOff);
+  const aiPages = ["AI", "AI prompts"];
+  for (const page of aiPages) expect(menuOn).toContain(page);
+  expect(menuOn.filter((e) => !aiPages.includes(e))).toEqual(menuOff);
   // UI-013 [M4], Plan M4 3.3 Nachtrag 7: mit Schalter an, aber ohne aktive KI-Aufgaben für den Crawl kein Feld „Kosten“.
   await page.waitForTimeout(3500); // länger als ein Nachlese-Abstand des Felds (3 s)
   await expect(page.getByTestId("ai-cost")).toHaveCount(0);

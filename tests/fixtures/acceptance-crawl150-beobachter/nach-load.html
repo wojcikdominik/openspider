@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Unruhe nach load</title>
+<script>function da(name){const p=document.createElement("p");p.id="da-"+name;p.dataset.zeit=+new Date();p.dataset.beginn=Math.ceil(performance.timeOrigin);document.body.append(p)}</script></head>
+<body><h1>Unruhe nach load</h1>
+<div><p id="ziel">Text</p></div>
+<script>
+  // Alle 300 ms ab load eine Unruhe der Art ?art=, nach 3 s der späte Inhalt.
+  const art = new URLSearchParams(location.search).get("art");
+  if (art === "wurzel") addEventListener("load", () => {
+    const neu = document.documentElement.cloneNode(true);
+    for (const skript of neu.querySelectorAll("script")) skript.remove();
+    document.replaceChild(neu, document.documentElement);
+  });
+  let n = 0;
+  function takt() {
+    if (++n === 10) { da("spaet"); return; }
+    const ziel = document.getElementById("ziel");
+    if (art === "attribut" || art === "wurzel") ziel.setAttribute("data-n", n);
+    if (art === "text") ziel.firstChild.data = "Text " + n;
+    if (art === "knoten") { ziel.append(document.createElement("i")); ziel.lastChild.remove(); }
+    if (art === "aufgabe") { const ende = performance.now() + 120; while (performance.now() < ende); }
+    setTimeout(takt, 300);
+  }
+  addEventListener("load", () => setTimeout(takt, 300));
+</script>
+</body></html>

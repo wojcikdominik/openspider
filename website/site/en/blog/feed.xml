@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>
+<title>OpenSpider Blog (English)</title><link>https://openspider.de/en/blog/</link><description>What we learn from crawling</description><language>en</language>
+<atom:link href="https://openspider.de/en/blog/feed.xml" rel="self" type="application/rss+xml"/>
+<item><title>What the AI gets to see of your crawl</title><link>https://openspider.de/en/blog/what-the-ai-sees-of-your-crawl/</link><guid>https://openspider.de/en/blog/what-the-ai-sees-of-your-crawl/</guid><pubDate>Mon, 28 Dec 2026 09:00:00 +0000</pubDate><description>Which fields OpenSpider sends to an AI provider, what it redacts first, and why our own legal notice shows the gap.</description></item>
+<item><title>We crawled our own website</title><link>https://openspider.de/en/blog/we-crawled-our-own-website/</link><guid>https://openspider.de/en/blog/we-crawled-our-own-website/</guid><pubDate>Mon, 28 Dec 2026 09:00:00 +0000</pubDate><description>OpenSpider flags overlong descriptions. openspider.de had four of them, and two arrived after the first warning.</description></item>
+<item><title>Your crawl is a file</title><link>https://openspider.de/en/blog/your-crawl-is-a-file/</link><guid>https://openspider.de/en/blog/your-crawl-is-a-file/</guid><pubDate>Mon, 28 Dec 2026 09:00:00 +0000</pubDate><description>An OpenSpider crawl is a SQLite file. Five queries against our own website, with their results and the flaws they turned up.</description></item>
+</channel></rss>

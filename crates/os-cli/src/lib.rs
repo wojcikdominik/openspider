@@ -8,21 +8,26 @@
 //!    Unterbefehl `mcp` ohne Crawl; für Läufe baut [`plan::build`] den Ablaufplan. **Bis dahin gibt es keinen
 //!    Netzzugriff** (OUT-203).
 //! 3. [`exec::execute`] crawlt (oder lädt), startet die Crawl-Analyse über den Engine-Hook (CRAWL-141), führt
-//!    die Exporte aus und speichert.
+//!    die Exporte aus, speichert und sendet mit `--send-evnxt` an evnxt ([`evnxt`], CLOUD-015).
 //!
 //! stdout trägt nur Nutzdaten; Hinweise, Warnungen, Fortschritt und die Schlusszeile gehen nach stderr. Die
 //! letzte stderr-Zeile fasst Ergebnis und Exit-Code zusammen (OUT-204).
 
+pub mod ai;
+mod ai_pauses;
 pub mod args;
 pub mod auth;
 pub mod browser;
 mod column_headers;
+mod convert;
+pub mod evnxt;
 pub mod exec;
 pub mod exit;
 pub mod google;
 pub mod help;
 pub mod listing;
 pub mod logging;
+mod manage;
 pub mod plan;
 pub mod registry;
 pub mod reporter;
@@ -295,6 +300,14 @@ pub fn run(cli: Cli) -> i32 {
         return 0;
     }
 
+    // OUT-288: reine Dateiumwandlung, ohne Crawl und ohne Netz.
+    if args.convert_config.is_some() {
+        return match convert::run(&args) {
+            Ok(summary) => finish_quiet(&summary, Exit::Ok, args.quiet),
+            Err(e) => fail(&e),
+        };
+    }
+
     logging::init(&args);
     let paths = app_paths();
 
@@ -331,6 +344,14 @@ pub fn run(cli: Cli) -> i32 {
                     args.quiet,
                 )
             }
+            Err(e) => fail(&e),
+        };
+    }
+
+    // OUT-287: Verwaltung gespeicherter Crawls und Projekte, ohne Crawl und ohne Netz.
+    if manage::requested(&args) {
+        return match manage::run(&args, &paths.crawls) {
+            Ok((summary, exit)) => finish_quiet(&summary, exit, args.quiet),
             Err(e) => fail(&e),
         };
     }

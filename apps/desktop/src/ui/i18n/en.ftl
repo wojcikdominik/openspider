@@ -44,6 +44,8 @@ empty-feature-disabled = { $arg ->
     [spelling] Spelling and grammar checks are turned off. Turn them on in the settings.
     [near_duplicates] Near-duplicate detection is turned off. Turn it on in the settings.
     [structured_data] Structured data extraction is turned off. Turn it on in the settings.
+    [social] "Collect social metadata" is off. Turn it on in the settings under Spider › Extraction.
+    [social_images] "Check social images" is off. Turn it on in the settings under Spider › Extraction.
    *[other] The function "{ $arg }" is turned off. Turn it on in the settings.
 }
 empty-html-not-stored = The HTML source is not stored. Turn on "Store HTML" in the settings.
@@ -134,3 +136,6 @@ shortcut-zoom-in = Zoom in
 shortcut-zoom-out = Zoom out
 shortcut-zoom-reset = Reset zoom to 100 %
 shortcut-context-menu = Context menu
+err-crawl-owner-unreachable = Owner process not reachable – control not possible
+err-crawl-owner-no-answer = No answer from the owner process
+err-crawl-control-state = The crawl has changed its state in the meantime. Please try again.

@@ -1,8 +1,31 @@
 #!/usr/bin/env python3
 """OUT-263: byte equality against installed Windows x64, plus emulation throughput."""
 import argparse
+import csv
+import io
 import json
+from itertools import zip_longest
 from pathlib import Path
+
+
+def differences(actual, expected, limit=20):
+    """Name every differing cell (address, column, both values), so a red comparison explains itself."""
+    rows, reference = (list(csv.reader(io.StringIO(data.decode('utf-8'), newline='')))
+                       for data in (actual, expected))
+    header = reference[0] if reference else []
+    found = []
+    for number, (row, other) in enumerate(zip_longest(rows, reference), start=1):
+        if row is None or other is None:
+            found.append(f"row {number}: only in {'reference' if row is None else 'export'}: {(row or other)[:1]}")
+            continue
+        for index, (value, wanted) in enumerate(zip_longest(row, other)):
+            if value != wanted:
+                column = header[index] if index < len(header) else f'#{index + 1}'
+                found.append(f'row {number} {other[:1]} {column!r}: {value!r}, reference {wanted!r}')
+    if not found:
+        found = ['same cells, different bytes (line endings or quoting)']
+    more = [f'... and {len(found) - limit} more'] if len(found) > limit else []
+    return '\n'.join(found[:limit] + more)
 
 
 def compare(root):
@@ -13,14 +36,18 @@ def compare(root):
         for kind in kinds]
     lines = ['### Installed smoke (OUT-263)', '',
              '| Runner / installer | Text + JS export | URLs/s (median) |', '|---|---|---:|']
+    failures = []
     for platform, kind in expected:
         folder = root / platform / kind
         report = json.loads((folder / 'result.json').read_text(encoding='utf-8'))
         assert report['dry_run'] is False, f'Dry run is not native evidence: {folder}'
         for mode in ('text', 'javascript'):
-            assert (folder / f'{mode}.csv').read_bytes() == (reference / f'{mode}.csv').read_bytes(), \
-                f'{platform}/{kind}/{mode}: export differs from installed x64 reference'
+            actual, wanted = ((side / f'{mode}.csv').read_bytes() for side in (folder, reference))
+            if actual != wanted:
+                failures.append(f'{platform}/{kind}/{mode}: export differs from installed x64 reference\n'
+                                + differences(actual, wanted))
         lines.append(f"| {platform} / {kind} | byte-identical | {report['median_urls_per_second']:.2f} |")
+    assert not failures, '\n'.join(failures)
     lines += ['', 'K3-10: Richtwert ≥ 50 % gilt nur bei vergleichbarer Hardware. GitHub-Runner haben '
               'unterschiedliche Hardware; die folgenden Quotienten sind Beobachtungen, kein Hardware-Gate.']
     for kind in ('msi', 'nsis'):

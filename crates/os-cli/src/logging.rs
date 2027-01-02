@@ -154,8 +154,11 @@ pub fn diagnostics_bundle_with_config(
     let default_config = paths.settings.join("default.osconfig");
     let crawl =
         match config.or_else(|| default_config.is_file().then_some(default_config.as_path())) {
-            Some(path) => os_model::CrawlConfig::from_toml_str(&std::fs::read_to_string(path)?)
-                .map_err(std::io::Error::other)?,
+            Some(path) => {
+                os_model::CrawlConfig::load_file(path)
+                    .map_err(std::io::Error::other)?
+                    .config
+            }
             None => os_model::CrawlConfig::default(),
         };
     let diff = serde_json::json!({

@@ -21,6 +21,8 @@ pub mod ai;
 pub mod chromium;
 pub mod common;
 pub mod drive;
+/// evnxt-Konto und Upload (12-evnxt.md, Abschnitt F).
+pub mod evnxt;
 pub mod ga4;
 pub mod gsc;
 pub mod majestic;
@@ -60,6 +62,7 @@ pub fn registry() -> Vec<Arc<dyn MockApi>> {
         ahrefs::mock(),
         moz::mock(),
         drive::mock(),
+        evnxt::mock(),
         update::mock(),
     ]
     .into_iter()

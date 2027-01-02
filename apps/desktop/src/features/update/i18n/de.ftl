@@ -37,3 +37,6 @@ update-channel-beta = Beta
 update-channel-explain = Beta-Versionen bringen neue Funktionen früher und können Fehler enthalten. Im Beta-Kanal erhalten Sie auch jede neuere stabile Version.
 update-channel-beta-next = Ab der nächsten Update-Prüfung erhalten Sie auch Beta-Versionen.
 update-channel-stay = Sie bleiben auf { $version }, bis eine neuere stabile Version erscheint.
+whatsnew-title = Neu in OpenSpider { $version }
+whatsnew-menu = Neuigkeiten
+whatsnew-ok = OK

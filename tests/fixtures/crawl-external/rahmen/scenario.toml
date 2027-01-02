@@ -1,0 +1,33 @@
+# Szenario crawl-external/rahmen (CRAWL-050, CRAWL-156 Nachtrag Punkt 4): Start /blog/ mit zwei eingebetteten Rahmen,
+# /blog/rahmen im Startordner und /shop/rahmen außerhalb. Beide verlinken weiter (/blog/tief, /shop/tief); im
+# Unterordner-Modus wird /shop/rahmen nur geprüft.
+
+[[route]]
+path = "/blog/"
+content_type = "text/html; charset=utf-8"
+body = '<!doctype html><html><head><meta charset="utf-8"><title>Blog</title></head><body><h1>Blog</h1><iframe src="/shop/rahmen"></iframe><iframe src="/blog/rahmen"></iframe><a href="/blog/seite">Seite</a></body></html>'
+
+[[route]]
+path = "/blog/rahmen"
+content_type = "text/html; charset=utf-8"
+body = '<!doctype html><html><head><meta charset="utf-8"><title>Rahmen innen</title></head><body><h1>Rahmen innen</h1><a href="/blog/tief">Tief</a></body></html>'
+
+[[route]]
+path = "/shop/rahmen"
+content_type = "text/html; charset=utf-8"
+body = '<!doctype html><html><head><meta charset="utf-8"><title>Rahmen außen</title></head><body><h1>Rahmen außen</h1><a href="/shop/tief">Tief</a></body></html>'
+
+[[route]]
+path = "/blog/seite"
+content_type = "text/html; charset=utf-8"
+body = '<!doctype html><html><head><meta charset="utf-8"><title>Seite</title></head><body><h1>Seite</h1></body></html>'
+
+[[route]]
+path = "/blog/tief"
+content_type = "text/html; charset=utf-8"
+body = '<!doctype html><html><head><meta charset="utf-8"><title>Tief</title></head><body><h1>Tief</h1></body></html>'
+
+[[route]]
+path = "/shop/tief"
+content_type = "text/html; charset=utf-8"
+body = '<!doctype html><html><head><meta charset="utf-8"><title>Tief</title></head><body><h1>Tief</h1></body></html>'

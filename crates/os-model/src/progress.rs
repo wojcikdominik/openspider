@@ -7,8 +7,8 @@ use crate::enums_m2::MemoryStage;
 use crate::time::Timestamp;
 
 /// Fortschrittsstand. Die JSON-Feldnamen `crawled`, `queued`, `percent`, `rate`, `avg_response_time`,
-/// `elapsed_s`, `eta_s`, `state` sind fest (`--json-progress`); `avg_rate`, `paused_s` und `discovered` sind
-/// JSON-Zusatzfelder (M1-P00c, docs/plan/M1.md 3.9).
+/// `elapsed_s`, `eta_s`, `state` sind fest (`--json-progress`); `avg_rate`, `paused_s`, `discovered` und `finishing`
+/// sind JSON-Zusatzfelder (M1-P00c, docs/plan/M1.md 3.9).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Progress {
     #[serde(default)]
@@ -55,4 +55,30 @@ pub struct Progress {
     /// Zusatzfeld (M2-F02); befüllt von M2-E02.
     #[serde(default)]
     pub file_bytes: Option<u64>,
+    /// Alle Abrufe sind fertig, OpenSpider schreibt nur noch den Abschluss (CRAWL-130, Nachtrag 28.12.2026). `state`
+    /// bleibt dabei `Running`; beim Pausieren und im Endzustand `false`. Zusatzfeld.
+    #[serde(default)]
+    pub finishing: bool,
+    /// Hosts, die nicht antworten und deshalb pausieren (CRAWL-149). Zusatzfeld.
+    #[serde(default)]
+    pub paused_hosts: Vec<PausedHost>,
+    /// Der ganze Crawl wartet auf nicht antwortende Hosts: „Pausiert – keine Antwort“ (CRAWL-149). Der Prozess prüft
+    /// weiter, `state` bleibt deshalb `Running`. Zusatzfeld.
+    #[serde(default)]
+    pub waiting_for_hosts: bool,
+}
+
+/// Ein pausierter Host (CRAWL-149).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PausedHost {
+    /// Hostname, mit Port, wenn die Adressen einen nennen.
+    pub host: String,
+    /// Sekunden ohne Antwort.
+    pub since_s: u64,
+    /// Sekunden bis zum nächsten Prüfabruf; `None` ohne automatische Wiederaufnahme oder während einer Prüfung.
+    pub next_check_s: Option<u64>,
+    /// Ein Prüfabruf läuft gerade.
+    pub checking: bool,
+    /// Zurückgestellte URLs.
+    pub waiting: u64,
 }

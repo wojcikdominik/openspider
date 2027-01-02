@@ -41,6 +41,8 @@ fn names(cfg: &CrawlConfig) -> Vec<(usize, &'static str)> {
     }
     let mut without_js = cfg.clone();
     without_js.custom_js.snippets.clear();
+    // Prompts weichen den Namen der Schnipsel aus (`ai::prompt_columns`), nicht umgekehrt.
+    without_js.ai.prompts.clear();
     let mut reserved = super::internal::tab();
     reserved
         .columns

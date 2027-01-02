@@ -29,6 +29,9 @@ pub use headers::{RateLimitSnapshot, TokenRounding};
 
 use crate::provider::{AiProvider, ProviderError, Request, Response};
 
+/// Nach so vielen Antworten in Folge, die die Crawl-Datei nicht annahm, endet der Lauf (AI-020, Klarstellung 23.12.2026).
+pub const MAX_FAILED_SAVES: u32 = 3;
+
 /// Länge des Fensters für Anfragen und Tokens je Minute.
 pub const WINDOW: Duration = Duration::from_secs(60);
 
@@ -131,6 +134,8 @@ pub struct AttemptFailure {
     /// Anbieter-Request-ID der Fehlerantwort (AI-001, Nachtrag 24.11.2026, Q00-N2; Supportfälle); `None` ohne Antwort
     /// oder wenn der Anbieter keine meldet (M4-K09, Befund B1).
     pub provider_request_id: Option<String>,
+    /// Der Adapter hielt den Versuch wegen einer bestehenden Sperre zurück ([`AttemptFailure::unsent`]).
+    unsent: bool,
 }
 
 impl AttemptFailure {
@@ -146,6 +151,7 @@ impl AttemptFailure {
             retry_after: None,
             retry_at: None,
             provider_request_id: None,
+            unsent: false,
         }
     }
 
@@ -174,6 +180,12 @@ impl AttemptFailure {
         self
     }
 
+    /// Es ging kein Request hinaus: Der Versuch zählt nirgends (INTEG-161 (16)).
+    pub fn unsent(mut self) -> Self {
+        self.unsent = true;
+        self
+    }
+
     /// Setzt `Retry-After`.
     pub fn with_retry_after(mut self, retry_after: Duration) -> Self {
         self.retry_after = Some(retry_after);
@@ -194,6 +206,17 @@ impl AttemptFailure {
             }
             _ => false,
         }
+    }
+
+    /// Ob der Versuch vor dem Senden endete: gemeldete Sperre, Obergrenze ohne Preis, Richtlinie, fehlender Schlüssel.
+    fn is_unsent(&self) -> bool {
+        self.unsent
+            || matches!(
+                self.error,
+                ProviderError::BudgetExceeded
+                    | ProviderError::Policy
+                    | ProviderError::MissingApiKey
+            )
     }
 
     fn status_code(&self) -> Option<u16> {
@@ -226,6 +249,7 @@ impl From<ProviderError> for AttemptFailure {
             retry_after,
             retry_at: None,
             provider_request_id: None,
+            unsent: false,
         }
     }
 }
@@ -244,6 +268,24 @@ pub struct FinalError {
     pub message: String,
     /// Protokollspalte `Provider Request ID` der letzten Fehlerantwort (AI-001, Nachtrag Q00-N2; M4-K09, Befund B1).
     pub provider_request_id: Option<String>,
+}
+
+impl FinalError {
+    /// Ob Pause bzw. Stopp den Eintrag beendet hat; er bleibt offen (AI-020).
+    pub fn is_interrupted(&self) -> bool {
+        matches!(self.error, ProviderError::Interrupted { .. })
+    }
+
+    /// Status der Protokollzeile (AI-014): nach Pause bzw. Stopp der Fehler des letzten gelaufenen Versuchs, sonst
+    /// [`FinalError::status`].
+    pub fn log_status(&self) -> AiStatus {
+        match &self.error {
+            ProviderError::Interrupted { last: Some(last) } => {
+                last.status().unwrap_or(AiStatus::ConnectionFailed)
+            }
+            _ => self.status.clone(),
+        }
+    }
 }
 
 /// Wirkung eines Endergebnisses auf den Schutzschalter.
@@ -276,7 +318,10 @@ impl BreakerEffect {
             | ProviderError::Policy
             | ProviderError::InvalidOutput
             | ProviderError::MissingAnswer
-            | ProviderError::BatchExpired => Self::Neutral,
+            | ProviderError::UnsupportedImageFormat { .. }
+            | ProviderError::BudgetExceeded
+            | ProviderError::BatchExpired
+            | ProviderError::Interrupted { .. } => Self::Neutral,
         }
     }
 }
@@ -374,7 +419,7 @@ impl LimitsConfig {
     /// Standardwerte der Spec mit den Anbieter-Einstellungen aus den App-Einstellungen (Timeout, gleichzeitige
     /// Anfragen).
     pub fn from_app_settings(settings: &AiAppSettings) -> Self {
-        Self {
+        let mut config = Self {
             max_retries: 5,
             backoff: BackoffPolicy::INTEG_005,
             circuit_breaker: true,
@@ -387,7 +432,27 @@ impl LimitsConfig {
                 .collect(),
             default_provider: ProviderLimits::default(),
             models: BTreeMap::new(),
+        };
+        // Eigene Endpunkte (INTEG-161 (13)) mit eigenem Schutzschalter; Anfragen je Minute nur nach Eingabe.
+        for e in crate::custom::usable(settings).0 {
+            use crate::custom::EndpointExt;
+            let id = e.provider_id();
+            config.providers.insert(
+                id.clone(),
+                ProviderLimits {
+                    concurrent_requests: u32::from(e.effective_concurrency()),
+                    timeout: Duration::from_secs(u64::from(e.effective_timeout())),
+                },
+            );
+            for m in e.models.iter().filter(|m| m.rpm.is_some()) {
+                let limits = ModelLimits {
+                    requests_per_minute: m.rpm,
+                    ..ModelLimits::default()
+                };
+                config.set_model(&id, &m.name, limits);
+            }
         }
+        config
     }
 
     /// Grenzen eines Anbieters.
@@ -396,6 +461,11 @@ impl LimitsConfig {
             .get(provider)
             .copied()
             .unwrap_or(self.default_provider)
+    }
+
+    /// Einstellung „gleichzeitige Anfragen“ eines Anbieters, mindestens 1.
+    pub fn concurrent_requests(&self, provider: &str) -> usize {
+        usize::try_from(self.provider(provider).concurrent_requests.max(1)).unwrap_or(1)
     }
 
     /// Grenzen eines Modells.
@@ -572,6 +642,9 @@ struct State {
     models: HashMap<(String, String), ModelState>,
 }
 
+/// Die Begrenzung ist angehalten ([`Limiter::set_halted`]).
+struct Halted;
+
 /// Ratenbegrenzung, Wiederholung und Timeout für alle Anbieter eines Laufs.
 pub struct Limiter {
     config: LimitsConfig,
@@ -579,6 +652,10 @@ pub struct Limiter {
     jitter: Arc<dyn JitterSource>,
     state: Mutex<State>,
     semaphores: Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>,
+    /// Lauf pausiert bzw. gestoppt ([`Limiter::set_halted`]).
+    halted: tokio::sync::watch::Sender<bool>,
+    /// Nicht gespeicherte Antworten in Folge ([`Limiter::note_save`]).
+    failed_saves: Mutex<u32>,
 }
 
 impl Limiter {
@@ -599,6 +676,51 @@ impl Limiter {
             jitter,
             state: Mutex::new(State::default()),
             semaphores: Mutex::new(HashMap::new()),
+            halted: tokio::sync::watch::Sender::new(false),
+            failed_saves: Mutex::new(0),
+        }
+    }
+
+    /// Hält die Begrenzung an (Pause bzw. Stopp des Laufs, AI-020) oder gibt sie wieder frei. Angehalten beginnt kein
+    /// Versuch mehr, auch keine Wiederholung; Wartezeiten (Backoff, `Retry-After`, Schutzschalter, RPM/TPM, freier
+    /// Platz) enden sofort mit [`ProviderError::Interrupted`]. Ein laufender Versuch läuft zu Ende.
+    pub fn set_halted(&self, halted: bool) {
+        self.halted.send_replace(halted || self.saves_exhausted());
+    }
+
+    /// Meldet, ob die Crawl-Datei eine bezahlte Antwort annahm. Eine Sperre der Datei kommt hier erst an, wenn die Wartezeit der
+    /// Verbindung (`busy_timeout`) abgelaufen ist. Mit dem [`MAX_FAILED_SAVES`]. Fehler in Folge bleibt die Begrenzung angehalten.
+    pub fn note_save(&self, saved: bool) {
+        let mut failed = self.failed_saves.lock().unwrap_or_else(|p| p.into_inner());
+        if *failed < MAX_FAILED_SAVES {
+            *failed = if saved { 0 } else { *failed + 1 };
+        }
+        if *failed == MAX_FAILED_SAVES {
+            self.halted.send_replace(true);
+        }
+    }
+
+    /// Der Lauf sendet nichts mehr, weil sich Antworten nicht speichern lassen.
+    pub fn saves_exhausted(&self) -> bool {
+        *self.failed_saves.lock().unwrap_or_else(|p| p.into_inner()) >= MAX_FAILED_SAVES
+    }
+
+    fn is_halted(&self) -> bool {
+        *self.halted.borrow()
+    }
+
+    async fn until_halted(&self) {
+        let mut halted = self.halted.subscribe();
+        // Der Sender lebt so lange wie `self`.
+        let _ = halted.wait_for(|h| *h).await;
+    }
+
+    /// Wartet `duration`; `false`, wenn die Begrenzung vorher angehalten wurde.
+    async fn sleep_unless_halted(&self, duration: Duration) -> bool {
+        tokio::select! {
+            biased;
+            () = self.until_halted() => false,
+            () = self.clock.sleep(duration) => true,
         }
     }
 
@@ -620,9 +742,8 @@ impl Limiter {
         let mut map = self.semaphores.lock().unwrap_or_else(|p| p.into_inner());
         map.entry(provider.to_string())
             .or_insert_with(|| {
-                let permits = self.config.provider(provider).concurrent_requests.max(1);
                 Arc::new(tokio::sync::Semaphore::new(
-                    usize::try_from(permits).unwrap_or(1),
+                    self.config.concurrent_requests(provider),
                 ))
             })
             .clone()
@@ -747,24 +868,36 @@ impl Limiter {
 
     /// Wartet ohne Platz auf alle Grenzen, nimmt dann einen Platz der gleichzeitigen Anfragen und bucht den Start
     /// atomar. Ein wartender Eintrag hält keinen Platz, damit andere Modelle desselben Anbieters nicht blockiert werden.
+    /// `Err`, wenn die Begrenzung angehalten ist; dann ist nichts gebucht.
     async fn reserve(
         &self,
         spec: &RequestSpec,
         semaphore: &Arc<tokio::sync::Semaphore>,
-    ) -> Option<tokio::sync::OwnedSemaphorePermit> {
+    ) -> Result<Option<tokio::sync::OwnedSemaphorePermit>, Halted> {
         loop {
+            if self.is_halted() {
+                return Err(Halted);
+            }
             let wait = self.try_reserve(spec, false);
             if !wait.is_zero() {
-                self.clock.sleep(wait).await;
+                if !self.sleep_unless_halted(wait).await {
+                    return Err(Halted);
+                }
                 continue;
             }
-            let permit = semaphore.clone().acquire_owned().await.ok();
+            let permit = tokio::select! {
+                biased;
+                () = self.until_halted() => return Err(Halted),
+                permit = semaphore.clone().acquire_owned() => permit.ok(),
+            };
             let wait = self.try_reserve(spec, true);
             if wait.is_zero() {
-                return permit;
+                return Ok(permit);
             }
             drop(permit);
-            self.clock.sleep(wait).await;
+            if !self.sleep_unless_halted(wait).await {
+                return Err(Halted);
+            }
         }
     }
 
@@ -800,7 +933,8 @@ impl Limiter {
     /// Führt einen Eintrag mit allen Versuchen aus: wartet auf Schutzschalter, `Retry-After`, Header-Grenzen, RPM und
     /// TPM, hält höchstens die eingestellte Zahl gleichzeitiger Anfragen je Anbieter, bricht jeden Versuch nach dem
     /// Timeout des Anbieters ab und wiederholt vorübergehende Fehler nach INTEG-005. `attempt` erhält die
-    /// Versuchsnummer (1 = erster Versuch).
+    /// Versuchsnummer (1 = erster Versuch). Angehalten ([`Limiter::set_halted`]) endet der Eintrag ohne weiteren Versuch
+    /// mit [`ProviderError::Interrupted`].
     pub async fn run<T, F, Fut>(&self, spec: &RequestSpec, attempt: F) -> Execution<T>
     where
         F: FnMut(u32) -> Fut,
@@ -832,9 +966,13 @@ impl Limiter {
         let mut starts = Vec::new();
         let mut number = 0u32;
         let mut timeouts = 0u32;
+        let mut last: Option<AttemptFailure> = None;
         loop {
+            let Ok(permit) = self.reserve(spec, &semaphore).await else {
+                let error = interrupted(last);
+                return self.finish(Err(error), number, starts, first_start, queued_since);
+            };
             number += 1;
-            let permit = self.reserve(spec, &semaphore).await;
             let start = self.clock.now();
             first_start.get_or_insert(start);
             starts.push(start);
@@ -873,8 +1011,14 @@ impl Limiter {
                     }
                     None => self.config.backoff.delay(number, self.jitter.unit()),
                 };
-                self.clock.sleep(delay).await;
+                // Angehalten: die Wartezeit endet, `reserve` beginnt keinen Versuch mehr.
+                self.sleep_unless_halted(delay).await;
+                last = Some(failure);
                 continue;
+            }
+            if failure.is_unsent() {
+                number -= 1;
+                starts.pop();
             }
             self.record_final(&spec.provider, BreakerEffect::of(&failure.error));
             let final_error = final_error(failure);
@@ -937,7 +1081,35 @@ impl Limiter {
     }
 }
 
-fn final_error(failure: AttemptFailure) -> FinalError {
+/// Ende eines Eintrags durch Pause bzw. Stopp: Status `Pending`; `HTTP Status`, `Error Code` und Meldung des letzten
+/// gelaufenen Versuchs bleiben für das Protokoll erhalten.
+fn interrupted(last: Option<AttemptFailure>) -> FinalError {
+    let last = last.map(final_error);
+    let error = ProviderError::Interrupted {
+        last: last.as_ref().map(|e| Box::new(e.error.clone())),
+    };
+    match last {
+        Some(e) => FinalError {
+            error,
+            status: AiStatus::Pending,
+            ..e
+        },
+        None => FinalError {
+            error,
+            status: AiStatus::Pending,
+            http_status: None,
+            error_code: None,
+            message: String::new(),
+            provider_request_id: None,
+        },
+    }
+}
+
+fn final_error(mut failure: AttemptFailure) -> FinalError {
+    // AI-014: Eine Anbietermeldung kann Teile der Eingabe enthalten; nur ihr Anfang geht in Status und Protokoll.
+    if let ProviderError::Http { message, .. } = &mut failure.error {
+        *message = crate::adapters::echo::shorten(message);
+    }
     let http_status = failure.status_code();
     let error_code = failure
         .error_code

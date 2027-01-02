@@ -102,3 +102,42 @@ png_size = 800
 [[route]]
 path = "/img/counted.png"
 png_size = 800
+
+# ONPAGE-182: Seiten ab /title-index.html (nicht vom Index verlinkt).
+
+[[route]]
+path = "/img/title-with.png"
+png_size = 800
+
+[[route]]
+path = "/img/title-without.png"
+png_size = 800
+
+[[route]]
+path = "/img/title-empty.png"
+png_size = 800
+
+[[route]]
+path = "/img/title-spaces.png"
+png_size = 800
+
+[[route]]
+path = "/img/title-on-link.png"
+png_size = 800
+
+[[route]]
+path = "/img/title-only-srcset.png"
+png_size = 800
+
+[[route]]
+path = "/img/title-picture.png"
+png_size = 800
+
+[[route]]
+path = "/img/title-mixed.png"
+png_size = 800
+
+[[route]]
+path = "/img/title-only-link.jpg"
+png_size = 800
+content_type = "image/jpeg"

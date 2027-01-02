@@ -37,6 +37,20 @@
       },
       "required": ["default_tokens", "rules", "source_url", "verified_at"],
       "additionalProperties": false
+    },
+    "max_image_base64_bytes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "provider": { "type": "string", "minLength": 1 },
+          "bytes": { "type": "integer", "minimum": 1 },
+          "source_url": { "type": "string", "minLength": 1 },
+          "verified_at": { "$ref": "#/$defs/date" }
+        },
+        "required": ["provider", "bytes", "source_url", "verified_at"],
+        "additionalProperties": false
+      }
     }
   },
   "required": ["decisions_question_overhead_tokens", "schema_overhead_tokens"],

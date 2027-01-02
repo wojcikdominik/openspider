@@ -197,7 +197,7 @@ pub async fn resolve(app: &App, uri: &str) -> AssetResponse {
             os_store::queries::detail_ext::image_address(file.conn(), id)
         })
         .await;
-    let Ok(Some(address)) = address else {
+    let Ok(Some((address, internal))) = address else {
         return AssetResponse::not_found();
     };
     let Ok(url) = os_url::parse_start_url(&address) else {
@@ -216,18 +216,22 @@ pub async fn resolve(app: &App, uri: &str) -> AssetResponse {
         return AssetResponse::not_found();
     };
     use os_fetch::Fetch;
+    // CRAWL-115: keine eigenen Header an externe Bild-Hosts.
     let response = fetcher
-        .fetch(os_fetch::FetchRequest {
-            url: url.url,
-            purpose: os_fetch::FetchPurpose::Resource,
-            cookies: None,
-            max_body_bytes: 20 * 1024 * 1024,
-            body_limit: os_fetch::BodyLimit {
-                max_decoded_bytes: 20 * 1024 * 1024,
-                abort_media_after: None,
+        .fetch_scoped(
+            os_fetch::FetchRequest {
+                url: url.url,
+                purpose: os_fetch::FetchPurpose::Resource,
+                cookies: None,
+                max_body_bytes: 20 * 1024 * 1024,
+                body_limit: os_fetch::BodyLimit {
+                    max_decoded_bytes: 20 * 1024 * 1024,
+                    abort_media_after: None,
+                },
+                attempt: 0,
             },
-            attempt: 0,
-        })
+            !internal,
+        )
         .await;
     match response.outcome {
         os_fetch::FetchOutcome::Response(r)

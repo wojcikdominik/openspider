@@ -26,5 +26,19 @@
     ],
     "source_url": "Live-Probe Q00, docs/plan/M4-reports/q00.md",
     "verified_at": "2026-11-24"
-  }
+  },
+  "max_image_base64_bytes": [
+    {
+      "provider": "anthropic",
+      "bytes": 10000000,
+      "source_url": "https://platform.claude.com/docs/en/build-with-claude/vision",
+      "verified_at": "2026-12-22"
+    },
+    {
+      "provider": "gemini",
+      "bytes": 19000000,
+      "source_url": "https://aistudio.google.com/docs/image-understanding",
+      "verified_at": "2026-12-22"
+    }
+  ]
 }

@@ -20,8 +20,9 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use os_ai::catalog::{PriceTable, TaskDefaults};
 use os_ai::decisions::exec::Selection;
+use os_ai::run::lists::question_needs;
 use os_ai::run::{DecisionQueue, DecisionsJob, JobConfirmation, JobError, ProviderSetup, RunEnv};
-use os_model::ai::hook::AiQueue;
+use os_model::ai::hook::{AiQueue, RunImages};
 use os_model::CrawlConfig;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -80,11 +81,17 @@ pub fn run_env(app: &App, cfg: &CrawlConfig) -> Result<RunEnv, String> {
     let pricing = PriceTable::load(&|k| std::env::var(k).ok()).map_err(|e| e.to_string())?;
     let lists = super::ai_settings::ModelLists::build(
         &pricing,
-        &super::ai_settings::live_models(app).all(),
-    );
+        &super::ai_settings::live_models(app).current(&providers),
+    )
+    .with_custom(&settings);
     let keys = os_ai::run::env::PROVIDERS
         .iter()
-        .map(|p| (p.to_string(), providers.has_key(p)))
+        .map(|p| p.to_string())
+        .chain(settings.custom_endpoints.iter().map(|e| e.provider_id()))
+        .map(|p| {
+            let has = providers.has_key(&p);
+            (p, has)
+        })
         .collect();
     let consent = super::ai_consent::consent_gate(app).map_err(|e| e.message_key.clone())?;
     let base = RunEnv::from_settings(
@@ -98,10 +105,14 @@ pub fn run_env(app: &App, cfg: &CrawlConfig) -> Result<RunEnv, String> {
     Ok(RunEnv {
         provider_states: lists.provider_states(&keys),
         providers,
-        prices: super::ai_accounts::price_lookup(app).map_err(|e| e.message_key)?,
+        prices: os_ai::run::env::with_custom_prices(
+            super::ai_accounts::price_lookup(app).map_err(|e| e.message_key)?,
+            &settings,
+        ),
         defaults: TaskDefaults::bundled().map_err(|e| e.to_string())?,
         ..base
-    })
+    }
+    .with_policy())
 }
 
 /// KI-Warteschlange der App für `EngineDeps::ai_queue`; `None` mit Schalter „KI (Vorschau)“ aus (Verhalten von 1.0).
@@ -111,9 +122,10 @@ pub fn app_queue(app: &App) -> Option<Arc<dyn AiQueue>> {
         return None;
     }
     let owned = app.clone();
-    Some(Arc::new(DecisionQueue::new(Arc::new(
-        move |cfg: &CrawlConfig, _kind: &'static str| run_env(&owned, cfg),
-    ))))
+    let queue = DecisionQueue::new(Arc::new(move |cfg: &CrawlConfig, _kind: &'static str| {
+        run_env(&owned, cfg)
+    }));
+    Some(Arc::new(queue.with_lists(super::ai_models::loader(app))))
 }
 
 #[derive(Default)]
@@ -126,34 +138,22 @@ pub fn ensure_registered(app: &App) {
     let once = app.ext::<Registered>();
     once.0.get_or_init(|| {
         super::ai_cost::register_estimator(app, Arc::new(estimate));
+        super::ai_semantic::register_sources(app);
+        super::ai_redirects::register_sources(app);
+        super::ai_audit::register_sources(app);
+        super::ai_prompts::register_sources(app);
+        super::ai_ask::register_sources(app);
+        super::ai_links::register_sources(app);
         // 08 AI-020, Nachtrag 28.11.2026 (N01 E19): Leser der ausstehenden Segmentbedingungen für den Laufrahmen.
-        // Namen der Segmente mit ausstehenden Bedingungen (CRAWL-134, `os_analyze::segments::pending_conditions`,
-        // Pfade `segments.<s>.groups.<g>.conditions.<c>`). Der Leser läuft im Laufrahmen auf dessen Datei (Lint 2.3:
-        // die Parameter werden hier nicht benannt).
         let gate: os_ai::run::job::SegmentGateFn = Arc::new(|file, cfg| {
-            let pending =
-                os_analyze::segments::pending_conditions(file, cfg).map_err(|e| e.to_string())?;
-            let mut names: Vec<String> = pending
-                .iter()
-                .filter_map(|p| {
-                    let index: usize = p
-                        .strip_prefix("segments.")?
-                        .split('.')
-                        .next()?
-                        .parse()
-                        .ok()?;
-                    cfg.segments.list.get(index).map(|s| s.name.clone())
-                })
-                .collect();
-            names.dedup();
-            Ok(names)
+            os_analyze::segments::pending_segments(file, cfg).map_err(|e| e.to_string())
         });
         os_ai::run::job::set_segment_gate(Some(gate));
     });
 }
 
 /// Fehler der Segmentzuordnung als Command-Fehler.
-fn segment_error(e: os_analyze::segments::SegmentError) -> CmdError {
+pub(crate) fn segment_error(e: os_analyze::segments::SegmentError) -> CmdError {
     let code = match e {
         os_analyze::segments::SegmentError::Cancelled => ErrorCode::Cancelled,
         os_analyze::segments::SegmentError::Invalid(_) => ErrorCode::InvalidInput,
@@ -168,6 +168,52 @@ fn pages(
     cfg: &CrawlConfig,
 ) -> Result<Vec<os_model::ai::hook::PageAiFields>, CmdError> {
     os_engine::ai_input::load_pages(path, cfg).map_err(|e| store_error(&e))
+}
+
+/// Bilder eines Laufs mit mindestens einer aktiven Bildfrage (AI-026); ohne Bildfrage wird nichts gelesen.
+fn images(job: &DecisionsJob) -> Result<Option<RunImages>, CmdError> {
+    let needed = os_ai::run::items::active_questions(&job.config, &job.questions)
+        .0
+        .iter()
+        .any(|q| q.def.subject == os_ai::decisions::format::Subject::Image);
+    needed
+        .then(|| os_engine::ai_images::run_images(&job.crawl_path, &job.config, &job.pages))
+        .transpose()
+        .map_err(|e| store_error(&e))
+}
+
+/// Zeile „Bilder werden neu geladen“ des letzten Voranschlags je Fenster (AI-012, Nachtrag 22.12.2026): Der Schätzer legt
+/// sie ab, `ai.costEstimate` holt sie im selben Aufruf ab.
+#[derive(Default)]
+struct ImageReloads(
+    std::sync::Mutex<
+        std::collections::HashMap<crate::WindowId, os_ai::decisions::exec::ImageReload>,
+    >,
+);
+
+/// Legt die Bildzeile eines Schätzers ab ([`ImageReloads`]).
+pub(super) fn put_image_reload(
+    app: &App,
+    window: &crate::WindowId,
+    reload: os_ai::decisions::exec::ImageReload,
+) {
+    app.ext::<ImageReloads>()
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(window.clone(), reload);
+}
+
+/// Nimmt die Bildzeile des Fensters ([`ImageReloads`]).
+pub fn take_image_reload(
+    app: &App,
+    window: &crate::WindowId,
+) -> Option<os_ai::decisions::exec::ImageReload> {
+    app.ext::<ImageReloads>()
+        .0
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .remove(window)
 }
 
 /// Schätzer für `ai.costEstimate`: Voranschlag der aktiven Decision-Fragen über die offenen Einträge der Crawl-Datei des
@@ -194,6 +240,8 @@ fn estimate(
             let plain: Vec<String> = active
                 .iter()
                 .filter(|q| q.def.scope().segment.is_none())
+                // AI-026: Bildfragen laufen nie während des Crawls.
+                .filter(|q| q.def.subject == os_ai::decisions::format::Subject::Page)
                 .map(|q| q.def.id.clone())
                 .collect();
             if plain.is_empty() {
@@ -205,7 +253,8 @@ fn estimate(
         } else {
             args.tasks.clone()
         };
-        let env = run_env(&app, &cfg).map_err(|e| internal("ai run env", e))?;
+        let env = super::ai_models::estimate_env(&app, &cfg, |env| question_needs(env, &active))
+            .map_err(|e| internal("ai run env", e))?;
         // Derselbe Auftrag wie `ai.decisionsRun` (Neuzuordnung einer veralteten Segmentzuordnung eingeschlossen).
         let job = plan_new_run(
             &app,
@@ -218,10 +267,14 @@ fn estimate(
         )
         .await?;
         let estimate = tokio::task::spawn_blocking(move || {
-            os_ai::run::estimate_decisions(&env, &job).map_err(job_error)
+            let images = images(&job)?;
+            os_ai::run::estimate_decisions_with(&env, &job, images.as_ref()).map_err(job_error)
         })
         .await
         .map_err(|e| internal("ai estimate", e.to_string()))??;
+        if let Some(reload) = estimate.images.filter(|r| r.images > 0) {
+            put_image_reload(&app, &ctx.window, reload);
+        }
         Ok(estimate
             .tasks
             .iter()
@@ -266,10 +319,19 @@ pub fn selection_of(args: &AiRunArgs) -> Selection {
 }
 
 /// Konfiguration eines Laufs: mit `model` gilt das Modell nur für diesen Lauf als Modell der Decision-Fragen (ohne
-/// Ersatzliste; „Refusals mit anderem Modell erneut versuchen“, AI-038). Profil und Crawl-Datei bleiben unverändert.
+/// Ersatzliste; „Refusals mit anderem Modell erneut versuchen“, AI-038). Es geht auch einer festen Ausführung der Frage vor
+/// (AI-035), sonst liefe sie wieder mit dem Modell, das verweigert hat; Bildfragen (`decision-vision`) behalten ihre.
+/// Profil und Crawl-Datei bleiben unverändert.
 pub fn config_for_run(cfg: &CrawlConfig, model: Option<&AiRunModel>) -> CrawlConfig {
     let mut cfg = cfg.clone();
     if let Some(m) = model {
+        let fixed: Vec<String> = os_ai::run::items::active_questions(&cfg, &[])
+            .0
+            .into_iter()
+            .filter(|q| q.def.subject == os_ai::decisions::format::Subject::Page)
+            .map(|q| q.def.id)
+            .collect();
+        cfg.ai.routing.retain(|id, _| !fixed.contains(id));
         let task = cfg
             .ai
             .tasks
@@ -287,7 +349,7 @@ pub fn config_for_run(cfg: &CrawlConfig, model: Option<&AiRunModel>) -> CrawlCon
 
 /// Läuft der eigene Crawl der Sitzung (Engine-Handle gesetzt bzw. gespeicherter Zustand `Running`)? Eine Crawl-Pause
 /// zählt nicht (08 AI-020, Nachtrag 28.11.2026, Ergänzung (a)).
-fn own_crawl_running(s: &crate::runtime::sessions::SessionInfo) -> bool {
+pub(crate) fn own_crawl_running(s: &crate::runtime::sessions::SessionInfo) -> bool {
     let engine_running = s
         .engine
         .as_ref()
@@ -362,7 +424,10 @@ pub(crate) async fn guard_ai_action(
 }
 
 /// Vorprüfung ohne Schreibzugriff: unterbrochen → Meldung, fremd geführt → `busy` (die Datei bleibt byte-gleich).
-async fn precheck(app: &App, s: &crate::runtime::sessions::SessionInfo) -> Result<(), CmdError> {
+pub(crate) async fn precheck(
+    app: &App,
+    s: &crate::runtime::sessions::SessionInfo,
+) -> Result<(), CmdError> {
     let clock = app.config().clock.clone();
     let checked = app
         .read_pool()
@@ -386,8 +451,8 @@ async fn precheck(app: &App, s: &crate::runtime::sessions::SessionInfo) -> Resul
 }
 
 /// `ai.decisionsRun` (AiRunArgs + `confirmed`) → Operation; Ergebnis `{runId, end, requests, statuses, unavailable,
-/// notices, estimate}` (`notices`: je Meldung des Laufs `question`, `de`, `en`, z. B. Bildfrage oder zurückgehaltene
-/// Segment-Frage).
+/// notices, commitErrors, estimate}` (`notices`: je Meldung des Laufs `question`, `de`, `en`, z. B. Bildfrage oder
+/// zurückgehaltene Segment-Frage; `commitErrors`: Antworten, die die Crawl-Datei nicht annahm, je `de`, `en`, `detail`).
 fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, CmdResult> {
     Box::pin(async move {
         preview_required(app)?;
@@ -440,7 +505,7 @@ fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
                     JobConfirmation::Unconfirmed
                 };
                 // Dieselbe Planung wie der Voranschlag (`estimate`).
-                let job = plan_new_run(
+                let mut job = plan_new_run(
                     &app2,
                     &s,
                     cfg,
@@ -452,8 +517,22 @@ fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
                 .await?;
                 let abort_path = path.clone();
                 let _cancel = token.on_cancel(move || os_ai::run::controls().abort(&abort_path));
+                let needs = question_needs(&env, &questions);
+                let prepared = super::ai_models::prepare(&app2, env, &needs, &path).await?;
+                if prepared.new_prices {
+                    job.confirmation = JobConfirmation::Unconfirmed;
+                }
+                let env = prepared.env;
                 let outcome = tokio::task::spawn_blocking(move || {
-                    os_ai::run::run_decisions_blocking(env, job).map_err(job_error)
+                    let mut images = images(&job)?;
+                    if let Some(images) = &mut images {
+                        images.loader = Some(crate::session::protection::shared_images(
+                            &app2,
+                            &job.crawl_path,
+                            &job.config,
+                        )?);
+                    }
+                    os_ai::run::run_decisions_blocking_with(env, job, images).map_err(job_error)
                 })
                 .await
                 .map_err(|e| internal("ai run", e.to_string()))??;
@@ -463,11 +542,18 @@ fn decisions_run<'a>(app: &'a App, ctx: CallCtx, args: Value) -> BoxFuture<'a, C
                     "requests": outcome.requests,
                     "statuses": outcome.statuses,
                     "unavailable": outcome.unavailable,
+                    "images": {
+                        "loaded": outcome.images.loaded,
+                        "bytes": outcome.images.bytes,
+                        "unavailable": outcome.images.unavailable,
+                        "skipped": outcome.images.skipped,
+                    },
                     "notices": outcome.notices.iter().map(|n| json!({
                         "question": n.question(),
                         "de": n.message_de(),
                         "en": n.message_en(),
                     })).collect::<Vec<_>>(),
+                    "commitErrors": super::ai_prompts::not_saved(&outcome.commit_errors),
                     "estimate": outcome.estimate.map(|e| json!({
                         "expectedMicroUsd": e.totals.expected.0,
                         "tasks": e.tasks.len(),

@@ -131,6 +131,10 @@ async fn synthetic_sites_log_details_only_on_request() {
     get(&quiet, "x", "/").await;
     assert!(quiet.requests().is_empty());
     assert_eq!(quiet.connections(), 1);
+    // Die Gesamtzahl stimmt auch ohne Log; Zahlen je Pfad gibt es nicht, also Panik statt einer leeren Liste.
+    assert_eq!(quiet.total_requests(), 1);
+    let counts = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| quiet.request_counts()));
+    assert!(counts.is_err());
 
     let logged = TestSite::start_synthetic(
         cfg,
@@ -148,6 +152,24 @@ async fn synthetic_sites_log_details_only_on_request() {
     let json = get(&logged, "x", "/__testsite/requests").await;
     assert!(json.text().contains("\"total\":1"), "{}", json.text());
     assert_eq!(logged.requests().len(), 1);
+}
+
+// spec: TECH-007
+// Früher lieferten die Zähler ohne `log_requests` immer 0; „kein Abruf“ war damit nicht prüfbar.
+#[tokio::test]
+async fn counters_work_without_the_log_option() {
+    let site = TestSite::start("testsite-routes").await.unwrap();
+    assert_eq!(site.total_requests(), 0);
+    get(&site, "x", "/reason").await;
+    get(&site, "x", "/reason?a=1").await;
+    get(&site, "y", "/").await;
+    assert_eq!(site.total_requests(), 3);
+    assert_eq!(site.request_counts()["/reason"], 2);
+    assert_eq!(site.duplicate_requests(), [("/reason".to_string(), 2)]);
+    site.reset_request_log();
+    assert_eq!(site.total_requests(), 0);
+    get(&site, "x", "/reason").await;
+    assert_eq!(site.total_requests(), 1);
 }
 
 // spec: TECH-007

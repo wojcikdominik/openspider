@@ -335,7 +335,10 @@ pub fn on_startup(app: &App) {
         return;
     }
     // OUT-254: synchronously, before the startup check below is spawned.
-    persist_startup_channel(app, &crate::update::policy::running_version());
+    let current = crate::update::policy::running_version();
+    persist_startup_channel(app, &current);
+    // OUT-257: offline; also with update checks switched off.
+    crate::update::whatsnew::on_startup(app, &current);
     let app = app.clone();
     app.handle().spawn(async move {
         run_check(&app, false).await;
